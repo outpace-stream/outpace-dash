@@ -1,0 +1,92 @@
+name: Container image
+
+# Publishes ghcr.io/outpace-stream/outpace-dash:
+# - pushes to main: `edge` and `sha-<commit>`
+# - v* tags: `X.Y.Z`, `X.Y`, `latest` and `sha-<commit>`
+# Both linux/amd64 and linux/arm64 are built. The web app is built once on the
+# runner's platform; only the Rust stage runs under QEMU for arm64.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# A newer push to main cancels an in-flight edge build so an older commit cannot
+# publish over a newer one. Tag builds never cancel each other.
+concurrency:
+  group: container-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+
+env:
+  IMAGE_NAME: ghcr.io/outpace-stream/outpace-dash
+
+jobs:
+  publish:
+    name: Publish image
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          labels: |
+            org.opencontainers.image.licenses=AGPL-3.0-or-later
+          tags: |
+            type=raw,value=edge,enable=${{ github.ref == 'refs/heads/main' }}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
+            type=sha,prefix=sha-,format=long
+          flavor: |
+            latest=false
+
+      - name: Set up QEMU for arm64
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=publish
+          cache-to: type=gha,scope=publish,mode=max
+
+      # Artifact attestations on private repositories need GitHub Enterprise Cloud;
+      # this step starts running by itself once the repository is public.
+      - name: Attest image provenance
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true

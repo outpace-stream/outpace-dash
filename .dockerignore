@@ -1,0 +1,9 @@
+*
+!Cargo.toml
+!Cargo.lock
+!LICENSE
+!server/
+!web/
+web/node_modules/
+web/dist/
+web/coverage/

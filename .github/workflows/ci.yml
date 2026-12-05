@@ -1,0 +1,161 @@
+name: CI
+
+# Merge gate for main. No path filters, on purpose: when a path filter skips a
+# workflow, its required checks stay "Pending" forever and block the pull request.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request cancels its stale run. Runs on main are
+# never cancelled mid-flight.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # The job names are the check contexts a ruleset on main would require.
+  # Renaming a job leaves such a ruleset waiting on the old name, so update it in
+  # the same change.
+  web:
+    name: Web
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Reads the pnpm version from packageManager in web/package.json.
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+
+      - name: Install Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint and format check
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+  lint:
+    name: Rust lint
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Installs the toolchain pinned in rust-toolchain.toml, with clippy and rustfmt.
+      # The bundled Swatinem/rust-cache restores on every run but saves only from
+      # main, so pull requests reuse main's cache without filling the cache quota.
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          build-warnings: ""
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      # The server embeds web/dist when present; it builds and tests without it.
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    name: Rust test
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          build-warnings: ""
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+  image:
+    name: Container build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The Dockerfile names the Rust image by version; keep it equal to the pinned toolchain.
+      - name: Dockerfile Rust matches rust-toolchain.toml
+        run: |
+          toolchain="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+          grep -q "^FROM rust:${toolchain}-" Dockerfile || {
+            echo "::error file=Dockerfile::Rust image does not match rust-toolchain.toml channel ${toolchain}"
+            exit 1
+          }
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: outpace-dash:ci
+          cache-from: type=gha,scope=ci-amd64
+          # Only main writes the cache, so pull requests reuse it without filling the quota.
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=ci-amd64,mode=max' || '' }}
+
+      # Runs the image as shipped and checks it serves the app and /healthz.
+      - name: Smoke test
+        run: |
+          docker run -d --name dash -p 127.0.0.1:8080:8080 outpace-dash:ci
+          for _ in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8080/healthz && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8080/healthz | grep -q '"status":"ok"'
+          curl -fsS http://127.0.0.1:8080/ | grep -q '<div id="root">'
+          curl -fsS http://127.0.0.1:8080/streams | grep -q '<div id="root">'
+          docker exec dash /usr/local/bin/outpace-dash healthcheck
+          test "$(docker inspect -f '{{.Config.User}}' dash)" = "10001:10001"
+
+      - name: Container logs
+        if: always()
+        run: docker logs dash || true

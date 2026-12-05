@@ -1,0 +1,18 @@
+name: hygiene
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  identifiers:
+    name: acestream identifier hygiene
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: outpace-stream/actions/identifier-hygiene@v1

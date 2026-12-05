@@ -1,0 +1,70 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* Dark is the default and, for now, the only theme. A light theme arrives with the app shell. */
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --background: #0b0d12;
+  --foreground: #e6e8ef;
+  --card: #12151c;
+  --card-foreground: #e6e8ef;
+  --popover: #12151c;
+  --popover-foreground: #e6e8ef;
+  --primary: #7c5cff;
+  --primary-foreground: #ffffff;
+  --secondary: #1a1e28;
+  --secondary-foreground: #e6e8ef;
+  --muted: #1a1e28;
+  --muted-foreground: #8b92a5;
+  --accent: #1a1e28;
+  --accent-foreground: #e6e8ef;
+  --destructive: #ef4565;
+  --border: #232836;
+  --input: #232836;
+  --ring: #7c5cff;
+  --success: #2fbf71;
+  --radius: 0.75rem;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-success: var(--success);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body {
+    /* Phone-first: the page itself never scrolls sideways. */
+    overflow-x: hidden;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+}
