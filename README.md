@@ -34,6 +34,10 @@ Image tags:
 | `X.Y.Z`, `X.Y`, `latest` | release tags `vX.Y.Z` |
 | `sha-<commit>` | a specific commit |
 
+While the repository is private, the package is private too: run
+`docker login ghcr.io` with a token that has `read:packages` before pulling, or make the package
+public.
+
 Images are built for `linux/amd64` and `linux/arm64`. The image is built from scratch, contains
 only the static `outpace-dash` binary (the web app is embedded in it), and runs as uid 10001. Its
 `HEALTHCHECK` runs `outpace-dash healthcheck`.

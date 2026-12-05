@@ -81,7 +81,10 @@ jobs:
           cache-from: type=gha,scope=publish
           cache-to: type=gha,scope=publish,mode=max
 
+      # Artifact attestations on private repositories need GitHub Enterprise Cloud;
+      # this step starts running by itself once the repository is public.
       - name: Attest image provenance
+        if: ${{ !github.event.repository.private }}
         uses: actions/attest-build-provenance@v4
         with:
           subject-name: ${{ env.IMAGE_NAME }}
