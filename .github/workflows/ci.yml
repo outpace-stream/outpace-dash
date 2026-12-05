@@ -64,6 +64,13 @@ jobs:
       - name: Build
         run: pnpm build
 
+      # Layout smoke tests at 360px and 1280px against the build, served by vite preview.
+      - name: Install Playwright browser
+        run: pnpm exec playwright install --with-deps chromium-headless-shell
+
+      - name: Layout smoke tests
+        run: pnpm e2e
+
   lint:
     name: Rust lint
     runs-on: ubuntu-26.04

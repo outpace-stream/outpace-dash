@@ -1,0 +1,68 @@
+import { Outlet } from "@tanstack/react-router";
+import { TriangleAlert } from "lucide-react";
+import { useEffect } from "react";
+
+import { PhoneTabBar, PhoneTopBar } from "@/components/shell/PhoneNav";
+import { Sidebar } from "@/components/shell/Sidebar";
+import { useEngines } from "@/lib/engines";
+import { saveScope, useEngineScope } from "@/lib/scope";
+
+/** Saves the scope in the URL and drops an engine id that is no longer configured. */
+function useScopeSync() {
+  const engines = useEngines();
+  const { engineId, setScope } = useEngineScope();
+  const known = engines.data?.engines.some((engine) => engine.id === engineId);
+
+  useEffect(() => {
+    saveScope(engineId);
+  }, [engineId]);
+
+  useEffect(() => {
+    if (engineId !== null && engines.data && !known) {
+      setScope(null, { replace: true });
+    }
+  }, [engineId, engines.data, known, setScope]);
+}
+
+function ConfigBanner() {
+  const engines = useEngines();
+  const error = engines.data?.configError;
+  if (!error) return null;
+  return (
+    <div
+      role="alert"
+      className="mb-4 flex items-start gap-3 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
+    >
+      <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+      <div className="min-w-0">
+        <p className="font-medium">The engine config file is invalid</p>
+        <p className="break-words text-muted-foreground">
+          {error}. The dashboard keeps using the last valid config.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export function AppShell() {
+  useScopeSync();
+  return (
+    <div className="flex min-h-dvh">
+      <a
+        href="#main"
+        className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+      >
+        Skip to content
+      </a>
+      <Sidebar />
+      <div className="flex min-w-0 flex-1 flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
+        <PhoneTopBar />
+        <main id="main" tabIndex={-1} className="min-w-0 flex-1 p-4 outline-none md:p-6">
+          <ConfigBanner />
+          <Outlet />
+        </main>
+      </div>
+      <PhoneTabBar />
+    </div>
+  );
+}
