@@ -4,9 +4,8 @@ A phone-first web dashboard for [Outpace](https://github.com/outpace-stream/outp
 engines.
 
 **Status: early.** This release serves the app shell (navigation, engine switcher, theme) and a
-health route. Engine
-configuration, the engine proxy, the stream monitor and playback arrive in upcoming releases
-(tracked in outpace-stream/outpace-engine#696).
+health route. Engine configuration, the engine proxy, the stream monitor and playback arrive in
+upcoming releases (tracked in outpace-stream/outpace-engine#696).
 
 ## Run with Docker Compose
 
