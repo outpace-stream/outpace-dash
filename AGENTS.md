@@ -9,10 +9,11 @@ engines. The design lives in the engine repo: `docs/superpowers/specs/2026-12-05
 - `web/`: the single-page app. React + TypeScript + Vite, Tailwind CSS, shadcn/ui components
   (`web/src/components/ui/`), TanStack Query. Biome lints and formats; Vitest runs tests.
 - `server/`: the Rust (axum) server crate `outpace-dash`. It embeds `web/dist` in release builds,
-  serves the app with an `index.html` fallback and `GET /healthz`. The engine proxy, config file
-  and event feed arrive in later issues.
+  serves the app with an `index.html` fallback, `GET /healthz` and `GET /api/engines`. The config
+  file (`config.rs`, watched by `config/store.rs`) is the only source of engines; `engines.rs`
+  probes them. The engine proxy and event feed arrive in later issues.
 - `Dockerfile`: multi-stage build to a static, non-root, scratch-based image.
-- `compose.yaml`: example deployment next to an engine.
+- `compose.yaml`: example deployment next to an engine; `dash.example.toml`: example config file.
 - `.github/workflows/`: CI (`ci.yml`), identifier hygiene (`hygiene.yml`), image publishing
   (`container.yml`).
 

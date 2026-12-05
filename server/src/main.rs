@@ -2,13 +2,14 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use outpace_dash::assets::EmbeddedAssets;
-use outpace_dash::cli::{self, Command};
+use outpace_dash::cli::{self, Command, Options};
+use outpace_dash::config::{self, ConfigPath, store};
+use outpace_dash::engines::EnginesApi;
 use outpace_dash::{VERSION, app, healthcheck};
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let env_listen = std::env::var(cli::LISTEN_ENV).ok();
-    let command = match cli::parse(std::env::args().skip(1), env_listen.as_deref()) {
+    let command = match cli::parse(std::env::args().skip(1)) {
         Ok(command) => command,
         Err(err) => {
             eprintln!("outpace-dash: {err}\n\n{}", cli::USAGE);
@@ -25,7 +26,26 @@ async fn main() -> ExitCode {
             println!("outpace-dash {VERSION}");
             ExitCode::SUCCESS
         }
-        Command::Healthcheck { listen } => {
+        Command::Healthcheck(options) => {
+            let env_listen = std::env::var(cli::LISTEN_ENV).ok();
+            // Read the config file only when its `listen` could matter, as `serve` does.
+            let file_listen =
+                if cli::listen_overridden(options.listen.as_deref(), env_listen.as_deref()) {
+                    None
+                } else {
+                    config::file_listen(&config_path(&options).path)
+                };
+            let listen = match cli::resolve_listen(
+                options.listen.as_deref(),
+                env_listen.as_deref(),
+                file_listen,
+            ) {
+                Ok(listen) => listen,
+                Err(err) => {
+                    eprintln!("outpace-dash: {err}");
+                    return ExitCode::from(2);
+                }
+            };
             let addr = healthcheck::probe_addr(listen);
             match healthcheck::check(addr).await {
                 Ok(()) => ExitCode::SUCCESS,
@@ -35,7 +55,7 @@ async fn main() -> ExitCode {
                 }
             }
         }
-        Command::Serve { listen } => match serve(listen).await {
+        Command::Serve(options) => match serve(options).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("outpace-dash: {err}");
@@ -45,7 +65,38 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn serve(listen: std::net::SocketAddr) -> std::io::Result<()> {
+fn config_path(options: &Options) -> ConfigPath {
+    let env = std::env::var(config::CONFIG_ENV).ok();
+    ConfigPath::resolve(options.config.as_deref(), env.as_deref())
+}
+
+async fn serve(options: Options) -> std::io::Result<()> {
+    let invalid = |err: String| std::io::Error::new(std::io::ErrorKind::InvalidInput, err);
+    let shortcut = std::env::var(config::ENGINE_ENV).ok();
+    let mut loaded = store::load(config_path(&options), shortcut.as_deref())
+        .await
+        .map_err(invalid)?;
+    let env_listen = std::env::var(cli::LISTEN_ENV).ok();
+    let listen = cli::resolve_listen(
+        options.listen.as_deref(),
+        env_listen.as_deref(),
+        loaded.listen,
+    )
+    .map_err(invalid)?;
+    let overridden_by = if options.listen.is_some() {
+        Some("--listen")
+    } else if cli::listen_overridden(None, env_listen.as_deref()) {
+        Some(cli::LISTEN_ENV)
+    } else {
+        None
+    };
+    if let (Some(file), Some(source)) = (loaded.listen, overridden_by)
+        && file != listen
+    {
+        eprintln!("outpace-dash: config: the file's listen is overridden by {source}");
+    }
+    loaded.watcher.set_listen_overridden_by(overridden_by);
+
     let listener = tokio::net::TcpListener::bind(listen).await.map_err(|err| {
         std::io::Error::new(err.kind(), format!("cannot listen on {listen}: {err}"))
     })?;
@@ -53,9 +104,14 @@ async fn serve(listen: std::net::SocketAddr) -> std::io::Result<()> {
         "outpace-dash {VERSION}: listening on http://{}",
         listener.local_addr()?
     );
-    axum::serve(listener, app::router(Arc::new(EmbeddedAssets)))
+    // The watcher swaps config snapshots; it never touches the listener.
+    let watcher = tokio::spawn(loaded.watcher.run(store::POLL_INTERVAL));
+    let api = Arc::new(EnginesApi::new(loaded.handle));
+    let result = axum::serve(listener, app::router(Arc::new(EmbeddedAssets), api))
         .with_graceful_shutdown(shutdown_signal())
-        .await
+        .await;
+    watcher.abort();
+    result
 }
 
 /// Resolves on Ctrl-C or SIGTERM (`docker stop`).

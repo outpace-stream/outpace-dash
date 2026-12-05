@@ -1,4 +1,5 @@
-//! HTTP routes: `/healthz` plus the single-page app with an `index.html` fallback.
+//! HTTP routes: `/healthz`, `/api/engines`, and the single-page app with an `index.html`
+//! fallback.
 
 use std::sync::Arc;
 
@@ -10,8 +11,11 @@ use axum::routing::get;
 
 use crate::VERSION;
 use crate::assets::{Asset, AssetSource};
+use crate::engines::{self, EnginesApi};
 
 const INDEX: &str = "index.html";
+/// Dashboard API routes; unknown ones are 404, never the app's `index.html`.
+const API_PREFIX: &str = "api/";
 /// Vite's output directory for content-hashed files.
 const HASHED_PREFIX: &str = "assets/";
 const NO_CACHE: HeaderValue = HeaderValue::from_static("no-cache");
@@ -19,10 +23,11 @@ const NO_STORE: HeaderValue = HeaderValue::from_static("no-store");
 const IMMUTABLE: HeaderValue = HeaderValue::from_static("public, max-age=31536000, immutable");
 const NOSNIFF: HeaderValue = HeaderValue::from_static("nosniff");
 
-/// Builds the router over the given app files.
-pub fn router(assets: Arc<dyn AssetSource>) -> Router {
+/// Builds the router over the given app files and engines API.
+pub fn router(assets: Arc<dyn AssetSource>, api: Arc<EnginesApi>) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
+        .route("/api/engines", get(move || engines::list(api.clone())))
         .fallback(move |method: Method, uri: Uri| async move { spa(&*assets, &method, &uri) })
 }
 
@@ -51,6 +56,9 @@ fn spa(assets: &dyn AssetSource, method: &Method, uri: &Uri) -> Response {
     }
 
     let path = uri.path().trim_start_matches('/');
+    if path == API_PREFIX.trim_end_matches('/') || path.starts_with(API_PREFIX) {
+        return (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, NO_STORE)]).into_response();
+    }
     let traversal = path
         .split(['/', '\\'])
         .any(|segment| segment == ".." || segment == ".");
@@ -117,22 +125,34 @@ fn file_response(asset: Asset, cache: HeaderValue) -> Response {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::assets::MemoryAssets;
+    use crate::config::store::ConfigHandle;
+    use crate::config::{Config, Source};
     use axum::http::Request;
     use tower::ServiceExt;
 
     const INDEX_HTML: &[u8] = b"<!doctype html><title>dash</title>";
     const APP_JS: &[u8] = b"console.log(1)";
 
+    /// An engines API with no engines.
+    pub(crate) fn no_engines() -> Arc<EnginesApi> {
+        Arc::new(EnginesApi::new(ConfigHandle::fixed(Config::without_file(
+            None,
+        ))))
+    }
+
     fn app() -> Router {
-        router(Arc::new(
-            MemoryAssets::default()
-                .with("index.html", "text/html", INDEX_HTML)
-                .with("assets/index-abc123.js", "text/javascript", APP_JS)
-                .with("favicon.svg", "image/svg+xml", b"<svg/>"),
-        ))
+        router(
+            Arc::new(
+                MemoryAssets::default()
+                    .with("index.html", "text/html", INDEX_HTML)
+                    .with("assets/index-abc123.js", "text/javascript", APP_JS)
+                    .with("favicon.svg", "image/svg+xml", b"<svg/>"),
+            ),
+            no_engines(),
+        )
     }
 
     async fn call(router: Router, method: Method, uri: &str) -> (StatusCode, Response) {
@@ -252,8 +272,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn engines_route_and_unknown_api_paths() {
+        let (status, response) = call(app(), Method::GET, "/api/engines").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            header_of(&response, header::CONTENT_TYPE),
+            "application/json"
+        );
+        let json: serde_json::Value = serde_json::from_slice(&body(response).await).unwrap();
+        assert_eq!(json["config"]["source"], serde_json::json!(Source::None));
+        assert!(json["config_error"].is_null());
+        assert_eq!(json["engines"], serde_json::json!([]));
+
+        let (status, _) = call(app(), Method::POST, "/api/engines").await;
+        assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+        for uri in ["/api", "/api/", "/api/nope", "/api/engines/x"] {
+            let (status, _) = call(app(), Method::GET, uri).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+        }
+    }
+
+    #[tokio::test]
     async fn missing_build_is_503() {
-        let router = router(Arc::new(MemoryAssets::default()));
+        let router = router(Arc::new(MemoryAssets::default()), no_engines());
         let (status, _) = call(router, Method::GET, "/").await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     }
