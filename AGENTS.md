@@ -11,7 +11,9 @@ engines. The design lives in the engine repo: `docs/superpowers/specs/2026-12-05
 - `server/`: the Rust (axum) server crate `outpace-dash`. It embeds `web/dist` in release builds,
   serves the app with an `index.html` fallback, `GET /healthz` and `GET /api/engines`. The config
   file (`config.rs`, watched by `config/store.rs`) is the only source of engines; `engines.rs`
-  probes them. The engine proxy and event feed arrive in later issues.
+  probes them. `proxy.rs` (and `proxy/`) forwards `/e/{engine}/{route}` to engines; `guard.rs`
+  holds the `Host` DNS-rebinding guard and the same-origin check; `upstream.rs` is the shared
+  HTTP/HTTPS client (rustls with `ring`). The merged event feed arrives in a later issue.
 - `Dockerfile`: multi-stage build to a static, non-root, scratch-based image.
 - `compose.yaml`: example deployment next to an engine; `dash.example.toml`: example config file.
 - `.github/workflows/`: CI (`ci.yml`), identifier hygiene (`hygiene.yml`), image publishing
@@ -24,7 +26,7 @@ Frontend (run in `web/`, pnpm version from `packageManager`):
 - `pnpm install --frozen-lockfile`
 - `pnpm lint` (Biome lint + format check), `pnpm format` to fix
 - `pnpm typecheck`, `pnpm test`, `pnpm build` (writes `web/dist`)
-- `pnpm dev`: Vite dev server; proxies `/healthz` and `/api` to a server on `127.0.0.1:8080`.
+- `pnpm dev`: Vite dev server; proxies `/healthz`, `/api` and `/e` to a server on `127.0.0.1:8080`.
   `OUTPACE_DASH_MOCK=1 pnpm dev` serves synthetic engines from `web/src/mock/` instead.
 - `pnpm build && pnpm e2e`: Playwright layout smoke tests (360px and 1280px) against `vite
   preview` with the mock; install the browser once with

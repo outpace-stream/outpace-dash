@@ -122,10 +122,17 @@ impl EngineUrl {
             .map_err(|_| format!("cannot build a request URL for {route}"))
     }
 
-    /// `host[:port]`, used as the display name of the [`ENGINE_ENV`] engine.
-    fn authority(&self) -> &str {
+    /// `host[:port]` as configured: the display name of the [`ENGINE_ENV`] engine and the
+    /// `Host` the proxy sends.
+    pub fn authority(&self) -> &str {
         let rest = self.text.split_once("://").map_or("", |(_, rest)| rest);
         rest.split('/').next().unwrap_or(rest)
+    }
+
+    /// The path prefix without a trailing slash: empty for `http://outpace:6878`.
+    pub fn base_path(&self) -> &str {
+        let rest = self.text.split_once("://").map_or("", |(_, rest)| rest);
+        rest.find('/').map_or("", |slash| &rest[slash..])
     }
 }
 

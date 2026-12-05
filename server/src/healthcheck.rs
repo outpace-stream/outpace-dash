@@ -63,7 +63,6 @@ mod tests {
     use super::*;
     use crate::app::router;
     use crate::assets::MemoryAssets;
-    use std::sync::Arc;
 
     #[test]
     fn wildcard_probes_loopback() {
@@ -86,10 +85,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let server = tokio::spawn(async move {
-            let app = router(
-                Arc::new(MemoryAssets::default()),
-                crate::app::tests::no_engines(),
-            );
+            let app = router(crate::app::tests::services(MemoryAssets::default()));
             axum::serve(listener, app).await.unwrap();
         });
         check(addr).await.unwrap();

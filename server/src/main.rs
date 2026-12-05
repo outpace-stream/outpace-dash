@@ -5,7 +5,9 @@ use outpace_dash::assets::EmbeddedAssets;
 use outpace_dash::cli::{self, Command, Options};
 use outpace_dash::config::{self, ConfigPath, store};
 use outpace_dash::engines::EnginesApi;
-use outpace_dash::{VERSION, app, healthcheck};
+use outpace_dash::guard::{self, HostGuard};
+use outpace_dash::proxy::{self, Proxy};
+use outpace_dash::{VERSION, app, healthcheck, upstream};
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -72,6 +74,14 @@ fn config_path(options: &Options) -> ConfigPath {
 
 async fn serve(options: Options) -> std::io::Result<()> {
     let invalid = |err: String| std::io::Error::new(std::io::ErrorKind::InvalidInput, err);
+    let env = |name: &str| std::env::var(name).ok();
+    let host_guard = HostGuard::from_env(
+        env(guard::ALLOWED_HOSTS_ENV).as_deref(),
+        env(guard::HOST_CHECK_ENV).as_deref(),
+    )
+    .map_err(invalid)?;
+    let proxy_settings =
+        proxy::Settings::from_env(env(proxy::MAX_CONNECTIONS_ENV).as_deref()).map_err(invalid)?;
     let shortcut = std::env::var(config::ENGINE_ENV).ok();
     let mut loaded = store::load(config_path(&options), shortcut.as_deref())
         .await
@@ -106,8 +116,15 @@ async fn serve(options: Options) -> std::io::Result<()> {
     );
     // The watcher swaps config snapshots; it never touches the listener.
     let watcher = tokio::spawn(loaded.watcher.run(store::POLL_INTERVAL));
-    let api = Arc::new(EnginesApi::new(loaded.handle));
-    let result = axum::serve(listener, app::router(Arc::new(EmbeddedAssets), api))
+    let tls = upstream::default_tls();
+    let router = app::router(app::Services {
+        assets: Arc::new(EmbeddedAssets),
+        engines: Arc::new(EnginesApi::new(loaded.handle.clone(), &tls)),
+        proxy: Proxy::new(loaded.handle, &tls, proxy_settings),
+        host_guard,
+    });
+    let service = router.into_make_service_with_connect_info::<std::net::SocketAddr>();
+    let result = axum::serve(listener, service)
         .with_graceful_shutdown(shutdown_signal())
         .await;
     watcher.abort();

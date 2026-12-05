@@ -18,7 +18,6 @@ use axum::http::{HeaderValue, Request, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use http_body_util::{BodyExt, Empty, Limited};
 use hyper_util::client::legacy::Client;
-use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Semaphore, watch};
@@ -26,6 +25,7 @@ use tokio::task::JoinSet;
 
 use crate::config::store::{ConfigHandle, now_ms};
 use crate::config::{Engine, Source};
+use crate::upstream::{self, Connector, Tls, root_cause};
 
 /// How long a probe result is reused.
 pub const PROBE_TTL: Duration = Duration::from_secs(5);
@@ -41,7 +41,7 @@ const MAX_HEALTHZ_BYTES: usize = 4 * 1024;
 const MAX_SUMMARY_BYTES: usize = 64 * 1024;
 const MAX_VERSION_LEN: usize = 64;
 
-type HttpClient = Client<HttpConnector, Empty<Bytes>>;
+type HttpClient = Client<Connector, Empty<Bytes>>;
 
 #[derive(Debug, Clone, Copy)]
 struct Timing {
@@ -139,9 +139,10 @@ struct EngineView<'a> {
 }
 
 impl EnginesApi {
-    pub fn new(config: ConfigHandle) -> Self {
+    pub fn new(config: ConfigHandle, tls: &Tls) -> Self {
         Self::with_timing(
             config,
+            tls,
             Timing {
                 ttl: PROBE_TTL,
                 probe_timeout: PROBE_TIMEOUT,
@@ -150,10 +151,8 @@ impl EnginesApi {
         )
     }
 
-    fn with_timing(config: ConfigHandle, timing: Timing) -> Self {
-        let mut connector = HttpConnector::new();
-        connector.set_connect_timeout(Some(timing.probe_timeout));
-        connector.set_nodelay(true);
+    fn with_timing(config: ConfigHandle, tls: &Tls, timing: Timing) -> Self {
+        let connector = upstream::connector(timing.probe_timeout, tls);
         let client = Client::builder(TokioExecutor::new())
             .pool_idle_timeout(Duration::from_secs(30))
             .pool_max_idle_per_host(1)
@@ -354,10 +353,6 @@ fn json_response<T: Serialize>(body: &T) -> Response {
 }
 
 async fn probe(client: &HttpClient, engine: &Engine, timeout: Duration) -> EngineStatus {
-    if engine.url.is_https() {
-        // The dashboard has no TLS client yet; the proxy (outpace-dash#3) decides on one.
-        return EngineStatus::unreachable("https not supported yet", None);
-    }
     match tokio::time::timeout(timeout, probe_http(client, engine)).await {
         Ok(status) => status,
         Err(_) => EngineStatus::unreachable("timed out", None),
@@ -439,15 +434,6 @@ fn get(uri: Uri) -> Request<Empty<Bytes>> {
     request
 }
 
-/// The innermost error message, such as "Connection refused (os error 111)".
-fn root_cause(err: &(dyn std::error::Error + 'static)) -> String {
-    let mut current = err;
-    while let Some(source) = current.source() {
-        current = source;
-    }
-    current.to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -494,8 +480,12 @@ mod tests {
     }
 
     fn api(file: &str) -> Arc<EnginesApi> {
+        api_with_tls(file, &upstream::default_tls())
+    }
+
+    fn api_with_tls(file: &str, tls: &Tls) -> Arc<EnginesApi> {
         let config: Config = parse_file(file).unwrap();
-        Arc::new(EnginesApi::new(ConfigHandle::fixed(config)))
+        Arc::new(EnginesApi::new(ConfigHandle::fixed(config), tls))
     }
 
     async fn call(api: Arc<EnginesApi>) -> serde_json::Value {
@@ -519,6 +509,11 @@ mod tests {
         let (old, _) = stub_engine(None, StatusCode::OK, false).await;
         let (guarded, _) = stub_engine(None, StatusCode::FORBIDDEN, false).await;
         let down = closed_port().await;
+        let tls_router = Router::new()
+            .route("/healthz", get_route(|| async { "ok" }))
+            .route("/engine", get_route(|| async { r#"{"version":"1.7.0"}"# }));
+        let (tls_addr, tls) = crate::testutil::serve_tls(tls_router).await;
+        let tls_port = tls_addr.port();
         let file = format!(
             r#"
 [[engine]]
@@ -542,10 +537,10 @@ url = "{down}"
 
 [[engine]]
 id = "tls"
-url = "https://engine.example.test"
+url = "https://localhost:{tls_port}"
 "#
         );
-        let json = call(api(&file)).await;
+        let json = call(api_with_tls(&file, &tls)).await;
         let text = json.to_string();
         assert!(!text.contains("s3cret"), "{text}");
         assert!(!text.contains("token"), "{text}");
@@ -586,8 +581,13 @@ url = "https://engine.example.test"
         assert_eq!(engines[3]["reachable"], false);
         assert!(engines[3]["error"].is_string());
 
-        assert_eq!(engines[4]["reachable"], false);
-        assert_eq!(engines[4]["error"], "https not supported yet");
+        assert_eq!(engines[4]["reachable"], true, "https engines are probed");
+        assert_eq!(engines[4]["version"], "1.7.0");
+
+        // The same https engine with only the public roots: its self-signed certificate fails.
+        let json = call(api(&file)).await;
+        assert_eq!(json["engines"][4]["reachable"], false);
+        assert!(json["engines"][4]["error"].is_string());
     }
 
     #[tokio::test]
@@ -611,6 +611,7 @@ url = "https://engine.example.test"
         .unwrap();
         let api = Arc::new(EnginesApi::with_timing(
             ConfigHandle::fixed(config),
+            &upstream::default_tls(),
             Timing {
                 ttl: Duration::ZERO,
                 probe_timeout: Duration::from_secs(30),
@@ -655,7 +656,11 @@ url = "https://engine.example.test"
         )
         .await
         .unwrap();
-        let json = call(Arc::new(EnginesApi::new(loaded.handle))).await;
+        let json = call(Arc::new(EnginesApi::new(
+            loaded.handle,
+            &upstream::default_tls(),
+        )))
+        .await;
         let message = json["config_error"].as_str().unwrap();
         assert!(message.contains("credentials"), "{message}");
         assert!(json["config"]["error_at_ms"].is_u64());
