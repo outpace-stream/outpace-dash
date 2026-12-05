@@ -37,6 +37,16 @@ describe("parseEngines", () => {
     expect(list.engines).toEqual([]);
   });
 
+  it("keeps the first entry for a repeated id", () => {
+    const list = parseEngines({
+      engines: [
+        { id: "home", name: "First" },
+        { id: "home", name: "Second" },
+      ],
+    });
+    expect(list.engines.map((engine) => engine.name)).toEqual(["First"]);
+  });
+
   it("reports a config error", () => {
     expect(parseEngines({ engines: [], config_error: "bad" }).configError).toBe("bad");
   });

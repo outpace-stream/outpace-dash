@@ -27,12 +27,12 @@ export function saveScope(engineId: string | null) {
 }
 
 /**
- * The URL decides the scope; with no `engine` param, the viewer's saved choice is restored once
- * at startup. Returns the URL to load (unchanged when nothing needs restoring).
+ * The URL decides the scope; with no valid `engine` param, the viewer's saved choice is restored
+ * once at startup. Returns the URL to load (unchanged when nothing needs restoring).
  */
 export function withSavedScope(href: string): string {
   const url = new URL(href, "http://dash.invalid");
-  if (url.searchParams.has("engine")) return href;
+  if (isEngineId(url.searchParams.get("engine"))) return href;
   const saved = savedScope();
   if (!saved) return href;
   url.searchParams.set("engine", saved);
@@ -45,7 +45,11 @@ export interface EngineScope {
   /** The selected engine's record, once the engine list has loaded. */
   engine: Engine | null;
   label: string;
-  setScope: (engineId: string | null, options?: { replace?: boolean }) => void;
+  /**
+   * Changes the scope. `persist: false` leaves the viewer's saved choice alone, for fallbacks the
+   * viewer did not pick.
+   */
+  setScope: (engineId: string | null, options?: { replace?: boolean; persist?: boolean }) => void;
 }
 
 export function useEngineScope(): EngineScope {
@@ -56,8 +60,8 @@ export function useEngineScope(): EngineScope {
   const engine = engines.data?.engines.find((item) => item.id === engineId) ?? null;
 
   const setScope = useCallback(
-    (next: string | null, options?: { replace?: boolean }) => {
-      saveScope(next);
+    (next: string | null, options?: { replace?: boolean; persist?: boolean }) => {
+      if (options?.persist !== false) saveScope(next);
       void navigate({
         to: ".",
         search: (prev: ScopeSearch) => ({ ...prev, engine: next ?? undefined }),

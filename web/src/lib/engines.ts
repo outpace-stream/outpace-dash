@@ -33,7 +33,7 @@ function optionalString(value: unknown): string | null {
 
 /**
  * Validates the `/api/engines` body. This is the single place to adapt when the server's shape
- * changes; unknown fields are ignored and malformed entries are dropped.
+ * changes; unknown fields are ignored, and malformed entries and repeated ids are dropped.
  */
 export function parseEngines(body: unknown): EngineList {
   if (
@@ -45,10 +45,12 @@ export function parseEngines(body: unknown): EngineList {
   }
   const raw = body as { engines: unknown[]; config_error?: unknown };
   const engines: Engine[] = [];
+  const seen = new Set<string>();
   for (const entry of raw.engines) {
     if (typeof entry !== "object" || entry === null) continue;
     const item = entry as Record<string, unknown>;
-    if (!isEngineId(item.id)) continue;
+    if (!isEngineId(item.id) || seen.has(item.id)) continue;
+    seen.add(item.id);
     engines.push({
       id: item.id,
       name: optionalString(item.name) ?? item.id,

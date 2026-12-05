@@ -36,7 +36,9 @@ export function PhoneTabBar() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const tabs = sections.filter((section) => section.phoneTab);
   const more = sections.filter((section) => !section.phoneTab);
-  const moreActive = more.some((section) => pathname.startsWith(section.path));
+  const moreActive = more.some(
+    (section) => pathname === section.path || pathname.startsWith(`${section.path}/`),
+  );
 
   return (
     <nav
@@ -51,7 +53,11 @@ export function PhoneTabBar() {
       ))}
       <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
         <SheetTrigger asChild>
-          <button type="button" className={cn(tabClass, moreActive && tabActiveClass)}>
+          <button
+            type="button"
+            aria-current={moreActive ? "page" : undefined}
+            className={cn(tabClass, moreActive && tabActiveClass)}
+          >
             <MoreHorizontal aria-hidden className="size-5" />
             More
           </button>

@@ -98,8 +98,25 @@ const routeTree = rootRoute.addChildren([
   settingsEnginesRoute,
 ]);
 
+/**
+ * Search params stay plain strings. The router's default parser JSON-decodes values, which would
+ * turn a valid engine id such as `2` into a number (and write it back as `%222%22`).
+ */
+export function parseSearch(searchStr: string): Record<string, string> {
+  return Object.fromEntries(new URLSearchParams(searchStr));
+}
+
+export function stringifySearch(search: Record<string, unknown>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(search)) {
+    if (value !== undefined && value !== null) params.set(key, String(value));
+  }
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
 export function createAppRouter(history?: RouterHistory) {
-  return createRouter({ routeTree, history, defaultPreload: false });
+  return createRouter({ routeTree, history, defaultPreload: false, parseSearch, stringifySearch });
 }
 
 declare module "@tanstack/react-router" {

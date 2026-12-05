@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SCOPE_KEY } from "@/lib/scope";
 import { THEME_KEY } from "@/lib/theme";
+import { mockEnginesLong } from "@/mock/engines";
 import { renderApp, stubApi } from "@/test/render";
 
 function openSwitcher() {
@@ -117,7 +118,48 @@ describe("App shell", () => {
     stubApi();
     const { router } = renderApp("/streams?engine=gone");
     await waitFor(() => expect(router.state.location.search).toEqual({}));
-    expect(window.localStorage.getItem(SCOPE_KEY)).toBe("all");
+    expect(window.localStorage.getItem(SCOPE_KEY)).toBeNull();
+  });
+
+  it("handles digits-only engine ids in the URL, the switcher and the saved scope", async () => {
+    stubApi({ engines: () => Response.json(mockEnginesLong) });
+    const first = renderApp("/streams?engine=2");
+    await waitFor(() =>
+      expect(screen.getByTestId("scope-chip")).toHaveTextContent("Second engine"),
+    );
+    expect(first.router.state.location.search).toEqual({ engine: "2" });
+    expect(window.localStorage.getItem(SCOPE_KEY)).toBe("2");
+
+    fireEvent.click(within(openSwitcher()).getByRole("menuitemradio", { name: /All engines/ }));
+    await waitFor(() => expect(first.router.state.location.search).toEqual({}));
+    fireEvent.click(within(openSwitcher()).getByRole("menuitemradio", { name: /Second engine/ }));
+    await waitFor(() => expect(first.router.state.location.href).toBe("/streams?engine=2"));
+    first.unmount();
+
+    const second = renderApp("/play");
+    expect(second.router.state.location.href).toBe("/play?engine=2");
+    await waitFor(() =>
+      expect(screen.getByTestId("scope-chip")).toHaveTextContent("Second engine"),
+    );
+  });
+
+  it("restores the saved engine over an invalid engine param", async () => {
+    window.localStorage.setItem(SCOPE_KEY, "nas");
+    stubApi();
+    for (const url of ["/streams?engine=NAS.lan", "/streams?engine="]) {
+      const view = renderApp(url);
+      expect(view.router.state.location.search).toEqual({ engine: "nas" });
+      view.unmount();
+    }
+    expect(window.localStorage.getItem(SCOPE_KEY)).toBe("nas");
+  });
+
+  it("does not save the fallback when an engine is missing from the list", async () => {
+    window.localStorage.setItem(SCOPE_KEY, "gone");
+    stubApi();
+    const { router } = renderApp("/streams");
+    await waitFor(() => expect(router.state.location.search).toEqual({}));
+    expect(window.localStorage.getItem(SCOPE_KEY)).toBe("gone");
   });
 
   it("ignores engine params that are not engine ids", async () => {
@@ -158,10 +200,21 @@ describe("App shell", () => {
     expect(await screen.findByRole("heading", { name: "Streams" })).toBeInTheDocument();
   });
 
+  it("marks the More tab current for sections that live under it", async () => {
+    stubApi();
+    renderApp("/settings/engines");
+    expect(await screen.findByRole("button", { name: "More" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+
   it("switches the theme from the More sheet and saves it", async () => {
     stubApi();
     renderApp();
-    fireEvent.click(await screen.findByRole("button", { name: "More" }));
+    const more = await screen.findByRole("button", { name: "More" });
+    expect(more).not.toHaveAttribute("aria-current");
+    fireEvent.click(more);
     const sheet = await screen.findByRole("dialog", { name: "More" });
     expect(within(sheet).getByRole("link", { name: "Cast devices" })).toBeInTheDocument();
     act(() => {

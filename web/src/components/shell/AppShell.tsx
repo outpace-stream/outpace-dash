@@ -7,19 +7,24 @@ import { Sidebar } from "@/components/shell/Sidebar";
 import { useEngines } from "@/lib/engines";
 import { saveScope, useEngineScope } from "@/lib/scope";
 
-/** Saves the scope in the URL and drops an engine id that is no longer configured. */
+/**
+ * Remembers an engine scope opened by URL (a shared link) once the engine is known, and shows
+ * All engines for an id that is not configured, without forgetting the viewer's saved choice
+ * (the engine may only be missing for one poll after a config reload). Choices made in the
+ * switcher are saved by `setScope`.
+ */
 function useScopeSync() {
   const engines = useEngines();
   const { engineId, setScope } = useEngineScope();
-  const known = engines.data?.engines.some((engine) => engine.id === engineId);
+  const known = engines.data?.engines.some((engine) => engine.id === engineId) ?? false;
 
   useEffect(() => {
-    saveScope(engineId);
-  }, [engineId]);
+    if (engineId !== null && known) saveScope(engineId);
+  }, [engineId, known]);
 
   useEffect(() => {
     if (engineId !== null && engines.data && !known) {
-      setScope(null, { replace: true });
+      setScope(null, { replace: true, persist: false });
     }
   }, [engineId, engines.data, known, setScope]);
 }

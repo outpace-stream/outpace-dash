@@ -1,5 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
+import { mockEnginesLong } from "../src/mock/engines.ts";
+
 const viewports = [
   { name: "phone", width: 360, height: 760 },
   { name: "desktop", width: 1280, height: 800 },
@@ -92,9 +94,30 @@ test.describe("phone navigation", () => {
       name: "Streams",
     });
     await expect(streamsTab).toHaveAttribute("aria-current", "page");
-    await streamsTab.focus();
+    // Tab from the top of the page until the Streams tab has focus.
+    let reached = false;
+    for (let presses = 0; presses < 30 && !reached; presses++) {
+      await page.keyboard.press("Tab");
+      reached = await streamsTab.evaluate((element) => element === document.activeElement);
+    }
+    expect(reached).toBe(true);
     const ring = await streamsTab.evaluate((element) => getComputedStyle(element).boxShadow);
     expect(ring).not.toBe("none");
+  });
+
+  test("long engine names and a config error fit", async ({ page }) => {
+    await page.route("**/api/engines", (route) => route.fulfill({ json: mockEnginesLong }));
+    await page.goto("/streams?engine=living-room-media-server-with-a-long-id");
+    await expect(page.getByTestId("scope-chip")).toContainText("Living room media server");
+    await expect(page.getByRole("alert")).toContainText("unterminated string");
+    await expectNoHorizontalOverflow(page);
+    await page.getByRole("button", { name: /^Engine scope:/ }).click();
+    await expect(page.getByRole("menuitemradio", { name: /Second engine/ })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await page.keyboard.press("Escape");
+    await page.goto("/streams?engine=2");
+    await expect(page.getByTestId("scope-chip")).toContainText("Second engine");
+    await expect(page).toHaveURL(/\?engine=2$/);
   });
 });
 
