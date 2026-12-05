@@ -58,13 +58,15 @@ pub fn check(rest: &str) -> Result<(), PathError> {
 }
 
 /// True when `path` (starting with `/`) has a `.` or `..` segment (also percent-encoded, as
-/// `%2e`), a backslash (raw or `%5c`), or an empty segment other than a trailing slash.
+/// `%2e`, or hidden behind an encoded slash, as `..%2F`), a backslash (raw or `%5c`), or an
+/// empty segment other than a trailing slash.
 pub fn has_unsafe_segment(path: &str) -> bool {
     let segments = path.strip_prefix('/').unwrap_or(path);
     let count = segments.split('/').count();
     segments.split('/').enumerate().any(|(index, segment)| {
         (segment.is_empty() && index + 1 < count)
             || is_dot_segment(segment)
+            || hides_dot_segment(segment)
             || segment.contains('\\')
             || contains_ignore_case(segment, "%5c")
     })
@@ -92,6 +94,33 @@ fn is_dot_segment(segment: &str) -> bool {
         dots += 1;
     }
     dots <= 2
+}
+
+/// A segment such as `..%2Fx` or `a%2F%2e%2e` that becomes a dot segment if a server or proxy
+/// further along decodes `%2F` into a separator. `key%2Fid` stays allowed.
+fn hides_dot_segment(segment: &str) -> bool {
+    if !contains_ignore_case(segment, "%2f") {
+        return false;
+    }
+    let mut piece_start = 0;
+    let bytes = segment.as_bytes();
+    let mut index = 0;
+    while index <= bytes.len() {
+        let at_slash = index + 3 <= bytes.len()
+            && bytes[index] == b'%'
+            && bytes[index + 1] == b'2'
+            && bytes[index + 2].eq_ignore_ascii_case(&b'f');
+        if index == bytes.len() || at_slash {
+            if is_dot_segment(&segment[piece_start..index]) {
+                return true;
+            }
+            index += 3;
+            piece_start = index;
+        } else {
+            index += 1;
+        }
+    }
+    false
 }
 
 fn contains_ignore_case(haystack: &str, needle: &str) -> bool {
@@ -163,6 +192,10 @@ mod tests {
             "/streams//x",
             "/streams/a\\b",
             "/streams/a%5Cb",
+            "/streams/..%2Face%2Fgetstream",
+            "/streams/x%2F..%2F..%2Fserver",
+            "/streams/%2e%2e%2fwebui",
+            "/streams/a%2F.",
             "streams",
         ] {
             assert_eq!(check(bad), Err(PathError::Invalid), "{bad}");

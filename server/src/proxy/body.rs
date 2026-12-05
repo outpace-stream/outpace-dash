@@ -20,8 +20,11 @@ type BoxError = Box<dyn std::error::Error + Send + Sync>;
 /// it was read to the end, and frees the connection slot.
 pub struct ProxyBody {
     inner: Incoming,
-    /// Optional stall limit between frames, for finite bodies only.
+    /// Optional stall limit while waiting on the engine, for finite API bodies only.
     idle: Option<(Duration, Pin<Box<Sleep>>)>,
+    /// True while a frame has been asked for and not yet delivered. The stall clock starts when
+    /// the browser asks, so a browser that pauses (backpressure) never counts as a stall.
+    waiting: bool,
     _permit: OwnedSemaphorePermit,
 }
 
@@ -30,6 +33,7 @@ impl ProxyBody {
         Self {
             inner,
             idle: idle.map(|limit| (limit, Box::pin(tokio::time::sleep(limit)))),
+            waiting: false,
             _permit: permit,
         }
     }
@@ -56,11 +60,15 @@ impl Body for ProxyBody {
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<Frame<Bytes>, BoxError>>> {
         let this = &mut *self;
+        if !this.waiting {
+            this.waiting = true;
+            if let Some((limit, sleep)) = &mut this.idle {
+                sleep.as_mut().reset(Instant::now() + *limit);
+            }
+        }
         match Pin::new(&mut this.inner).poll_frame(cx) {
             Poll::Ready(frame) => {
-                if let Some((limit, sleep)) = &mut this.idle {
-                    sleep.as_mut().reset(Instant::now() + *limit);
-                }
+                this.waiting = false;
                 Poll::Ready(frame.map(|result| result.map_err(Into::into)))
             }
             Poll::Pending => match &mut this.idle {

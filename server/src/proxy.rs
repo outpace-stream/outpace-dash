@@ -50,8 +50,9 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Wait for response headers on API routes. Media and event routes have none (see
 /// [`STREAMING_PREFIXES`]).
 pub const HEADER_TIMEOUT: Duration = Duration::from_secs(30);
-/// Longest pause between body frames of a response with a `Content-Length`. Bodies without one
-/// (live TS, SSE) have no limit.
+/// Longest wait for the next body frame of an API response with a `Content-Length`, counted
+/// from when the browser asks for it. Media and event routes, and bodies without a length (live
+/// TS, SSE), have no limit.
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Idle keep-alive connections kept per engine.
 const POOL_IDLE_PER_ENGINE: usize = 32;
@@ -313,7 +314,18 @@ pub async fn handle(proxy: Arc<Proxy>, request: Request) -> Response {
         }
     }
 
-    let finite = parts.headers.contains_key(header::CONTENT_LENGTH) && !head_only;
+    // Engine content is served on the dashboard's origin: never let it run as a page there.
+    parts.headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    parts.headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("sandbox; default-src 'none'"),
+    );
+
+    let finite =
+        parts.headers.contains_key(header::CONTENT_LENGTH) && !head_only && !unbounded_wait;
     let idle = finite.then_some(proxy.settings.idle_timeout);
     Response::from_parts(parts, Body::new(ProxyBody::new(incoming, permit, idle)))
 }

@@ -137,11 +137,24 @@ struct FakeEngine {
     addr: SocketAddr,
     /// Set when the `/streams/forever` body is dropped (the proxy hung up).
     forever_dropped: Arc<AtomicBool>,
+    /// Set when the `/streams/never` handler is dropped (the proxy hung up before headers).
+    never_dropped: Arc<AtomicBool>,
+}
+
+/// Raises its flag when dropped.
+struct DropFlag(Arc<AtomicBool>);
+
+impl Drop for DropFlag {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
 }
 
 async fn fake_engine() -> FakeEngine {
     let forever_dropped = Arc::new(AtomicBool::new(false));
     let flag = forever_dropped.clone();
+    let never_dropped = Arc::new(AtomicBool::new(false));
+    let never_flag = never_dropped.clone();
     let router = Router::new()
         .route(
             "/streams/slow",
@@ -246,6 +259,24 @@ async fn fake_engine() -> FakeEngine {
             }),
         )
         .route(
+            "/support/prompt",
+            get(|| async {
+                let mut body = ChunkBody::new(Bytes::from(vec![1u8; 256 * 1024]), Some(8), None);
+                body.length = Some(8 * 256 * 1024);
+                Body::new(body)
+            }),
+        )
+        .route(
+            "/streams/never",
+            get(move || {
+                let guard = DropFlag(never_flag.clone());
+                async move {
+                    let _guard = guard;
+                    std::future::pending::<()>().await;
+                }
+            }),
+        )
+        .route(
             "/ace/getstream",
             get(|| async { "the compat API must never be reachable" }),
         )
@@ -253,6 +284,7 @@ async fn fake_engine() -> FakeEngine {
     FakeEngine {
         addr: testutil::serve(router).await,
         forever_dropped,
+        never_dropped,
     }
 }
 
@@ -406,6 +438,7 @@ async fn unknown_engines_and_traversal_are_refused() {
         "/e/home/streams/./x",
         "/e/home/streams//x",
         "/e/home/streams/a%5c..%5cb",
+        "/e/home/streams/..%2F..%2Face%2Fgetstream",
         "/e/home/..",
     ] {
         let response = dash.get(path).await;
@@ -502,6 +535,12 @@ async fn response_headers_are_filtered() {
     assert!(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
     assert!(headers.get("x-hop").is_none());
     assert_eq!(headers["x-kept"], "1");
+    // Engine content can never run as a page on the dashboard's origin.
+    assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    assert_eq!(
+        headers[header::CONTENT_SECURITY_POLICY],
+        "sandbox; default-src 'none'"
+    );
 }
 
 #[tokio::test]
@@ -680,6 +719,57 @@ async fn browser_disconnect_closes_the_upstream() {
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+#[tokio::test]
+async fn browser_disconnect_before_headers_cancels_the_upstream() {
+    let engine = fake_engine().await;
+    let dash = dash(&engine).await;
+    let mut browser = tokio::net::TcpStream::connect(dash.addr).await.unwrap();
+    browser
+        .write_all(
+            format!(
+                "GET /e/home/streams/never HTTP/1.1\r\nHost: {}\r\n\r\n",
+                dash.addr
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!engine.never_dropped.load(Ordering::SeqCst));
+    drop(browser);
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !engine.never_dropped.load(Ordering::SeqCst) {
+        assert!(
+            Instant::now() < deadline,
+            "the engine request outlived the viewer"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_slow_reader_is_not_an_engine_stall() {
+    let engine = fake_engine().await;
+    let settings = Settings {
+        idle_timeout: Duration::from_millis(300),
+        ..Settings::default()
+    };
+    let dash = dash_settings(&engine, settings).await;
+    let response = dash.get("/e/home/support/prompt").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut body = response.into_body();
+    let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
+    // The browser pauses longer than the idle limit; the engine was never late.
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    let rest = body
+        .collect()
+        .await
+        .expect("backpressure is not a stall")
+        .to_bytes();
+    assert_eq!(first.len() + rest.len(), 8 * 256 * 1024);
 }
 
 #[tokio::test]

@@ -188,7 +188,8 @@ names on a private network.
   `/broadcast`, `/broadcasts`, `/cast`, `/origin-hls`, `/networks`, `/network-policy`,
   `/engine`, `/events`, `/healthz` and `/metrics`. Everything else, including the AceStream
   compatibility routes (`/ace/*`, `/server/api`, `/webui/*`), is 404 `route_not_proxied`.
-  Paths with `.` or `..` segments (also as `%2e`), backslashes or `//` are 400 `invalid_path`.
+  Paths with `.` or `..` segments (also as `%2e`, or next to an encoded slash as in `..%2F`),
+  backslashes or `//` are 400 `invalid_path`.
 - **Paths and queries** are forwarded byte for byte, never decoded and re-encoded, so ids with
   `:` or `~` and `%2F` inside a segment arrive unchanged.
 - **Methods:** `GET`, `HEAD`, `POST`, `PUT` and `DELETE`; others are 405. `POST`, `PUT` and
@@ -205,7 +206,9 @@ names on a private network.
   `Keep-Alive`, `TE`, `Trailer`, `Transfer-Encoding`, `Upgrade`, `Proxy-*`) are not forwarded.
   The engine sees `Host` set to its own address, `X-Forwarded-For` set to the browser's address
   as the dashboard sees it, and `X-Forwarded-Proto: http`. Responses lose `Set-Cookie`,
-  hop-by-hop headers and `Access-Control-*` (an engine's CORS grants are for its own origin).
+  hop-by-hop headers and `Access-Control-*` (an engine's CORS grants are for its own origin),
+  and gain `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox;
+  default-src 'none'`, so engine content never runs as a page on the dashboard's origin.
 - **Redirects** are never followed. A `Location` inside the same engine (relative, root-relative
   or absolute to the engine's URL) is rewritten to its `/e/{engine}/...` path. A redirect
   anywhere else, such as a stream backed by an external HLS origin on an engine without managed
@@ -218,8 +221,9 @@ names on a private network.
   TLS handshake included, times out after 5 seconds. API routes must answer within 30 seconds;
   `GET` and `HEAD` on `/streams`, `/vod`, `/origin-hls`, `/events` and `/broadcast`, and
   broadcast ingest, have no such limit, because a cold stream start waits for the engine's own
-  startup deadline. A response with a `Content-Length` that stalls for 30 seconds is cut off;
-  live streams and event feeds have no overall timeout.
+  startup deadline. On other routes, a response with a `Content-Length` whose engine sends
+  nothing for 30 seconds while the browser is waiting is cut off. Media, live streams and event
+  feeds have no overall timeout.
 - **Errors** are JSON, `{"error":{"code":"...","message":"..."}}`: 502 `engine_unreachable`
   when the engine cannot be reached, 504 `engine_timeout` when it does not answer in time.
 
@@ -249,7 +253,9 @@ The dashboard protects itself against other web pages open in the same browser:
   LAN host names), and names under `.local`, `.internal`, `.home.arpa`, `.lan` and
   `.localdomain`. Any other name gets 403 `host_not_allowed` (logged at the 1st, 2nd, 4th, 8th,
   ... refusal). If you reach the dashboard by a DNS name, for example through a reverse proxy,
-  add it to `OUTPACE_DASH_ALLOWED_HOSTS`. The single-label and suffix rules trust your local
+  add it to `OUTPACE_DASH_ALLOWED_HOSTS`, and make the reverse proxy pass the browser's `Host`
+  through (nginx: `proxy_set_header Host $host;`), or every `POST`, `PUT` and `DELETE` fails the
+  same-origin check. The single-label and suffix rules trust your local
   DNS resolver; on networks you do not trust, set `OUTPACE_DASH_HOST_CHECK=strict` and list your
   names explicitly. These are the same rules as the engine's `OUTPACE_ALLOWED_HOSTS` and
   `OUTPACE_HOST_CHECK`.
