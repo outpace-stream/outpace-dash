@@ -1,0 +1,31 @@
+# outpace-dash configuration. Copy to /config/dash.toml in the container (mount the
+# directory, see README) or point OUTPACE_DASH_CONFIG / --config at it.
+#
+# The file is reloaded within a few seconds of a change. An invalid file keeps the last
+# good configuration and the error is shown by GET /api/engines and in the logs.
+
+# Listen address. Used only at startup, and only when neither --listen nor
+# OUTPACE_DASH_LISTEN is set (the container image sets OUTPACE_DASH_LISTEN, so inside
+# the image change the port there instead). Changing it takes effect on restart.
+# listen = "127.0.0.1:8080"
+
+[[engine]]
+# Used in dashboard paths: lowercase letters, digits and '-', unique.
+id = "home"
+# Display name; defaults to the id.
+name = "Home server"
+# What the dashboard server connects to. http or https, no user:password@, no query.
+# Docker service names are fine: the dashboard resolves them, not the browser.
+url = "http://outpace:6878"
+# Optional: the engine address a player on your network can reach, for Copy URL and
+# Open in VLC. Same rules as url.
+public_url = "http://192.168.1.10:6878"
+# Optional and unused for now: reserved for engine authentication. It is never shown by
+# the API or written to the logs.
+# token = "change-me"
+
+# More engines:
+# [[engine]]
+# id = "laptop"
+# name = "Laptop"
+# url = "http://192.168.1.20:6878"

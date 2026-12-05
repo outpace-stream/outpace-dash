@@ -1,10 +1,13 @@
-//! outpace-dash server: serves the dashboard single-page app and its own health route.
+//! outpace-dash server: serves the dashboard single-page app, its health route and the
+//! read-only engine list built from the config file.
 //!
-//! The engine proxy, configuration file and merged event feed arrive in later issues.
+//! The engine proxy and merged event feed arrive in later issues.
 
 pub mod app;
 pub mod assets;
 pub mod cli;
+pub mod config;
+pub mod engines;
 pub mod healthcheck;
 
 /// Version reported by `/healthz` and `--version`.

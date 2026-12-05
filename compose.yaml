@@ -19,9 +19,15 @@ services:
     restart: unless-stopped
     environment:
       OUTPACE_DASH_LISTEN: 0.0.0.0:8080
-      # Engine configuration arrives with outpace-dash#2. Until then the dashboard
-      # serves the app shell only and does not contact the engine. Expected shape:
-      # OUTPACE_DASH_ENGINE: http://outpace:6878
+      # Single-engine shortcut: the engine below, reached over the private network.
+      # Ignored when /config/dash.toml exists.
+      OUTPACE_DASH_ENGINE: http://outpace:6878
+    # For several engines, or a public_url, use a config file instead (see
+    # dash.example.toml). Mount the directory, not the file: editors save by
+    # replacing the file, and a single-file bind mount keeps showing the old one,
+    # so hot reload would never see the change.
+    # volumes:
+    #   - ./config:/config:ro
     ports:
       # Set OUTPACE_DASH_HOST=0.0.0.0 deliberately to open the dashboard to your LAN.
       - "${OUTPACE_DASH_HOST:-127.0.0.1}:${OUTPACE_DASH_PORT:-8080}:8080/tcp"
@@ -42,10 +48,10 @@ services:
       OUTPACE_BIND: 0.0.0.0:6878
       OUTPACE_PEER_LISTEN: 0.0.0.0:8621
       OUTPACE_DATA_DIR: /var/lib/outpace
-      # The engine's DNS-rebinding guard answers only known Host names. Once the
-      # dashboard proxies to the engine (outpace-dash#2 and #3), it connects as
-      # `outpace:6878`, so allow that name:
-      # OUTPACE_ALLOWED_HOSTS: outpace
+      # The dashboard connects as `outpace:6878`. The engine's DNS-rebinding guard
+      # accepts single-label names like `outpace` by default; listing it keeps the
+      # dashboard working under OUTPACE_HOST_CHECK=strict.
+      OUTPACE_ALLOWED_HOSTS: outpace
     ports:
       # No API port: only the dashboard talks to the engine. The peer listener and
       # self-announcements both use TCP 8621; keep this mapping fixed.
