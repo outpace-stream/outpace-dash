@@ -103,6 +103,16 @@ fn file_response(asset: Asset, cache: HeaderValue) -> Response {
     headers.insert(header::CONTENT_TYPE, content_type);
     headers.insert(header::CACHE_CONTROL, cache);
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, NOSNIFF);
+    // No auth yet, so a hostile page must not be able to frame the dashboard (clickjacking).
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("frame-ancestors 'none'"),
+    );
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
     response
 }
 
@@ -144,6 +154,18 @@ mod tests {
 
     fn header_of(response: &Response, name: header::HeaderName) -> &str {
         response.headers()[name].to_str().unwrap()
+    }
+
+    #[tokio::test]
+    async fn pages_cannot_be_framed() {
+        let (status, response) = call(app(), Method::GET, "/").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(header_of(&response, header::X_FRAME_OPTIONS), "DENY");
+        assert_eq!(
+            header_of(&response, header::CONTENT_SECURITY_POLICY),
+            "frame-ancestors 'none'"
+        );
+        assert_eq!(header_of(&response, header::REFERRER_POLICY), "no-referrer");
     }
 
     #[tokio::test]

@@ -47,7 +47,7 @@ only the static `outpace-dash` binary (the web app is embedded in it), and runs 
 | Setting | Default | Description |
 | --- | --- | --- |
 | `--listen <ADDR>` | | Listen address; overrides `OUTPACE_DASH_LISTEN` |
-| `OUTPACE_DASH_LISTEN` | `127.0.0.1:8080` | Listen address. The container image sets `0.0.0.0:8080` |
+| `OUTPACE_DASH_LISTEN` | `127.0.0.1:8080` | Listen address. The container image sets `0.0.0.0:8080`; in a container, change the port here rather than with `--listen` so the image healthcheck probes the same address |
 
 Commands:
 
