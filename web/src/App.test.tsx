@@ -96,6 +96,16 @@ describe("App shell", () => {
     await waitFor(() => expect(screen.getByTestId("scope-chip")).toHaveTextContent("Home server"));
   });
 
+  it("keeps the saved engine when opening the bare root URL", async () => {
+    window.localStorage.setItem(SCOPE_KEY, "home");
+    stubApi();
+    const { router } = renderApp("/");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/streams"));
+    expect(router.state.location.search).toEqual({ engine: "home" });
+    await waitFor(() => expect(screen.getByTestId("scope-chip")).toHaveTextContent("Home server"));
+    expect(window.localStorage.getItem(SCOPE_KEY)).toBe("home");
+  });
+
   it("lets the URL win over the saved engine", async () => {
     window.localStorage.setItem(SCOPE_KEY, "home");
     stubApi();
