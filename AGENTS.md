@@ -23,7 +23,11 @@ Frontend (run in `web/`, pnpm version from `packageManager`):
 - `pnpm install --frozen-lockfile`
 - `pnpm lint` (Biome lint + format check), `pnpm format` to fix
 - `pnpm typecheck`, `pnpm test`, `pnpm build` (writes `web/dist`)
-- `pnpm dev`: Vite dev server; proxies `/healthz` to a server on `127.0.0.1:8080`
+- `pnpm dev`: Vite dev server; proxies `/healthz` and `/api` to a server on `127.0.0.1:8080`.
+  `OUTPACE_DASH_MOCK=1 pnpm dev` serves synthetic engines from `web/src/mock/` instead.
+- `pnpm build && pnpm e2e`: Playwright layout smoke tests (360px and 1280px) against `vite
+  preview` with the mock; install the browser once with
+  `pnpm exec playwright install chromium-headless-shell`
 
 Server (repo root, toolchain pinned in `rust-toolchain.toml`):
 
@@ -65,10 +69,14 @@ Performance and resource efficiency are core goals, as in the engine.
 
 ## UI Rules
 
-- Phone-first. No horizontal page scroll at any width (check 360px wide). Wide tables become
-  cards or stacked rows on a phone.
-- Dark theme by default, palette: background `#0b0d12`, panel `#12151c`, line `#232836`, accent
-  `#7c5cff` (tokens in `web/src/index.css`).
+- Phone-first. No horizontal page scroll at any width (check 360px wide; `pnpm e2e` asserts
+  it). Wide tables become cards or stacked rows on a phone.
+- Client routes never reuse the server's prefixes (`/api`, `/e`, `/events`, `/healthz`) and
+  never end in a dotted segment (the server answers those with 404). The engine scope is the
+  `?engine=<id>` search param (absent means All engines).
+- Dark theme by default (light and system are options), palette: background `#0b0d12`, panel
+  `#12151c`, panel2 `#171b24`, line `#232836`, text `#e6e8ee`, muted `#8a91a3`, accent
+  `#7c5cff`, ok `#2ecc8f`, warn `#f5b84b`, bad `#ff5d6c` (tokens in `web/src/index.css`).
 
 ## Testing Guidelines
 

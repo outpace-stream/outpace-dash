@@ -1,11 +1,30 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" class="dark" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0b0d12" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Outpace Dashboard</title>
+    <script>
+      // Applies the saved theme before first paint; keep in sync with src/lib/theme.tsx.
+      (() => {
+        let choice = "dark";
+        try {
+          const saved = localStorage.getItem("outpace-dash:theme");
+          if (saved === "light" || saved === "system") choice = saved;
+        } catch {}
+        const light =
+          choice === "light" ||
+          (choice === "system" && window.matchMedia?.("(prefers-color-scheme: light)").matches);
+        const root = document.documentElement;
+        root.dataset.theme = light ? "light" : "dark";
+        root.classList.toggle("dark", !light);
+        document
+          .querySelector('meta[name="theme-color"]')
+          ?.setAttribute("content", light ? "#f5f6fa" : "#0b0d12");
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

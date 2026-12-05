@@ -64,6 +64,30 @@ jobs:
       - name: Build
         run: pnpm build
 
+      # Layout smoke tests at 360px and 1280px against the build, served by vite preview.
+      - name: Playwright version
+        id: playwright
+        run: echo "version=$(node -p 'require("@playwright/test/package.json").version')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browser
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium-headless-shell
+
+      - name: Install Playwright browser
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --with-deps chromium-headless-shell
+
+      # The browser comes from the cache; only its system libraries need installing.
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm exec playwright install-deps chromium-headless-shell
+
+      - name: Layout smoke tests
+        run: pnpm e2e
+
   lint:
     name: Rust lint
     runs-on: ubuntu-26.04

@@ -1,31 +1,61 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* Dark is the default and, for now, the only theme. A light theme arrives with the app shell. */
+/*
+ * Theme tokens. Dark is the default; `index.html` sets `data-theme` (and the `dark` class) on
+ * <html> before first paint from the saved choice (dark, light or system).
+ */
 @custom-variant dark (&:is(.dark *));
 
 :root {
   --background: #0b0d12;
-  --foreground: #e6e8ef;
+  --foreground: #e6e8ee;
   --card: #12151c;
-  --card-foreground: #e6e8ef;
-  --popover: #12151c;
-  --popover-foreground: #e6e8ef;
+  --card-foreground: #e6e8ee;
+  --popover: #171b24;
+  --popover-foreground: #e6e8ee;
+  --panel2: #171b24;
   --primary: #7c5cff;
   --primary-foreground: #ffffff;
-  --secondary: #1a1e28;
-  --secondary-foreground: #e6e8ef;
-  --muted: #1a1e28;
-  --muted-foreground: #8b92a5;
-  --accent: #1a1e28;
-  --accent-foreground: #e6e8ef;
-  --destructive: #ef4565;
+  --secondary: #171b24;
+  --secondary-foreground: #e6e8ee;
+  --muted: #171b24;
+  --muted-foreground: #8a91a3;
+  --accent: #1c2130;
+  --accent-foreground: #e6e8ee;
+  --destructive: #ff5d6c;
   --border: #232836;
   --input: #232836;
   --ring: #7c5cff;
-  --success: #2fbf71;
+  --success: #2ecc8f;
+  --warning: #f5b84b;
   --radius: 0.75rem;
   color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --background: #f5f6fa;
+  --foreground: #161922;
+  --card: #ffffff;
+  --card-foreground: #161922;
+  --popover: #ffffff;
+  --popover-foreground: #161922;
+  --panel2: #eef0f6;
+  --primary: #6a4cf0;
+  --primary-foreground: #ffffff;
+  --secondary: #eef0f6;
+  --secondary-foreground: #161922;
+  --muted: #eef0f6;
+  --muted-foreground: #5a6175;
+  --accent: #e8e9f3;
+  --accent-foreground: #161922;
+  --destructive: #d92d43;
+  --border: #dde1ea;
+  --input: #dde1ea;
+  --ring: #6a4cf0;
+  --success: #12936a;
+  --warning: #a86a0c;
+  color-scheme: light;
 }
 
 @theme inline {
@@ -48,6 +78,8 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-panel2: var(--panel2);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);

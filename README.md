@@ -3,9 +3,9 @@
 A phone-first web dashboard for [Outpace](https://github.com/outpace-stream/outpace-engine)
 engines.
 
-**Status: bootstrap.** This release serves the app shell and a health route. Engine
-configuration, the engine proxy, the stream monitor and playback arrive in upcoming releases
-(tracked in outpace-stream/outpace-engine#696).
+**Status: early.** This release serves the app shell (navigation, engine switcher, theme) and a
+health route. Engine configuration, the engine proxy, the stream monitor and playback arrive in
+upcoming releases (tracked in outpace-stream/outpace-engine#696).
 
 ## Run with Docker Compose
 
@@ -66,6 +66,18 @@ Commands:
 
 Other methods return 405.
 
+## Using the dashboard
+
+- **Sections:** Streams, Play / Search, Broadcasts, Support sources, Cast devices, Origin HLS,
+  Network & peers, Engine, and Settings · Engines. On a phone, Streams, Play and Broadcast are in
+  the bottom tab bar and the rest are under More. Most sections are placeholders in this release.
+- **Engine scope:** the switcher at the top of the sidebar (top bar on a phone) shows "All
+  engines" (the default) or one engine, each with a reachability dot and version. The scope is
+  part of the URL (`/streams?engine=home`, using the engine id), so links keep it, and your last
+  choice is remembered in this browser.
+- **Theme:** dark by default; light or "follow the system" can be picked from the sidebar footer
+  or the More sheet, and is remembered in this browser.
+
 ## Security
 
 There is no authentication yet. Anyone who can reach the dashboard will be able to control every
@@ -93,7 +105,18 @@ docker build -t outpace-dash:local .
 ```
 
 For frontend work, run the server and `pnpm dev` side by side; the Vite dev server proxies
-`/healthz` to `127.0.0.1:8080`.
+`/healthz` and `/api` to `127.0.0.1:8080`. Without a server, `OUTPACE_DASH_MOCK=1 pnpm dev` (or
+`pnpm preview`) answers `/api/engines` and `/healthz` with synthetic engines instead.
+
+Layout smoke tests run in Playwright against the production build at 360px and 1280px wide
+(no horizontal page scroll, phone 2x2 totals, More sheet):
+
+```sh
+cd web
+pnpm exec playwright install chromium-headless-shell   # once
+pnpm build && pnpm e2e
+SCREENSHOTS=1 pnpm exec playwright test -g screenshots  # PNGs in web/test-results/screenshots
+```
 
 Contributor rules (branch names, identifier hygiene, performance) are in [AGENTS.md](AGENTS.md).
 
