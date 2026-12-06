@@ -12,9 +12,12 @@ import {
   classifyManifestFailure,
   codecFallbackForHlsError,
   codecFallbackForMediaError,
+  codecFallbackForParsingError,
   codecFallbackForTracks,
   currentEnvironment,
   type FallbackReason,
+  MISSING_AUDIO,
+  missingAudio,
   shouldRetryManifest,
   type TrackCodec,
   unsupportedTracks,
@@ -23,7 +26,9 @@ import { cn } from "@/lib/utils";
 
 /** hls.js is a lazy chunk: the main bundle does not carry it. */
 function loadHls(): Promise<typeof Hls> {
-  return import("hls.js/light").then((module) => module.default);
+  // The full build: the light one cannot parse AC-3 or HEVC in MPEG-TS, which hides the very
+  // codecs this player needs to detect.
+  return import("hls.js").then((module) => module.default);
 }
 
 type View =
@@ -130,6 +135,8 @@ export function Player({
   const sawRunningRef = useRef(false);
   const [view, setView] = useState<View>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
+  /** Video plays but hls.js dropped the audio track as unplayable. */
+  const [silent, setSilent] = useState(false);
   const status = usePlayStatus(engine.id, network, selector, view.state !== "fallback");
 
   /** Ends playback (and hls.js retries) and shows a final state. */
@@ -146,6 +153,7 @@ export function Player({
     let hls: Hls | null = null;
     let mediaRecoveries = 0;
     sawRunningRef.current = false;
+    setSilent(false);
     setView({ state: "loading" });
 
     const src = proxyUrl(engine.id, streamPath(network, selector, ".m3u8"));
@@ -209,12 +217,18 @@ export function Player({
           const instance = new HlsClass({ ...MANIFEST_POLICY, backBufferLength: 30 });
           hls = instance;
           instance.on(HlsClass.Events.BUFFER_CODECS, (_event, data) => {
-            const reason = codecFallbackForTracks(unsupportedTracks(tracksOf(data), supportedType));
+            const tracks = tracksOf(data);
+            const reason = codecFallbackForTracks(unsupportedTracks(tracks, supportedType));
             if (reason) finish({ state: "fallback", reason });
+            else if (missingAudio(tracks)) setSilent(true);
           });
           instance.on(HlsClass.Events.ERROR, (_event, data: ErrorData) => {
             if (cancelled) return;
-            const codec = codecFallbackForHlsError(data.details);
+            const codec =
+              codecFallbackForHlsError(data.details) ??
+              (data.details === "fragParsingError"
+                ? codecFallbackForParsingError(data.error?.message ?? "")
+                : null);
             if (codec && (data.fatal || data.details !== "bufferAppendError")) {
               finish({ state: "fallback", reason: codec });
               return;
@@ -374,6 +388,24 @@ export function Player({
           </div>
         ) : null}
       </div>
+      {silent && view.state !== "fallback" ? (
+        <div
+          role="status"
+          className="flex min-w-0 flex-wrap items-center gap-2 border-t px-3 py-2 text-xs"
+        >
+          <span className="min-w-0 flex-1 text-muted-foreground">
+            No playable audio: the stream's audio is likely in a format this browser cannot play.
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => finish({ state: "fallback", reason: MISSING_AUDIO })}
+          >
+            Open outside
+          </Button>
+        </div>
+      ) : null}
       {view.state === "fallback" ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
           <PlaybackFallback

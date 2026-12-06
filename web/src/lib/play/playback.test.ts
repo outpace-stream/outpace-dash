@@ -5,8 +5,10 @@ import {
   classifyManifestFailure,
   codecFallbackForHlsError,
   codecFallbackForMediaError,
+  codecFallbackForParsingError,
   codecFallbackForTracks,
   codecLabel,
+  missingAudio,
   outsideSuffix,
   shouldRetryManifest,
   unsupportedTracks,
@@ -40,6 +42,10 @@ describe("codec detection", () => {
     expect(codecFallbackForTracks(bad)).toEqual({
       kind: "codec",
       detail: "This browser cannot play HEVC (H.265) video or AC-3 audio.",
+      audio: false,
+    });
+    expect(codecFallbackForTracks(bad.filter((track) => track.kind === "audio"))).toMatchObject({
+      audio: true,
     });
   });
 
@@ -76,6 +82,28 @@ describe("codec detection", () => {
     expect(codecFallbackForMediaError(4)?.kind).toBe("codec");
     expect(codecFallbackForMediaError(2)).toBeNull();
     expect(codecFallbackForMediaError(undefined)).toBeNull();
+  });
+});
+
+describe("codecs hls.js refuses or drops", () => {
+  it("reads MPEG-TS parsing refusals", () => {
+    expect(codecFallbackForParsingError("Unsupported EC-3 in M2TS found")).toEqual({
+      kind: "codec",
+      detail: "This browser cannot play E-AC-3 audio.",
+      audio: true,
+    });
+    expect(codecFallbackForParsingError("Unsupported HEVC in M2TS found")).toMatchObject({
+      audio: false,
+    });
+    expect(codecFallbackForParsingError("Failed to find demuxer")).toBeNull();
+  });
+
+  it("flags video with its audio track dropped", () => {
+    const video = { kind: "video" as const, codec: "avc1.64001f", container: "video/mp4" };
+    const audio = { kind: "audio" as const, codec: "mp4a.40.2", container: "audio/mp4" };
+    expect(missingAudio([video])).toBe(true);
+    expect(missingAudio([video, audio])).toBe(false);
+    expect(missingAudio([audio])).toBe(false);
   });
 });
 

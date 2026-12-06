@@ -42,8 +42,12 @@ export function SearchPanel({
   const error = results.error instanceof SearchError ? results.error : null;
   const retryAfter = error?.retryAfter ?? null;
   useEffect(() => {
-    if (retryAfter) setCooldownUntil(Date.now() + retryAfter * 1000);
-  }, [retryAfter]);
+    // Every refused search (even with the same Retry-After) starts a new cooldown.
+    if (retryAfter && results.errorUpdatedAt) {
+      setCooldownUntil(results.errorUpdatedAt + retryAfter * 1000);
+      setNow(Date.now());
+    }
+  }, [retryAfter, results.errorUpdatedAt]);
 
   const cooling = cooldownUntil > now;
   useEffect(() => {

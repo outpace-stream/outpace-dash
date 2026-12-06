@@ -2,6 +2,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   type RouterHistory,
   redirect,
   retainSearchParams,
@@ -9,7 +10,6 @@ import {
 import { AppShell } from "@/components/shell/AppShell";
 import { TotalsStrip } from "@/components/TotalsStrip";
 import { type ScopeSearch, validateScopeSearch } from "@/lib/scope";
-import { PlayPage } from "@/pages/PlayPage";
 import { NotFoundPage, SectionPage } from "@/pages/SectionPage";
 
 const rootRoute = createRootRoute({
@@ -41,7 +41,8 @@ const streamsRoute = createRoute({
 const playRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/play",
-  component: PlayPage,
+  // A separate chunk, with the player and its hls.js import behind it.
+  component: lazyRouteComponent(() => import("@/pages/PlayPage"), "PlayPage"),
 });
 
 const broadcastsRoute = createRoute({

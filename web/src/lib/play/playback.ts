@@ -75,7 +75,12 @@ export function unsupportedTracks(
 
 export type FallbackReason =
   /** The browser cannot decode the stream's audio or video. */
-  | { kind: "codec"; detail: string }
+  | {
+      kind: "codec";
+      detail: string;
+      /** Only the audio is unplayable, so the engine's audio normalization would fix it. */
+      audio?: boolean;
+    }
   /** The source is an external HLS origin, which the dashboard does not relay. */
   | { kind: "origin" }
   /** This browser has neither MSE nor native HLS. */
@@ -112,8 +117,49 @@ export function codecFallbackForMediaError(code: number | undefined): FallbackRe
 export function codecFallbackForTracks(unsupported: TrackCodec[]): FallbackReason | null {
   if (unsupported.length === 0) return null;
   const labels = [...new Set(unsupported.map((track) => codecLabel(track.codec)))];
-  return { kind: "codec", detail: `This browser cannot play ${labels.join(" or ")}.` };
+  return {
+    kind: "codec",
+    detail: `This browser cannot play ${labels.join(" or ")}.`,
+    audio: unsupported.every((track) => track.kind === "audio"),
+  };
 }
+
+const PARSING_CODECS: Record<string, { label: string; audio: boolean }> = {
+  "EC-3": { label: "E-AC-3 audio", audio: true },
+  "AC-3": { label: "AC-3 audio", audio: true },
+  HEVC: { label: "HEVC (H.265) video", audio: false },
+};
+
+/**
+ * hls.js refuses some MPEG-TS codecs while parsing (`Unsupported EC-3 in M2TS found`); that
+ * arrives as a fragment parsing error, not a codec error.
+ */
+export function codecFallbackForParsingError(message: string): FallbackReason | null {
+  const match = /Unsupported (\S+) in M2TS/.exec(message);
+  if (!match?.[1]) return null;
+  const known = PARSING_CODECS[match[1]];
+  return {
+    kind: "codec",
+    detail: `This browser cannot play ${known?.label ?? match[1]}.`,
+    audio: known?.audio ?? false,
+  };
+}
+
+/**
+ * hls.js drops an MPEG-TS audio track the browser cannot play (AC-3 outside Safari and Edge)
+ * without an error, leaving video with no sound. A stream with video and no audio track is
+ * flagged so the viewer can open it elsewhere.
+ */
+export function missingAudio(tracks: TrackCodec[]): boolean {
+  return tracks.some((track) => track.kind === "video") && !tracks.some((t) => t.kind === "audio");
+}
+
+/** The fallback offered when the audio track went missing. */
+export const MISSING_AUDIO: FallbackReason = {
+  kind: "codec",
+  detail: "The stream's audio is in a format this browser cannot play (often AC-3).",
+  audio: true,
+};
 
 export type ManifestFailure =
   | { kind: "fallback"; reason: FallbackReason }

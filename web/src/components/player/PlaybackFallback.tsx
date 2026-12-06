@@ -11,7 +11,9 @@ function headline(reason: FallbackReason): { title: string; body: string } {
     case "codec":
       return {
         title: "This browser cannot play this stream",
-        body: `${reason.detail} Play it in VLC or another player, or turn on audio normalization on the engine.`,
+        body: reason.audio
+          ? `${reason.detail} Play it in VLC or another player, or turn on audio normalization on the engine.`
+          : `${reason.detail} Play it in VLC or another player.`,
       };
     case "origin":
       return {
