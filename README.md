@@ -251,10 +251,24 @@ names on a private network.
   viewers, peers, rates, bitrate, buffer and how far it is behind live. On a desktop the streams
   are a table and the selected stream's detail sits below it; on a phone and tablet they are
   cards that open the detail in a bottom sheet. The detail has an Overview tab (every status
-  field, including the typed failure code) and a Viewers tab (each viewer's address and when it
+  field, including the typed failure code), a Viewers tab (each viewer's address and when it
   joined; viewers playing through the dashboard are marked "this dashboard", see
-  `dashboard_address` below). Kill force-stops a stream on its engine after a confirmation; Play
-  and Cast are not wired yet. Lists refresh every 3 seconds and the selected stream every 2, only
+  `dashboard_address` below), and a Peers tab: every swarm peer the stream downloads from (from
+  the engine's `GET /streams/{network}/{id}/peers`), with its address and port, direction (in or
+  out), how it was found (discovery, PEX, source announce, warm cache, incoming), client version
+  and platform codes, hops from the broadcaster, choke and interest flags both ways (D
+  downloading, d choked by the peer, U uploading, u interested but choked by us, S the
+  broadcaster), advertised piece window, share of the requested pieces it has, download and
+  upload rates (bytes per second), bytes downloaded and uploaded, and how long it has been
+  connected. On a desktop the peers are a table sorted by download rate (click a column header to
+  sort); when the window is too narrow for every column, the piece window, hops, uploaded and
+  connected columns drop out in that order (the cards and the wider table keep them). On a
+  phone and tablet the peers are stacked cards with a sort menu. In private peer mode the engine
+  hides peer addresses and the tab shows them as hidden. An engine older than the peers route
+  shows a "not supported by this engine" notice; a stream that stops while the tab is open shows
+  as ended. The tab is loaded and polled (every 2 seconds)
+  only while it is open. Kill force-stops a stream on its engine after a confirmation; Play and
+  Cast are not wired yet. Lists refresh every 3 seconds and the selected stream every 2, only
   while the tab is visible. An engine that does not answer gets a banner and is retried every
   15 seconds; its streams stay dimmed after one failed check and disappear after two, while the
   others keep updating. The download and upload tiles draw the last few minutes of totals.

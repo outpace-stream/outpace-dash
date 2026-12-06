@@ -66,6 +66,68 @@ for (const viewport of viewports) {
   });
 }
 
+test.describe("peers tab", () => {
+  /** The table's own scroll container is a last resort: at desktop widths it must not scroll. */
+  async function expectTableFits(page: Page) {
+    const table = page.getByRole("table", { name: "Peers" });
+    const fits = await table.evaluate((element) => {
+      const box = element.parentElement as HTMLElement;
+      return { scroll: box.scrollWidth, client: box.clientWidth };
+    });
+    expect(fits.scroll).toBeLessThanOrEqual(fits.client);
+  }
+
+  async function openPeers(page: Page, width: number) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/streams?engine=home");
+    const detail = page.getByRole("region", { name: "Stream detail" });
+    await detail.getByRole("tab", { name: /Peers/ }).click();
+    const table = detail.getByRole("table", { name: "Peers" });
+    await expect(table.getByRole("row")).toHaveCount(7);
+    return table;
+  }
+
+  test("desktop 1280px: sortable table fits, low-priority columns give way", async ({ page }) => {
+    const table = await openPeers(page, 1280);
+    await expectNoHorizontalOverflow(page);
+    await expectTableFits(page);
+    for (const name of ["Peer", "Origin", "Flags", "Has", "Down", "Up", "Downloaded"]) {
+      await expect(table.getByRole("columnheader", { name, exact: true })).toBeVisible();
+    }
+    await table.getByRole("button", { name: "Peer" }).click();
+    await expect(table.getByRole("columnheader", { name: "Peer" })).toHaveAttribute(
+      "aria-sort",
+      "ascending",
+    );
+  });
+
+  test("desktop 1680px: every column shows and fits", async ({ page }) => {
+    const table = await openPeers(page, 1680);
+    await expectNoHorizontalOverflow(page);
+    await expectTableFits(page);
+    await expect(table.getByRole("columnheader")).toHaveCount(11);
+    for (const header of await table.getByRole("columnheader").all()) {
+      await expect(header).toBeVisible();
+    }
+  });
+
+  test("phone 360px: peers are cards in the sheet", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 760 });
+    await page.goto("/streams?engine=nas");
+    await page
+      .getByRole("list", { name: "Streams" })
+      .getByRole("button", { name: /^Synthetic channel C/ })
+      .click();
+    const sheet = page.getByRole("dialog", { name: "Stream detail" });
+    await sheet.getByRole("tab", { name: /Peers/ }).click();
+    const cards = sheet.getByRole("list", { name: "Peers" });
+    await expect(cards.getByRole("listitem")).toHaveCount(3);
+    await expect(cards.getByText("hidden").first()).toBeVisible();
+    await expect(sheet.getByRole("table", { name: "Peers" })).toBeHidden();
+    await expectNoHorizontalOverflow(page);
+  });
+});
+
 test.describe("phone navigation", () => {
   test.use({ viewport: { width: 360, height: 760 } });
 
@@ -280,6 +342,13 @@ test("screenshots", async ({ page }) => {
     .getByRole("tab", { name: /Viewers/ })
     .click();
   await page.screenshot({ path: `${dir}/streams-desktop-viewers.png`, fullPage: true });
+  await page.goto("/streams?engine=home");
+  await page
+    .getByRole("region", { name: "Stream detail" })
+    .getByRole("tab", { name: /Peers/ })
+    .click();
+  await expect(page.getByRole("table", { name: "Peers" })).toBeVisible();
+  await page.screenshot({ path: `${dir}/streams-desktop-peers.png`, fullPage: true });
   await page.setViewportSize({ width: 360, height: 760 });
   await page.goto("/streams?engine=home");
   await page
@@ -288,6 +357,16 @@ test("screenshots", async ({ page }) => {
     .click();
   await page.waitForTimeout(700);
   await page.screenshot({ path: `${dir}/streams-phone-sheet.png` });
+  await page
+    .getByRole("dialog", { name: "Stream detail" })
+    .getByRole("tab", { name: /Peers/ })
+    .click();
+  await expect(page.getByRole("list", { name: "Peers" })).toBeVisible();
+  await page.screenshot({ path: `${dir}/streams-phone-peers.png` });
+  await page
+    .getByRole("dialog", { name: "Stream detail" })
+    .getByRole("tab", { name: "Overview" })
+    .click();
   await page
     .getByRole("dialog", { name: "Stream detail" })
     .getByRole("button", { name: "Kill" })

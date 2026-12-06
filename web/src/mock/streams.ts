@@ -127,6 +127,28 @@ const nasStreams: MockStream[] = [
       network_path: "direct",
     },
   },
+  {
+    // NAS runs in private peer mode: its peers list carries no addresses.
+    network: "ace",
+    id: `ih:${PLACEHOLDER}`,
+    title: "Synthetic channel C",
+    advertisedBitrate: 2_500_000,
+    viewers: [],
+    uploadRate: 0,
+    status: {
+      phase: "playing",
+      peers: 3,
+      peers_served: 0,
+      bitrate: 2_480_000,
+      buffer_ms: 6_000,
+      stalled: false,
+      idle_ms: 120,
+      recovery: recovery(0, 3),
+      normalization: null,
+      resolution: { source: "catalog", namespace: "btih", saved_age_s: null },
+      network_path: "direct",
+    },
+  },
 ];
 
 export const mockStreamsByEngine: Record<string, MockStream[]> = {
