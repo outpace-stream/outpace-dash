@@ -593,4 +593,179 @@ describe("Streams monitor", () => {
       });
     });
   });
+  describe("Pieces and Log tabs", () => {
+    function openTab(detail: HTMLElement, name: RegExp) {
+      const tab = within(detail).getByRole("tab", { name });
+      fireEvent.mouseDown(tab);
+      fireEvent.click(tab);
+    }
+
+    it("draws the piece window with a legend and a text summary", async () => {
+      stubApi();
+      renderApp("/streams?engine=home");
+      const detail = await screen.findByRole("region", { name: "Stream detail" });
+      openTab(detail, /Pieces/);
+      const strip = await within(detail).findByTestId("piece-strip");
+      expect(strip).toHaveAttribute("role", "img");
+      expect(strip.getAttribute("aria-label")).toMatch(/^Pieces \d+ to \d+: 16 played, /);
+      expect(strip.querySelectorAll("[data-state]")).toHaveLength(112);
+      expect(strip.querySelectorAll("[data-pos]")).toHaveLength(1);
+      const legend = within(detail).getByRole("list", { name: "Piece states" });
+      expect(legend).toHaveTextContent("played16");
+      expect(within(detail).getByText("Playback position")).toBeInTheDocument();
+    });
+
+    it("says a starting stream has no piece window yet", async () => {
+      stubApi({
+        engine: (_method, url) =>
+          url.endsWith("/pieces")
+            ? Response.json({ network: "ace", id: ID, window: null })
+            : undefined,
+      });
+      renderApp("/streams?engine=home");
+      const detail = await screen.findByRole("region", { name: "Stream detail" });
+      openTab(detail, /Pieces/);
+      expect(await within(detail).findByText(/No piece window yet/)).toBeVisible();
+    });
+
+    it("says an older engine has neither route", async () => {
+      stubApi({
+        engine: (_method, url) =>
+          /\/(pieces|log)(\?|$)/.test(url) ? new Response(null, { status: 404 }) : undefined,
+      });
+      renderApp("/streams?engine=home");
+      const detail = await screen.findByRole("region", { name: "Stream detail" });
+      openTab(detail, /Pieces/);
+      expect(await within(detail).findByTestId("pieces-unsupported")).toHaveTextContent(
+        "Not available on this engine version",
+      );
+      openTab(detail, /Log/);
+      expect(await within(detail).findByTestId("log-unsupported")).toHaveTextContent(
+        "Not available on this engine version",
+      );
+    });
+
+    it("lists the log newest first, with filters", async () => {
+      stubApi();
+      renderApp("/streams?engine=home");
+      const detail = await screen.findByRole("region", { name: "Stream detail" });
+      openTab(detail, /Log/);
+      const list = await within(detail).findByRole("list", { name: "Stream log" });
+      const rows = () => within(list).getAllByRole("listitem");
+      const seqs = rows().map((row) => Number(row.dataset.seq));
+      expect(seqs).toEqual([...seqs].sort((a, b) => b - a));
+      // The mock adds peer events as time passes; its newest history entry is a reconnect.
+      const reconnect = rows().find((row) => row.dataset.type === "upstream_reconnect");
+      expect(reconnect).toHaveTextContent("Reconnect");
+      expect(reconnect).toHaveTextContent("2 reconnects, 3 in total");
+      expect(reconnect).toHaveTextContent(/\dm ago/);
+      expect(rows().at(-1)).toHaveTextContent("Session started");
+      expect(within(list).getAllByText("192.0.2.14:8621").length).toBeGreaterThan(0);
+
+      fireEvent.click(within(detail).getByRole("button", { name: /^Peers/ }));
+      expect(within(detail).getByRole("button", { name: /^Peers/ })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+      expect(rows().some((row) => row.dataset.type?.startsWith("peer"))).toBe(false);
+      fireEvent.click(within(detail).getByRole("button", { name: /^All/ }));
+      expect(rows().some((row) => row.dataset.type?.startsWith("peer"))).toBe(true);
+    });
+
+    it("hides peer addresses in private peer mode", async () => {
+      stubApi();
+      renderApp("/streams?engine=nas");
+      fireEvent.click(
+        await within(await screen.findByRole("table", { name: "Streams" })).findByRole("button", {
+          name: /^Synthetic channel C/,
+        }),
+      );
+      const detail = screen.getByRole("region", { name: "Stream detail" });
+      openTab(detail, /Log/);
+      const list = await within(detail).findByRole("list", { name: "Stream log" });
+      expect(within(list).getAllByText("address hidden").length).toBeGreaterThan(0);
+      expect(within(list).queryByText(/192\.0\.2\./)).toBeNull();
+    });
+
+    describe("polling", () => {
+      beforeEach(() => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it("reads the log incrementally and starts over after an engine restart", async () => {
+        let call = 0;
+        const fetchMock = stubApi({
+          engine: (_method, url) => {
+            if (!url.includes("/log")) return undefined;
+            call += 1;
+            const at = Date.now();
+            const body = (last: number, entries: unknown[]) =>
+              Response.json({ running: true, last_seq: last, truncated: false, entries });
+            if (call === 1) {
+              return body(41, [
+                { seq: 40, at_ms: at, type: "stream_started" },
+                { seq: 41, at_ms: at, type: "stream_stalled", idle_ms: 10_400 },
+              ]);
+            }
+            if (call === 2) return body(42, [{ seq: 42, at_ms: at, type: "stream_recovered" }]);
+            // The engine restarted: since=42 reads as 0 and the whole, new log comes back.
+            return body(1, [{ seq: 1, at_ms: at, type: "stream_started" }]);
+          },
+        });
+        renderApp("/streams?engine=home");
+        const detail = await screen.findByRole("region", { name: "Stream detail" });
+        openTab(detail, /Log/);
+        const list = await within(detail).findByRole("list", { name: "Stream log" });
+        expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+
+        await act(() => vi.advanceTimersByTimeAsync(2_100));
+        await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(3));
+        expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("Recovered");
+
+        await act(() => vi.advanceTimersByTimeAsync(2_100));
+        await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(1));
+
+        const urls = fetchMock.mock.calls
+          .map(([url]) => String(url))
+          .filter((url) => url.includes("/log"));
+        expect(urls[0]).toBe(`/e/home/streams/ace/${ENCODED}/log`);
+        expect(urls[1]).toBe(`/e/home/streams/ace/${ENCODED}/log?since=41`);
+        expect(urls[2]).toBe(`/e/home/streams/ace/${ENCODED}/log?since=42`);
+      });
+
+      it("backs off after failed piece polls", async () => {
+        let failing = false;
+        const fetchMock = stubApi({
+          engine: (_method, url) =>
+            failing && url.endsWith("/pieces")
+              ? Response.json(
+                  { error: { code: "engine_unreachable", message: "connection reset" } },
+                  { status: 502 },
+                )
+              : undefined,
+        });
+        renderApp("/streams?engine=home");
+        const detail = await screen.findByRole("region", { name: "Stream detail" });
+        openTab(detail, /Pieces/);
+        await within(detail).findByTestId("piece-strip");
+        failing = true;
+        const count = () =>
+          fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/pieces")).length;
+        await act(() => vi.advanceTimersByTimeAsync(2_100));
+        expect(
+          await within(detail).findByText(/Last refresh failed: connection reset/),
+        ).toBeVisible();
+        const afterFirst = count();
+        // One failure: the next poll waits 4 s, not 2 s.
+        await act(() => vi.advanceTimersByTimeAsync(2_500));
+        expect(count()).toBe(afterFirst);
+        await act(() => vi.advanceTimersByTimeAsync(2_000));
+        expect(count()).toBe(afterFirst + 1);
+      });
+    });
+  });
 });
