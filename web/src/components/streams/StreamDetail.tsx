@@ -120,6 +120,27 @@ function Overview({ row }: { row: StreamRow }) {
           { label: "Buffer", value: formatMs(status.bufferMs) },
           { label: "Behind live", value: formatLag(lag) },
           {
+            label: "Cursor / head",
+            value:
+              status.livepos?.pos == null
+                ? NONE
+                : `${status.livepos.pos} / ${formatCount(status.livepos.head)}`,
+          },
+          {
+            label: "Live window",
+            value:
+              status.livepos?.liveFirst == null || status.livepos.liveLast == null
+                ? NONE
+                : `${status.livepos.liveFirst}–${status.livepos.liveLast}`,
+          },
+          {
+            label: "Buffered pieces",
+            value:
+              status.livepos?.bufferPieces == null
+                ? NONE
+                : `${status.livepos.bufferPieces}${status.livepos.bufferComplete === false ? " (measuring)" : ""}`,
+          },
+          {
             label: "Lag (pieces)",
             value:
               lag?.headPieces == null

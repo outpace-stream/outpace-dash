@@ -195,10 +195,24 @@ test.describe("streams monitor", () => {
     await expect(detail.getByRole("heading", { level: 2 })).toContainText("Synthetic channel B");
     await expect(detail).toContainText("saved copy");
 
+    // A click anywhere on a row selects it; row actions do not.
+    // Real mouse clicks at a cell's position: the row's stretched select button takes them.
+    const clickCell = async (text: string) => {
+      const box = await table.getByText(text).boundingBox();
+      if (!box) throw new Error(`no cell ${text}`);
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    };
+    await clickCell("28 (9)");
+    await expect(first).toHaveAttribute("aria-pressed", "true");
+    await clickCell("6 (2)");
+    await expect(second).toHaveAttribute("aria-pressed", "true");
+    await expect(detail).toContainText("Live window");
     await table.getByRole("button", { name: "Kill Synthetic channel B" }).click();
     const dialog = page.getByRole("alertdialog");
     await dialog.getByRole("button", { name: "Kill stream" }).click();
     await expect(dialog).toBeHidden();
+    // Kill did not change the selection (the mock still lists the stream).
+    await expect(second).toHaveAttribute("aria-pressed", "true");
     expect(deletes).toEqual(["/e/home/streams/ace/ih%3A0123456789abcdef0123456789abcdef01234567"]);
   });
 });

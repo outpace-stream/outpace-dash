@@ -110,6 +110,9 @@ function Monitor({ engines, showEngine }: { engines: Engine[]; showEngine: boole
   const selectedRow =
     monitor.rows.find((row) => row.entry.key === selected) ?? monitor.rows[0] ?? null;
   const selectedKey = selectedRow?.entry.key ?? null;
+  // The phone sheet shows only the stream that was tapped, never a fallback: once that stream
+  // is gone the sheet closes instead of showing another stream's Kill button.
+  const sheetRow = monitor.rows.find((row) => row.entry.key === selected) ?? null;
 
   let body: ReactNode;
   if (monitor.loading) {
@@ -157,7 +160,7 @@ function Monitor({ engines, showEngine }: { engines: Engine[]; showEngine: boole
             </section>
           ) : null}
         </div>
-        <Sheet open={sheetOpen && selectedRow !== null} onOpenChange={setSheetOpen}>
+        <Sheet open={sheetOpen && sheetRow !== null} onOpenChange={setSheetOpen}>
           <SheetContent
             side="bottom"
             className="max-h-[88dvh] gap-0 overflow-y-auto rounded-t-2xl px-4 pt-5 pb-[calc(1rem+env(safe-area-inset-bottom))] xl:hidden"
@@ -166,12 +169,12 @@ function Monitor({ engines, showEngine }: { engines: Engine[]; showEngine: boole
             <SheetDescription className="sr-only">
               Status, viewers and actions for the selected stream.
             </SheetDescription>
-            {selectedRow ? (
+            {sheetRow ? (
               <div className="pr-6">
                 <StreamDetail
-                  row={selectedRow}
+                  row={sheetRow}
                   showEngine={showEngine}
-                  onKill={() => setKillTarget(selectedRow)}
+                  onKill={() => setKillTarget(sheetRow)}
                 />
               </div>
             ) : null}
@@ -188,8 +191,9 @@ function Monitor({ engines, showEngine }: { engines: Engine[]; showEngine: boole
       {body}
       <KillDialog
         target={killTarget}
-        onClose={() => {
-          setKillTarget(null);
+        onClose={() => setKillTarget(null)}
+        onKilled={(row) => {
+          if (row.entry.key === selected) setSheetOpen(false);
         }}
       />
     </>

@@ -79,7 +79,7 @@ export interface Monitor {
  * Polls every engine in scope independently: one failing engine marks only its own state, the
  * others keep updating.
  */
-export function useMonitor(engines: Engine[], selectedKey: string | null): Monitor {
+export function useMonitor(engines: Engine[], selected: string | null): Monitor {
   const client = useQueryClient();
 
   const lists = useQueries({
@@ -111,9 +111,15 @@ export function useMonitor(engines: Engine[], selectedKey: string | null): Monit
     })),
   });
 
+  // A failing engine's last good list is dropped (TanStack keeps it on error): its banner
+  // says its streams are missing, and its rows would otherwise freeze.
   const entries = engines.flatMap((engine, index) =>
-    (lists[index]?.data ?? []).map((entry) => ({ entry, engine })),
+    lists[index]?.error ? [] : (lists[index]?.data ?? []).map((entry) => ({ entry, engine })),
   );
+  // The selected stream, or the first one, which the page shows when nothing is chosen.
+  const selectedKey = entries.some(({ entry }) => entry.key === selected)
+    ? selected
+    : (entries[0]?.entry.key ?? null);
 
   const statuses = useQueries({
     queries: entries.map(({ entry }) => ({

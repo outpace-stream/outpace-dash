@@ -1,6 +1,7 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mockEngineAnswer } from "@/mock/streams";
 import { renderApp, stubApi } from "@/test/render";
 
 const ID = "cid:0123456789abcdef0123456789abcdef01234567";
@@ -174,5 +175,77 @@ describe("Streams monitor", () => {
     const sheet = await screen.findByRole("dialog", { name: "Stream detail" });
     expect(within(sheet).getByRole("button", { name: "Kill" })).toBeInTheDocument();
     expect(within(sheet).getByText(ID, { exact: false })).toBeInTheDocument();
+  });
+
+  it("closes the sheet after a kill instead of showing another stream", async () => {
+    const killed = new Set<string>();
+    stubApi({
+      engine: (method, url) => {
+        if (method === "DELETE") {
+          killed.add(url);
+          return new Response(null, { status: 204 });
+        }
+        if (url === "/e/home/streams" && killed.size > 0) {
+          const streams = mockEngineAnswer("GET", url)?.body as { streams: { id: string }[] };
+          return Response.json({ streams: streams.streams.filter((s) => s.id !== ID) });
+        }
+        return undefined;
+      },
+    });
+    renderApp("/streams?engine=home");
+    const cards = await screen.findByRole("list", { name: "Streams" });
+    fireEvent.click(await within(cards).findByRole("button", { name: /^Synthetic channel A/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Stream detail" });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Kill" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Kill stream" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Stream detail" })).toBeNull());
+    await waitFor(() =>
+      expect(within(cards).queryByRole("button", { name: /^Synthetic channel A/ })).toBeNull(),
+    );
+    expect(screen.queryByRole("dialog", { name: "Stream detail" })).toBeNull();
+  });
+
+  describe("polling", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("drops a failing engine's rows and shows its banner, keeping the others", async () => {
+      let nasDown = false;
+      stubApi({
+        engine: (_method, url) =>
+          nasDown && url.startsWith("/e/nas/")
+            ? Response.json(
+                { error: { code: "engine_unreachable", message: "connection reset" } },
+                { status: 502 },
+              )
+            : undefined,
+      });
+      renderApp("/streams");
+      await waitFor(() => expect(within(table()).getByText("NAS")).toBeInTheDocument());
+      nasDown = true;
+      await act(() => vi.advanceTimersByTimeAsync(3_100));
+      await waitFor(() => expect(within(table()).queryByText("NAS")).toBeNull());
+      expect(screen.getByText("NAS is not answering")).toBeInTheDocument();
+      expect(within(table()).getByText("28 (9)")).toBeInTheDocument();
+    });
+
+    it("polls the default-selected stream every 2 seconds and the others every 3", async () => {
+      const fetchMock = stubApi();
+      renderApp("/streams?engine=home");
+      await waitFor(() => expect(within(table()).getByText("28 (9)")).toBeInTheDocument());
+      const count = (id: string) =>
+        fetchMock.mock.calls.filter(([url]) => url === `/e/home/streams/ace/${id}/status`).length;
+      const first = count(ENCODED);
+      const other = count("ih%3A0123456789abcdef0123456789abcdef01234567");
+      await act(() => vi.advanceTimersByTimeAsync(2_100));
+      expect(count(ENCODED)).toBeGreaterThan(first);
+      expect(count("ih%3A0123456789abcdef0123456789abcdef01234567")).toBe(other);
+    });
   });
 });

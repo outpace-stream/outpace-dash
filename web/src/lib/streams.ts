@@ -42,6 +42,18 @@ export interface Lag {
   headMs: number | null;
 }
 
+/** The engine's live window, in piece indexes. */
+export interface LivePosition {
+  /** Next piece taken for output. */
+  pos: number | null;
+  /** Trusted live head. */
+  head: number | null;
+  liveFirst: number | null;
+  liveLast: number | null;
+  bufferPieces: number | null;
+  bufferComplete: boolean | null;
+}
+
 export interface Recovery {
   upstreamReconnects: number | null;
   staleTeardowns: number | null;
@@ -72,6 +84,7 @@ export interface StreamStatus {
   /** Bytes uploaded to peers since the session started. */
   uploaded: number | null;
   lag: Lag | null;
+  livepos: LivePosition | null;
   recovery: Recovery | null;
   normalization: { state: string; failure: string | null } | null;
   metadata: StreamMetadata | null;
@@ -186,6 +199,19 @@ function parseLag(value: unknown): Lag | null {
   };
 }
 
+function parseLivePosition(value: unknown): LivePosition | null {
+  const item = obj(value);
+  if (!item) return null;
+  return {
+    pos: num(item.pos),
+    head: num(item.head),
+    liveFirst: num(item.live_first),
+    liveLast: num(item.live_last),
+    bufferPieces: num(item.buffer_pieces),
+    bufferComplete: typeof item.buffer_complete === "boolean" ? item.buffer_complete : null,
+  };
+}
+
 function parseRecovery(value: unknown): Recovery | null {
   const item = obj(value);
   if (!item) return null;
@@ -225,6 +251,7 @@ export function parseStatus(body: unknown, fetchedAt: number): StreamStatus {
     bufferMs: num(item.buffer_ms),
     uploaded: num(item.uploaded),
     lag: parseLag(item.lag),
+    livepos: parseLivePosition(item.livepos),
     recovery: parseRecovery(item.recovery),
     normalization: normalization
       ? { state: str(normalization.state) ?? "unknown", failure: str(normalization.failure) }

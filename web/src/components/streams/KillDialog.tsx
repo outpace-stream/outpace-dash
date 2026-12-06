@@ -14,7 +14,16 @@ import { type StreamRow, useKillStream } from "@/lib/monitor";
 import { streamName } from "@/lib/streams";
 
 /** Confirms a Kill, runs it, and closes on success; a failure stays visible in the dialog. */
-export function KillDialog({ target, onClose }: { target: StreamRow | null; onClose: () => void }) {
+export function KillDialog({
+  target,
+  onClose,
+  onKilled,
+}: {
+  target: StreamRow | null;
+  onClose: () => void;
+  /** Runs after a successful kill, before the dialog closes. */
+  onKilled?: (row: StreamRow) => void;
+}) {
   const kill = useKillStream();
   const { reset } = kill;
 
@@ -52,7 +61,12 @@ export function KillDialog({ target, onClose }: { target: StreamRow | null; onCl
             disabled={kill.isPending}
             onClick={() => {
               if (!target) return;
-              kill.mutate(target.entry, { onSuccess: onClose });
+              kill.mutate(target.entry, {
+                onSuccess: () => {
+                  onKilled?.(target);
+                  onClose();
+                },
+              });
             }}
           >
             {kill.isPending ? "Stopping…" : "Kill stream"}
