@@ -54,7 +54,9 @@ describe("Cast devices", () => {
     await within(tv).findByText("playing");
     fireEvent.click(within(tv).getByRole("button", { name: "Stop" }));
     expect(calls.some((call) => call.method === "POST")).toBe(false);
-    fireEvent.click(within(tv).getByRole("button", { name: "Stop Living room TV" }));
+    fireEvent.click(
+      within(tv).getByRole("button", { name: "Stop whatever Living room TV is playing" }),
+    );
     await waitFor(() =>
       expect(calls).toContainEqual({
         method: "POST",
@@ -63,6 +65,27 @@ describe("Cast devices", () => {
       }),
     );
     expect(await within(tv).findByText("stopped")).toBeInTheDocument();
+  });
+
+  it("offers Stop when the status cannot be read", async () => {
+    const calls = stubCast((_method, url) =>
+      url.endsWith("/0f1e2d3c4b5a6978/status")
+        ? Response.json({ error: "renderer_unreachable", message: "timed out" }, { status: 502 })
+        : undefined,
+    );
+    renderApp("/cast?engine=home");
+    await screen.findByRole("list", { name: "Renderers" });
+    const speaker = target("0f1e2d3c4b5a6978");
+    expect(await within(speaker).findByText(/The renderer did not answer/)).toBeInTheDocument();
+    fireEvent.click(within(speaker).getByRole("button", { name: "Stop" }));
+    fireEvent.click(
+      within(speaker).getByRole("button", { name: "Stop whatever Kitchen speaker is playing" }),
+    );
+    await waitFor(() =>
+      expect(calls.map((call) => `${call.method} ${call.url}`)).toContain(
+        "POST /e/home/cast/targets/0f1e2d3c4b5a6978/stop",
+      ),
+    );
   });
 
   it("cancels an armed stop after a timeout", async () => {
@@ -95,6 +118,25 @@ describe("Cast devices", () => {
       url: "/e/home/cast/targets/9a8b7c6d5e4f3021/play",
       body: JSON.stringify({ network: "ace", id: ID }),
     });
+  });
+
+  it("casts a bare id as an infohash when asked", async () => {
+    const calls = stubCast();
+    renderApp("/cast?engine=home");
+    const form = await screen.findByRole("form", { name: "Cast a stream" });
+    expect(within(form).queryByRole("checkbox")).toBeNull();
+    fireEvent.change(within(form).getByRole("textbox", { name: "Stream" }), {
+      target: { value: ID.slice(4) },
+    });
+    fireEvent.click(within(form).getByRole("checkbox", { name: /Treat as an infohash/ }));
+    fireEvent.click(within(form).getByRole("button", { name: "Cast" }));
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: "POST",
+        url: "/e/home/cast/targets/a1b2c3d4e5f60718/play",
+        body: JSON.stringify({ network: "ace", id: `ih:${ID.slice(4)}` }),
+      }),
+    );
   });
 
   it("rejects input that is not a stream id", async () => {

@@ -10,7 +10,7 @@ import {
   StatusPill,
 } from "@/features/ops/components";
 import { OpsPage } from "@/features/ops/OpsPage";
-import { DEFAULT_NETWORK, parseSelector } from "@/lib/play/selector";
+import { DEFAULT_NETWORK, isBareHex, parseSelector } from "@/lib/play/selector";
 
 import {
   type CastTarget,
@@ -38,7 +38,10 @@ function TargetItem({ engineId, target }: { engineId: string; target: CastTarget
   const stop = useCastStop(engineId);
   const cast = status.data?.cast ?? null;
   const state = status.data?.transportState ?? null;
-  const stoppable = cast !== null || (state !== null && ACTIVE_STATES.has(state));
+  // Stop is offered whenever the engine may have something to stop, including when the status is
+  // unknown (still loading or failing): the confirm step guards a stray click.
+  const stoppable =
+    !status.isSuccess || cast !== null || (state !== null && ACTIVE_STATES.has(state));
   const detail = targetDetail(target);
 
   return (
@@ -79,7 +82,7 @@ function TargetItem({ engineId, target }: { engineId: string; target: CastTarget
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <ConfirmButton
           label="Stop"
-          confirmLabel={`Stop ${target.name}`}
+          confirmLabel={`Stop whatever ${target.name} is playing`}
           disabled={!stoppable}
           pending={stop.isPending}
           onConfirm={() => stop.mutate(target.id)}
@@ -99,9 +102,11 @@ function CastForm({ engineId, targets }: { engineId: string; targets: CastTarget
   const inputId = useId();
   const selectId = useId();
   const [text, setText] = useState("");
+  const [asInfohash, setAsInfohash] = useState(false);
   const [targetId, setTargetId] = useState(targets[0]?.id ?? "");
   const play = useCastPlay(engineId);
-  const parsed = parseSelector(text);
+  const bare = isBareHex(text);
+  const parsed = parseSelector(text, { asInfohash: bare && asInfohash });
   const chosen = targets.find((item) => item.id === targetId) ?? targets[0] ?? null;
 
   const submit = (event: FormEvent) => {
@@ -159,6 +164,20 @@ function CastForm({ engineId, targets }: { engineId: string; targets: CastTarget
           {play.isPending ? "Casting…" : "Cast"}
         </Button>
       </div>
+      {bare ? (
+        <label className="flex items-start gap-2 text-xs text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={asInfohash}
+            onChange={(event) => setAsInfohash(event.target.checked)}
+            className="mt-0.5"
+          />
+          <span>
+            Treat as an infohash. A bare id is a content id; infohashes can also be written
+            ih:&lt;hash&gt;.
+          </span>
+        </label>
+      ) : null}
       {text.trim() && !parsed.ok ? (
         <p className="text-xs text-destructive">{parsed.message}</p>
       ) : null}

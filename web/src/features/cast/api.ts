@@ -155,6 +155,9 @@ const CAST_ERROR_TEXT: Record<string, string> = {
   no_space: "The engine is out of storage space.",
 };
 
+/** Codes whose engine `message` carries the renderer's own detail, kept after the friendly text. */
+const DETAILED_CODES = new Set(["renderer_fault", "renderer_http_error", "invalid_id"]);
+
 /**
  * Turns a failed cast response into an `EngineRequestError`. Cast routes answer
  * `{"error":"<code>","message":"..."}`; the proxy's own errors use the `{"error":{"code"}}`
@@ -165,7 +168,10 @@ export function castError(status: number, body: unknown): EngineRequestError {
   const record = asRecord(body);
   const code = typeof record?.error === "string" ? record.error : null;
   if (code) {
-    const text = CAST_ERROR_TEXT[code] ?? str(record?.message) ?? `HTTP ${status}`;
+    const message = str(record?.message);
+    const friendly = CAST_ERROR_TEXT[code];
+    let text = friendly ?? message ?? `HTTP ${status}`;
+    if (friendly && message && DETAILED_CODES.has(code)) text = `${friendly} ${message}`;
     return new EngineRequestError("failed", status, code, text);
   }
   return classifyError(status, body);
@@ -173,11 +179,12 @@ export function castError(status: number, body: unknown): EngineRequestError {
 
 /**
  * Text for a failed play. A cold stream can take longer to start than the dashboard proxy waits
- * for an API answer (30 s); the engine carries on, so the cast may still begin.
+ * for an API answer (30 s). The engine runs the cast inside the request, so a dropped request may
+ * stop it part way; the renderer's status shows whether anything began.
  */
 export function playFailure(error: Error): string {
   if (error instanceof EngineRequestError && error.code === "engine_timeout") {
-    return `${error.message} The stream may still be starting: watch the renderer's status.`;
+    return "The dashboard stopped waiting for the engine, which may have dropped the cast. Check the renderer's status and retry if nothing plays.";
   }
   return error.message;
 }

@@ -232,6 +232,39 @@ describe("Streams monitor", () => {
     );
   });
 
+  it("keeps the picker open while a cast is pending, then shows the result", async () => {
+    let release: (response: Response) => void = () => {};
+    stubApi({
+      engine: (method, url) =>
+        method === "POST" && url.endsWith("/play")
+          ? (new Promise<Response>((resolve) => {
+              release = resolve;
+            }) as unknown as Response)
+          : undefined,
+    });
+    renderApp("/streams?engine=home");
+    fireEvent.click(
+      await within(await screen.findByRole("table", { name: "Streams" })).findByRole("button", {
+        name: "Cast Synthetic channel A",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Cast to Living room TV" }));
+    const busy = await within(dialog).findByRole("button", { name: "Casting to Living room TV…" });
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    expect(within(dialog).queryByRole("button", { name: "Close" })).toBeNull();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await act(async () => {
+      release(Response.json({ error: "renderer_fault", message: "UPnP 714" }, { status: 502 }));
+    });
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "The renderer refused the command. UPnP 714",
+    );
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("opens the stream sheet from a card", async () => {
     stubApi();
     renderApp("/streams?engine=nas");

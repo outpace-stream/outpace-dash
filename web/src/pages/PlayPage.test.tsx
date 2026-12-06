@@ -228,4 +228,23 @@ describe("Play page", () => {
     expect(await screen.findByRole("textbox", { name: "Stream" })).toHaveValue("");
     expect(screen.queryByRole("region", { name: "Player" })).toBeNull();
   });
+
+  it("explains and clears a link to an engine that is not configured", async () => {
+    stubApi();
+    const { router } = renderApp(`/play?engine=gone&id=cid:${ID}`);
+    expect(await screen.findByText(/engine "gone" is not configured/)).toBeInTheDocument();
+    // The shell also drops the unknown scope; the stream params must go either way.
+    await waitFor(() => expect(router.state.location.search).not.toHaveProperty("id"));
+    expect(router.state.location.search).not.toHaveProperty("network");
+    expect(screen.queryByRole("region", { name: "Player" })).toBeNull();
+  });
+
+  it("explains and clears a link with an invalid network", async () => {
+    stubApi();
+    const { router } = renderApp(`/play?engine=home&network=ACE..x&id=cid:${ID}`);
+    expect(await screen.findByText(/invalid provider network/)).toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.search).toEqual({ engine: "home" }));
+    expect(screen.queryByRole("region", { name: "Player" })).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Stream" })).toHaveValue("");
+  });
 });

@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Cast } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -31,10 +31,21 @@ export interface CastSubject {
   name: string;
 }
 
-function Picker({ subject }: { subject: CastSubject }) {
+function Picker({
+  subject,
+  onPendingChange,
+}: {
+  subject: CastSubject;
+  onPendingChange: (pending: boolean) => void;
+}) {
   const gate = useCastGate(subject.engineId);
   const play = useCastPlay(subject.engineId);
   const data = gate.targets.data;
+  const playPending = play.isPending;
+  useEffect(() => {
+    onPendingChange(playPending);
+  }, [playPending, onPendingChange]);
+  useEffect(() => () => onPendingChange(false), [onPendingChange]);
 
   if (gate.off) return <CastOffNotice />;
   if (gate.loading) return <Notice>Looking for renderers…</Notice>;
@@ -62,7 +73,8 @@ function Picker({ subject }: { subject: CastSubject }) {
                 variant="outline"
                 className="h-auto w-full min-w-0 justify-start py-2 text-left whitespace-normal"
                 disabled={play.isPending}
-                aria-label={`Cast to ${target.name}`}
+                aria-busy={pending || undefined}
+                aria-label={pending ? `Casting to ${target.name}…` : `Cast to ${target.name}`}
                 onClick={() =>
                   play.mutate({ targetId: target.id, network: subject.network, id: subject.id })
                 }
@@ -95,7 +107,12 @@ function Picker({ subject }: { subject: CastSubject }) {
         <RefreshTargets engineId={subject.engineId} />
       </div>
       {list}
-      {play.isSuccess ? (
+      {play.isPending ? (
+        <Notice role="status">
+          Waiting for the engine to start the stream on the renderer. This can take a while for a
+          cold stream; the dialog stays open until it answers.
+        </Notice>
+      ) : play.isSuccess ? (
         <Notice role="status">
           Casting to {chosen}.{" "}
           <Link
@@ -127,9 +144,16 @@ export function CastDialog({
   subject: CastSubject | null;
   onClose: () => void;
 }) {
+  // A play in flight keeps the dialog open, so its answer (or failure) is not lost.
+  const [pending, setPending] = useState(false);
   return (
-    <Dialog open={subject !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent>
+    <Dialog
+      open={subject !== null}
+      onOpenChange={(open) => {
+        if (!open && !pending) onClose();
+      }}
+    >
+      <DialogContent showCloseButton={!pending}>
         <DialogHeader>
           <DialogTitle className="pr-6 wrap-anywhere">Cast {subject?.name}</DialogTitle>
           <DialogDescription className="wrap-anywhere">
@@ -138,7 +162,11 @@ export function CastDialog({
         </DialogHeader>
         {/* Keyed so a new subject starts without the previous attempt's result. */}
         {subject ? (
-          <Picker key={`${subject.engineId}/${subject.network}/${subject.id}`} subject={subject} />
+          <Picker
+            key={`${subject.engineId}/${subject.network}/${subject.id}`}
+            subject={subject}
+            onPendingChange={setPending}
+          />
         ) : null}
       </DialogContent>
     </Dialog>

@@ -88,10 +88,12 @@ for (const viewport of viewports) {
       const tv = page.locator('[data-cast-target="a1b2c3d4e5f60718"]');
       await expect(tv.getByText("playing")).toBeVisible();
       await tv.getByRole("button", { name: "Stop", exact: true }).click();
-      await expect(tv.getByRole("button", { name: "Stop Living room TV" })).toBeFocused();
+      await expect(
+        tv.getByRole("button", { name: "Stop whatever Living room TV is playing" }),
+      ).toBeFocused();
       expect(posts).toEqual([]);
       await expectNoHorizontalOverflow(page);
-      await tv.getByRole("button", { name: "Stop Living room TV" }).click();
+      await tv.getByRole("button", { name: "Stop whatever Living room TV is playing" }).click();
       await expect
         .poll(() => posts.map((post) => post.path))
         .toEqual(["/e/home/cast/targets/a1b2c3d4e5f60718/stop"]);

@@ -96,6 +96,22 @@ describe("castError", () => {
     );
   });
 
+  it("appends the engine's detail for renderer faults and refused ids", () => {
+    expect(castError(502, { error: "renderer_fault", message: "UPnP 714" }).message).toBe(
+      "The renderer refused the command. UPnP 714",
+    );
+    expect(castError(502, { error: "renderer_http_error", message: "HTTP 500" }).message).toBe(
+      "The renderer answered with an HTTP error. HTTP 500",
+    );
+    expect(castError(400, { error: "invalid_id", message: "not hex" }).message).toBe(
+      "The engine cannot cast this stream id. not hex",
+    );
+    // Other codes keep only the friendly text.
+    expect(castError(409, { error: "no_peers", message: "detail" }).message).toBe(
+      "No peers were found for this stream.",
+    );
+  });
+
   it("reads a bare 404 as an engine without cast routes", () => {
     expect(castError(404, null).kind).toBe("unsupported");
     expect(castError(404, "Not Found").kind).toBe("unsupported");
@@ -111,7 +127,8 @@ describe("castError", () => {
 describe("cast helpers", () => {
   it("explains a proxy timeout during a cold start", () => {
     const timeout = castError(504, { error: { code: "engine_timeout", message: "slow" } });
-    expect(playFailure(timeout)).toContain("may still be starting");
+    expect(playFailure(timeout)).toContain("Check the renderer's status and retry");
+    expect(playFailure(timeout)).not.toContain("carries on");
     expect(playFailure(castError(502, { error: "renderer_fault" }))).toBe(
       "The renderer refused the command.",
     );

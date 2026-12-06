@@ -12,6 +12,11 @@ export interface PlaySearch extends ScopeSearch {
 
 const NETWORK_PATTERN = /^[a-z0-9_-]{1,32}$/;
 
+/** A provider network name the engine accepts in a stream route. */
+export function isNetworkName(value: string): boolean {
+  return NETWORK_PATTERN.test(value);
+}
+
 /** A stream selector as the engine prints it: no whitespace, no control characters. */
 function isSelector(value: unknown): value is string {
   return typeof value === "string" && value.length <= 512 && /^[\x21-\x7e]+$/.test(value);
@@ -21,9 +26,9 @@ export function validatePlaySearch(search: Record<string, unknown>): PlaySearch 
   const result: PlaySearch = validateScopeSearch(search);
   if (isSelector(search.id)) {
     result.id = search.id;
-    if (typeof search.network === "string" && NETWORK_PATTERN.test(search.network)) {
-      result.network = search.network;
-    }
+    // Kept even when malformed (but bounded), so the page can say why it did not open the link
+    // instead of playing the id on another network. `isNetworkName` decides.
+    if (isSelector(search.network)) result.network = search.network;
   }
   return result;
 }
