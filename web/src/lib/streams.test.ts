@@ -28,6 +28,7 @@ function summary(fields: Partial<EngineSummary>): EngineSummary {
     occupiedSessions: null,
     maxSessions: null,
     memoryResident: null,
+    cast: null,
     ...fields,
   };
 }
@@ -240,6 +241,13 @@ describe("parseEngineSummary", () => {
       occupiedSessions: 2,
       maxSessions: null,
       memoryResident: null,
+      cast: null,
     });
+  });
+
+  it("reads whether casting is on", () => {
+    expect(parseEngineSummary({ features: { cast: false } }).cast).toBe(false);
+    expect(parseEngineSummary({ features: { cast: true } }).cast).toBe(true);
+    expect(parseEngineSummary({ features: {} }).cast).toBeNull();
   });
 });

@@ -6,8 +6,8 @@ engines.
 **Status: early.** This release serves the app shell (navigation, engine switcher, theme), a
 health route, the configured engine list with reachability, the engine proxy the app talks to
 engines through, the Streams monitor, Broadcasts, Play / Search with an in-browser player, and
-the Support sources, Origin HLS, Network & peers and Engine pages. Casting and engine settings
-arrive in upcoming releases (tracked in outpace-stream/outpace-engine#696).
+the Support sources, Origin HLS, Network & peers, Engine and Cast devices pages. Engine settings
+arrive in an upcoming release (tracked in outpace-stream/outpace-engine#696).
 
 ## Run with Docker Compose
 
@@ -249,8 +249,8 @@ names on a private network.
 
 - **Sections:** Streams, Play / Search, Broadcasts, Support sources, Cast devices, Origin HLS,
   Network & peers, Engine, and Settings · Engines. On a phone, Streams, Play and Broadcast are in
-  the bottom tab bar and the rest are under More. Cast devices and Settings · Engines are
-  placeholders in this release.
+  the bottom tab bar and the rest are under More. Settings · Engines is a placeholder in this
+  release.
 - **Streams:** totals (download, upload, peers and peers served, sessions against the admission
   limit, viewers, memory; summed in the All engines view), then every stream with its state,
   viewers, peers, rates, bitrate, buffer and how far it is behind live. On a desktop the streams
@@ -272,8 +272,11 @@ names on a private network.
   hides peer addresses and the tab shows them as hidden. An engine older than the peers route
   shows a "not supported by this engine" notice; a stream that stops while the tab is open shows
   as ended. The tab is loaded and polled (every 2 seconds)
-  only while it is open. Kill force-stops a stream on its engine after a confirmation; Play and
-  Cast are not wired yet. Lists refresh every 3 seconds and the selected stream every 2, only
+  only while it is open. Kill force-stops a stream on its engine after a confirmation. Play
+  opens the Play page with the player on that stream and engine (a link,
+  `/play?engine=<id>&network=<network>&id=<stream id>`). Cast opens a picker with the renderers
+  of the stream's engine (see Cast devices); it is left out for engines that report casting off.
+  Lists refresh every 3 seconds and the selected stream every 2, only
   while the tab is visible. An engine that does not answer gets a banner and is retried every
   15 seconds; its streams stay dimmed after one failed check and disappear after two, while the
   others keep updating. The download and upload tiles draw the last few minutes of totals.
@@ -294,6 +297,19 @@ names on a private network.
     DHT health, with relative times such as "3 min ago".
   - **Engine:** version, health, uptime, platform, sessions against the admission limit, memory
     counters, enabled features and the read-only configuration summary.
+  - **Cast devices:** the DLNA/UPnP renderers each engine found on its own network
+    (`GET /cast/targets`, needs `OUTPACE_ENABLE_CAST=1` on the engine), with their transport
+    state and the stream each one is casting. Each renderer's status refreshes every 5 seconds;
+    the renderer list does not poll, because a list request after the engine's 60-second cache
+    can start a new network search: Refresh searches again. Stop asks for confirmation and
+    stops whatever the renderer is playing; it stays available when the status cannot be read.
+    The form casts a pasted id (a bare hash can be treated as an infohash) to a chosen renderer.
+    A cast play can outlast the proxy's 30-second API timeout on a cold stream; the dashboard
+    then asks you to check the renderer's status and retry if nothing plays. The dashboard sends the engine only the
+    stream's network and id; the engine gives the renderer its own stream URL, so renderers
+    never fetch through the dashboard and need to reach the engine's `OUTPACE_BIND` address
+    (a loopback bind fails with an explanation). Engines that report casting off, or predate it,
+    show a notice instead.
 - **Engine scope:** the switcher at the top of the sidebar (top bar on a phone) shows "All
   engines" (the default) or one engine, each with a reachability dot and version. The scope is
   part of the URL (`/streams?engine=home`, using the engine id), so links keep it, and your last
@@ -324,7 +340,9 @@ names on a private network.
   through the proxy (or straight from the engine, see [Direct video](#direct-video)); **Start** warms the stream up with no viewer (`POST /streams/ace/<id>`, kept
   about a minute by the engine) and follows its phase. Engines with search enabled
   (`OUTPACE_COMPAT_ACESTREAM_SERVICES=1`, reported by `GET /engine`) also get a search box whose
-  results can be played, started or copied.
+  results can be played, started or copied. A `/play?id=...` link whose engine is not
+  configured, or whose network is invalid, is not opened: the page says why and drops the
+  stream from the URL.
 - **Browser playback limits:** the engine's HLS keeps the source codecs, and most browsers cannot
   play AC-3, E-AC-3 or MPEG Layer II audio, or HEVC video. When the player detects that (from the
   codecs in the stream and the browser's answers, or a decode error), or the stream is an
@@ -332,7 +350,8 @@ names on a private network.
   and Open in VLC (a `vlc://` link, which needs a registered handler: VLC registers one on iOS
   and Android, desktop installs usually do not, so copy the URL there) instead. These use the
   engine's `public_url`; without one
-  the player explains that there is no address to hand out. Audio normalization on the engine,
+  the player explains that there is no address to hand out. Cast opens the renderer picker for
+  the stream's engine. Audio normalization on the engine,
   or managed HLS for origins (`OUTPACE_MANAGED_HLS=1`), makes those streams play in the browser.
 
 ### Direct video

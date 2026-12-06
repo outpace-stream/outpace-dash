@@ -100,7 +100,7 @@ export function enginePath(engineId: string, route: string): string {
   return `/e/${engineId}${route}`;
 }
 
-async function readBody(response: Response): Promise<unknown> {
+export async function readBody(response: Response): Promise<unknown> {
   const text = await response.text();
   if (!text) return null;
   const type = response.headers.get("content-type") ?? "";

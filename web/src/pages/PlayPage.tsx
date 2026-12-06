@@ -1,3 +1,4 @@
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Play, Power } from "lucide-react";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 
@@ -5,8 +6,10 @@ import { SearchPanel } from "@/components/play/SearchPanel";
 import { StartPanel } from "@/components/play/StartPanel";
 import { Player } from "@/components/player/Player";
 import { Button } from "@/components/ui/button";
+import { Notice } from "@/features/ops/components";
 import { type Engine, useEngines } from "@/lib/engines";
 import { type StartOutcome, startStream, useEngineFeatures } from "@/lib/play/api";
+import { isNetworkName, type PlaySearch } from "@/lib/play/search";
 import { DEFAULT_NETWORK, describeKind, isBareHex, parseSelector } from "@/lib/play/selector";
 import { useEngineScope } from "@/lib/scope";
 import { PageHeader, sectionFor } from "@/pages/SectionPage";
@@ -14,6 +17,8 @@ import { PageHeader, sectionFor } from "@/pages/SectionPage";
 interface Target {
   engine: Engine;
   selector: string;
+  /** Provider network; the default one unless a link named another. */
+  network?: string;
 }
 
 /** Picks the engine in All-engines scope: the viewer's choice, else the first reachable one. */
@@ -73,10 +78,56 @@ export function PlayPage() {
   const [started, setStarted] = useState<Target | null>(null);
   const [outcome, setOutcome] = useState<StartOutcome | null>(null);
   const [pending, setPending] = useState(false);
+  /** Why a `/play?id=...` link was not opened. */
+  const [linkProblem, setLinkProblem] = useState<string | null>(null);
   /** The latest start request. A newer start, a Play or leaving the page abandons it. */
   const startRef = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => () => startRef.current?.abort(), []);
+
+  // A link such as the Streams monitor's Play (`/play?engine=home&id=...`) opens the player
+  // once the engine record is known, then drops `id` and `network` from the URL so a later
+  // visit or Back does not reopen it.
+  const search = useSearch({ strict: false }) as PlaySearch;
+  const navigate = useNavigate();
+  const linkedId = search.id ?? null;
+  const linkedNetwork = search.network;
+  const linkedEngine = linkedId ? engine : null;
+  const enginesSettled = !useEngines().isPending;
+  const linkedScope = search.engine ?? null;
+  useEffect(() => {
+    if (!linkedId) return;
+    const clearLink = () =>
+      void navigate({
+        to: ".",
+        search: (prev: PlaySearch) => ({ engine: prev.engine }),
+        replace: true,
+      });
+    if (linkedNetwork !== undefined && !isNetworkName(linkedNetwork)) {
+      setLinkProblem("The link names an invalid provider network, so the stream was not opened.");
+      clearLink();
+      return;
+    }
+    if (!linkedEngine) {
+      if (!enginesSettled) return;
+      setLinkProblem(
+        linkedScope
+          ? `The link's engine "${linkedScope}" is not configured in the dashboard, so the stream was not opened.`
+          : "No engine is configured in the dashboard, so the stream was not opened.",
+      );
+      clearLink();
+      return;
+    }
+    setLinkProblem(null);
+    startRef.current?.abort();
+    startRef.current = null;
+    setPending(false);
+    setText(linkedId);
+    setAsInfohash(false);
+    setStarted(null);
+    setPlaying({ engine: linkedEngine, selector: linkedId, network: linkedNetwork });
+    clearLink();
+  }, [linkedId, linkedEngine, linkedNetwork, linkedScope, enginesSettled, navigate]);
 
   const bare = isBareHex(text);
   const parsed = parseSelector(text, { asInfohash: bare && asInfohash });
@@ -90,12 +141,14 @@ export function PlayPage() {
   };
 
   const play = (target: Target) => {
+    setLinkProblem(null);
     abandonStart();
     setStarted(null);
     setPlaying(target);
   };
 
   const start = async (target: Target) => {
+    setLinkProblem(null);
     abandonStart();
     const controller = new AbortController();
     startRef.current = controller;
@@ -141,6 +194,12 @@ export function PlayPage() {
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader section={sectionFor("/play")} />
+
+      {linkProblem ? (
+        <Notice tone="bad" role="alert">
+          {linkProblem}
+        </Notice>
+      ) : null}
 
       <form
         onSubmit={submit("play")}
@@ -233,9 +292,9 @@ export function PlayPage() {
 
       {playing ? (
         <Player
-          key={`${playing.engine.id}/${playing.selector}`}
+          key={`${playing.engine.id}/${playing.network ?? DEFAULT_NETWORK}/${playing.selector}`}
           engine={playing.engine}
-          network={DEFAULT_NETWORK}
+          network={playing.network ?? DEFAULT_NETWORK}
           selector={playing.selector}
           onClose={() => setPlaying(null)}
           returnFocus={() => inputRef.current}

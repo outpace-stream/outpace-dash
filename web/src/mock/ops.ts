@@ -68,7 +68,7 @@ function engineSummary(now: number) {
       compat: true,
       hls_as_ts: false,
       search: true,
-      cast: false,
+      cast: true,
       metrics: true,
       managed_hls: true,
       timeshift: false,

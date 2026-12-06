@@ -304,11 +304,14 @@ export function StreamDetail({
   row,
   showEngine,
   onKill,
+  onCast,
   headerActions = true,
 }: {
   row: StreamRow;
   showEngine: boolean;
   onKill: () => void;
+  /** Opens the cast picker; left out when the engine reports casting off. */
+  onCast?: () => void;
   headerActions?: boolean;
 }) {
   const name = streamName(row.entry, row.status);
@@ -325,7 +328,9 @@ export function StreamDetail({
             {row.entry.network} · {row.entry.id}
           </p>
         </div>
-        {headerActions ? <StreamActions name={name} onKill={onKill} labels /> : null}
+        {headerActions ? (
+          <StreamActions name={name} stream={row.entry} onKill={onKill} onCast={onCast} labels />
+        ) : null}
       </div>
       <Tabs defaultValue="overview">
         <TabsList>

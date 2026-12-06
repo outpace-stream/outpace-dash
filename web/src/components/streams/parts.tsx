@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { Cast, Play, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -59,20 +60,30 @@ export function BufferBar({ ms }: { ms: number | null | undefined }) {
   );
 }
 
-const COMING_SOON = "Coming soon";
+/** The stream a row's actions act on: its engine, native network and id. */
+export interface StreamRef {
+  engineId: string;
+  network: string;
+  id: string;
+}
 
 /**
- * Play, Cast and Kill. Play and Cast arrive with the player (#9) and casting (#10); they stay
- * focusable (`aria-disabled`, not `disabled`) so their tooltip is reachable.
+ * Play, Cast and Kill. Play links to the Play page, which opens the player for this stream on
+ * its engine; Cast opens the renderer picker and is left out when `onCast` is not given (the
+ * engine reports casting off).
  */
 export function StreamActions({
   name,
+  stream,
   onKill,
+  onCast,
   labels = false,
   className,
 }: {
   name: string;
+  stream: StreamRef;
   onKill: () => void;
+  onCast?: () => void;
   /** Show text labels next to the icons. */
   labels?: boolean;
   className?: string;
@@ -81,32 +92,31 @@ export function StreamActions({
   const iconClass = labels ? undefined : "size-7";
   return (
     <div className={cn("flex shrink-0 items-center gap-1", className)}>
-      <Button
-        type="button"
-        variant="ghost"
-        size={size}
-        className={cn(iconClass, "cursor-not-allowed opacity-50")}
-        aria-disabled="true"
-        aria-label={labels ? undefined : `Play ${name} (coming soon)`}
-        title={COMING_SOON}
-        onClick={(event) => event.preventDefault()}
-      >
-        <Play />
-        {labels ? "Play" : null}
+      <Button asChild variant="ghost" size={size} className={iconClass}>
+        <Link
+          to="/play"
+          search={{ engine: stream.engineId, network: stream.network, id: stream.id }}
+          aria-label={labels ? undefined : `Play ${name}`}
+          title="Play in the browser"
+        >
+          <Play />
+          {labels ? "Play" : null}
+        </Link>
       </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size={size}
-        className={cn(iconClass, "cursor-not-allowed opacity-50")}
-        aria-disabled="true"
-        aria-label={labels ? undefined : `Cast ${name} (coming soon)`}
-        title={COMING_SOON}
-        onClick={(event) => event.preventDefault()}
-      >
-        <Cast />
-        {labels ? "Cast" : null}
-      </Button>
+      {onCast ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size={size}
+          className={iconClass}
+          aria-label={labels ? undefined : `Cast ${name}`}
+          title="Cast to a renderer"
+          onClick={onCast}
+        >
+          <Cast />
+          {labels ? "Cast" : null}
+        </Button>
+      ) : null}
       <Button
         type="button"
         variant="ghost"
