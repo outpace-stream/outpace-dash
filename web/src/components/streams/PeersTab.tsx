@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
-import { EngineApiError, engineUrl, getEngineJson } from "@/lib/engine-api";
 import { formatBytes, formatMs, formatRate, NONE } from "@/lib/format";
 import { LIST_INTERVAL_MS, SELECTED_INTERVAL_MS, type StreamRow } from "@/lib/monitor";
 import {
@@ -19,6 +18,7 @@ import {
   sortPeers,
   sourceLabel,
 } from "@/lib/peers";
+import { fetchStreamRoute } from "@/lib/stream-route";
 import { cn } from "@/lib/utils";
 
 export const peersKey = (engineId: string, network: string, id: string) =>
@@ -31,33 +31,15 @@ export type PeersAnswer =
   /** The stream stopped between the list poll and this one. */
   | { state: "ended" };
 
-/**
- * Fetches one stream's peers. A 404 the proxy explains (a JSON error body) is an error. A bare
- * 404 is ambiguous: an engine without the route answers it, but so does a supporting engine
- * whose stream just stopped. The stream's status route settles it: if it still knows the
- * stream, the peers route is missing; if it answers 404 too, the stream ended.
- */
+/** Fetches one stream's peers; a bare 404 is read as `fetchStreamRoute` explains. */
 export async function fetchPeers(
   engineId: string,
   network: string,
   id: string,
   signal?: AbortSignal,
 ): Promise<PeersAnswer> {
-  try {
-    const body = await getEngineJson(engineUrl(engineId, "streams", network, id, "peers"), {
-      signal,
-    });
-    return { state: "peers", peers: parsePeers(body) };
-  } catch (error) {
-    if (!(error instanceof EngineApiError && error.status === 404 && error.code === null)) {
-      throw error;
-    }
-  }
-  const status = await getEngineJson(engineUrl(engineId, "streams", network, id, "status"), {
-    signal,
-    allowNotFound: true,
-  });
-  return status === null ? { state: "ended" } : { state: "unsupported" };
+  const answer = await fetchStreamRoute(engineId, network, id, "peers", { signal });
+  return answer.state === "ok" ? { state: "peers", peers: parsePeers(answer.body) } : answer;
 }
 
 const text = (value: string | null) => value ?? NONE;

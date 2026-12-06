@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { lazy, Suspense } from "react";
 import { describe, expect, it } from "vitest";
 
-import { loadPeersTab } from "@/components/streams/StreamDetail";
+import { loadDetailTab, loadPeersTab } from "@/components/streams/StreamDetail";
 import type { StreamRow } from "@/lib/monitor";
 
 function LoadedTab() {
@@ -34,5 +34,17 @@ describe("loadPeersTab", () => {
       </Suspense>,
     );
     expect(await screen.findByText("peers here")).toBeInTheDocument();
+  });
+});
+
+describe("loadDetailTab", () => {
+  it("names the tab whose chunk failed", async () => {
+    const Tab = lazy(() => loadDetailTab("Log", () => Promise.reject(new TypeError("gone"))));
+    render(
+      <Suspense fallback={<p>Loading log…</p>}>
+        <Tab row={{} as StreamRow} />
+      </Suspense>,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Log unavailable: reload the page.");
   });
 });

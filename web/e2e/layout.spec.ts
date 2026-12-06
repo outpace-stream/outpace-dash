@@ -128,6 +128,86 @@ test.describe("peers tab", () => {
   });
 });
 
+test.describe("pieces and log tabs", () => {
+  /** Every tab trigger sits inside the viewport (the row wraps rather than scrolls). */
+  async function expectTabsFit(page: Page, scope: ReturnType<Page["getByRole"]>) {
+    const width = page.viewportSize()?.width ?? 0;
+    for (const tab of await scope.getByRole("tab").all()) {
+      await expect(tab).toBeVisible();
+      const box = await tab.boundingBox();
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
+    }
+  }
+
+  test("desktop 1280px: strip, legend and log fit", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/streams?engine=home");
+    const detail = page.getByRole("region", { name: "Stream detail" });
+    await expectTabsFit(page, detail);
+    await detail.getByRole("tab", { name: "Pieces" }).click();
+    await expect(detail.getByTestId("piece-strip")).toBeVisible();
+    await expect(detail.getByRole("list", { name: "Piece states" })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await detail.getByRole("tab", { name: "Log" }).click();
+    await expect(detail.getByRole("list", { name: "Stream log" })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test("phone 360px: tabs, strip and log fit in the sheet", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 760 });
+    await page.goto("/streams?engine=home");
+    await page
+      .getByRole("list", { name: "Streams" })
+      .getByRole("button", { name: /^Synthetic channel A/ })
+      .click();
+    const sheet = page.getByRole("dialog", { name: "Stream detail" });
+    await expectTabsFit(page, sheet);
+    await expectNoHorizontalOverflow(page);
+    await sheet.getByRole("tab", { name: "Pieces" }).click();
+    const strip = sheet.getByTestId("piece-strip");
+    await expect(strip).toBeVisible();
+    const box = await strip.boundingBox();
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(360);
+    await expectNoHorizontalOverflow(page);
+    await sheet.getByRole("tab", { name: "Log" }).click();
+    await expect(sheet.getByRole("list", { name: "Stream log" })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  });
+});
+
+test("pieces and log screenshots", async ({ page }) => {
+  test.skip(!process.env.SCREENSHOTS, "set SCREENSHOTS=1 to capture PR screenshots");
+  const dir = "test-results/screenshots";
+  for (const theme of ["dark", "light"]) {
+    await page.addInitScript((value) => {
+      localStorage.setItem("outpace-dash:theme", value);
+    }, theme);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/streams?engine=home");
+    const detail = page.getByRole("region", { name: "Stream detail" });
+    await detail.getByRole("tab", { name: "Pieces" }).click();
+    await expect(detail.getByTestId("piece-strip")).toBeVisible();
+    await page.screenshot({ path: `${dir}/streams-desktop-pieces-${theme}.png`, fullPage: true });
+    await detail.getByRole("tab", { name: "Log" }).click();
+    await expect(detail.getByRole("list", { name: "Stream log" })).toBeVisible();
+    await page.screenshot({ path: `${dir}/streams-desktop-log-${theme}.png`, fullPage: true });
+  }
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.goto("/streams?engine=home");
+  await page
+    .getByRole("list", { name: "Streams" })
+    .getByRole("button", { name: /^Synthetic channel A/ })
+    .click();
+  const sheet = page.getByRole("dialog", { name: "Stream detail" });
+  await sheet.getByRole("tab", { name: "Pieces" }).click();
+  await expect(sheet.getByTestId("piece-strip")).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${dir}/streams-phone-pieces.png` });
+  await sheet.getByRole("tab", { name: "Log" }).click();
+  await expect(sheet.getByRole("list", { name: "Stream log" })).toBeVisible();
+  await page.screenshot({ path: `${dir}/streams-phone-log.png` });
+});
+
 test.describe("phone navigation", () => {
   test.use({ viewport: { width: 360, height: 760 } });
 
