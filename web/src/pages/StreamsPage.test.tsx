@@ -431,6 +431,41 @@ describe("Streams monitor", () => {
         vi.useRealTimers();
       });
 
+      it("reads a bare 404 from a stream that just stopped as ended, not unsupported", async () => {
+        let peersCalls = 0;
+        let statusGone = false;
+        const fetchMock = stubApi({
+          engine: (_method, url) => {
+            if (url.endsWith("/peers")) {
+              peersCalls += 1;
+              if (peersCalls === 1) {
+                // The stream stops: its next status read is a 404 as well.
+                statusGone = true;
+                return new Response(null, { status: 404 });
+              }
+              return undefined;
+            }
+            if (statusGone && url.endsWith("/status")) {
+              statusGone = false;
+              return new Response(null, { status: 404 });
+            }
+            return undefined;
+          },
+        });
+        renderApp("/streams?engine=home");
+        const detail = await screen.findByRole("region", { name: "Stream detail" });
+        openPeers(detail);
+        expect(await within(detail).findByText("This stream has ended.")).toBeVisible();
+        expect(within(detail).queryByTestId("peers-unsupported")).toBeNull();
+        // Still polled at the list's pace: the stream came back, so its peers show.
+        await act(() => vi.advanceTimersByTimeAsync(3_100));
+        expect(await within(detail).findByRole("table", { name: "Peers" })).toBeInTheDocument();
+        expect(within(detail).queryByTestId("peers-unsupported")).toBeNull();
+        expect(
+          fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/peers")).length,
+        ).toBeGreaterThanOrEqual(2);
+      });
+
       it("polls peers every 2 seconds only while the tab is selected", async () => {
         const fetchMock = stubApi();
         renderApp("/streams?engine=home");

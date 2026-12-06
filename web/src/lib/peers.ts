@@ -153,7 +153,8 @@ function sortValue(peer: Peer, key: SortKey): number | string | null {
     case "address":
       return peer.address === null ? null : addressKey(peer.address);
     case "origin":
-      return `${peer.direction ?? "~"} ${peer.source ?? "~"}`;
+      // Compared part by part in `compareOrigin`, so unknown parts stay last.
+      return null;
     case "distance":
       return peer.distanceFromSource;
     case "window":
@@ -178,6 +179,28 @@ function compareValues(a: number | string, b: number | string): number {
   return String(a).localeCompare(String(b));
 }
 
+/** Ordinal string order: `addressKey` pads every number, so this is numeric for IPv4. */
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Orders by direction, then source. Within each part a known value comes before an unknown one
+ * in both directions; only the order among known values follows `sign`.
+ */
+function compareOrigin(a: Peer, b: Peer, sign: number): number {
+  for (const [va, vb] of [
+    [a.direction, b.direction],
+    [a.source, b.source],
+  ] as const) {
+    if (va === vb) continue;
+    if (va === null) return 1;
+    if (vb === null) return -1;
+    return sign * va.localeCompare(vb);
+  }
+  return 0;
+}
+
 /**
  * Returns a sorted copy. Unknown values (`null`) always go last, whichever the direction; ties
  * fall back to bytes downloaded, then address, so rows do not jump between polls.
@@ -185,8 +208,13 @@ function compareValues(a: number | string, b: number | string): number {
 export function sortPeers(peers: readonly Peer[], sort: PeerSort): Peer[] {
   const sign = sort.direction === "asc" ? 1 : -1;
   const tieBreak = (a: Peer, b: Peer) =>
-    (b.downloaded ?? -1) - (a.downloaded ?? -1) || (a.address ?? "").localeCompare(b.address ?? "");
+    (b.downloaded ?? -1) - (a.downloaded ?? -1) ||
+    compareText(
+      a.address === null ? "~" : addressKey(a.address),
+      b.address === null ? "~" : addressKey(b.address),
+    );
   return [...peers].sort((a, b) => {
+    if (sort.key === "origin") return compareOrigin(a, b, sign) || tieBreak(a, b);
     const va = sortValue(a, sort.key);
     const vb = sortValue(b, sort.key);
     if (va === null && vb === null) return tieBreak(a, b);
@@ -213,7 +241,8 @@ export interface PeerFlag {
 export function peerFlags(peer: Peer): PeerFlag[] {
   const flags: PeerFlag[] = [];
   if (peer.seeder) flags.push({ code: "S", label: "broadcaster", tone: "ok" });
-  if (peer.amInterested) {
+  // Without the peer's choke state, D and d cannot be told apart, so neither is shown.
+  if (peer.amInterested && peer.peerChoking !== null) {
     flags.push(
       peer.peerChoking === false
         ? { code: "D", label: "downloading", tone: "ok" }

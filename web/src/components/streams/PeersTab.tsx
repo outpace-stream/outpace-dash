@@ -4,7 +4,7 @@ import { type ReactNode, useId, useState } from "react";
 
 import { EngineApiError, engineUrl, getEngineJson } from "@/lib/engine-api";
 import { formatBytes, formatMs, formatRate, NONE } from "@/lib/format";
-import { SELECTED_INTERVAL_MS, type StreamRow } from "@/lib/monitor";
+import { LIST_INTERVAL_MS, SELECTED_INTERVAL_MS, type StreamRow } from "@/lib/monitor";
 import {
   DEFAULT_SORT,
   formatClient,
@@ -24,11 +24,18 @@ import { cn } from "@/lib/utils";
 export const peersKey = (engineId: string, network: string, id: string) =>
   ["engine", engineId, "peers", network, id] as const;
 
-export type PeersAnswer = { supported: true; peers: Peer[] } | { supported: false };
+export type PeersAnswer =
+  | { state: "peers"; peers: Peer[] }
+  /** The engine predates the peers route. */
+  | { state: "unsupported" }
+  /** The stream stopped between the list poll and this one. */
+  | { state: "ended" };
 
 /**
- * Fetches one stream's peers. A bare 404 (no JSON error body) from a stream the status route
- * still knows means the engine predates the route; a 404 the proxy explains is an error.
+ * Fetches one stream's peers. A 404 the proxy explains (a JSON error body) is an error. A bare
+ * 404 is ambiguous: an engine without the route answers it, but so does a supporting engine
+ * whose stream just stopped. The stream's status route settles it: if it still knows the
+ * stream, the peers route is missing; if it answers 404 too, the stream ended.
  */
 export async function fetchPeers(
   engineId: string,
@@ -40,13 +47,17 @@ export async function fetchPeers(
     const body = await getEngineJson(engineUrl(engineId, "streams", network, id, "peers"), {
       signal,
     });
-    return { supported: true, peers: parsePeers(body) };
+    return { state: "peers", peers: parsePeers(body) };
   } catch (error) {
-    if (error instanceof EngineApiError && error.status === 404 && error.code === null) {
-      return { supported: false };
+    if (!(error instanceof EngineApiError && error.status === 404 && error.code === null)) {
+      throw error;
     }
-    throw error;
   }
+  const status = await getEngineJson(engineUrl(engineId, "streams", network, id, "status"), {
+    signal,
+    allowNotFound: true,
+  });
+  return status === null ? { state: "ended" } : { state: "unsupported" };
 }
 
 const text = (value: string | null) => value ?? NONE;
@@ -104,13 +115,31 @@ interface Column {
   label: string;
   title?: string;
   numeric?: boolean;
+  /**
+   * Low-priority columns appear only once the table's container is wide enough for them, so a
+   * narrow desktop window or wide fallback fonts drop them instead of scrolling the table. The
+   * class strings are written out in full so Tailwind generates them.
+   */
+  show?: string;
 }
 
 const COLUMNS: Column[] = [
   { key: "address", label: "Peer" },
   { key: "origin", label: "Origin", title: "Direction and how the address was learned" },
-  { key: "distance", label: "Hops", title: "Hops from the broadcaster", numeric: true },
-  { key: "window", label: "Window", title: "Pieces the peer advertises", numeric: true },
+  {
+    key: "distance",
+    label: "Hops",
+    title: "Hops from the broadcaster",
+    numeric: true,
+    show: "hidden @min-[920px]:table-cell",
+  },
+  {
+    key: "window",
+    label: "Window",
+    title: "Pieces the peer advertises",
+    numeric: true,
+    show: "hidden @min-[1040px]:table-cell",
+  },
   {
     key: "has",
     label: "Has",
@@ -120,9 +149,11 @@ const COLUMNS: Column[] = [
   { key: "downloadRate", label: "Down", numeric: true },
   { key: "uploadRate", label: "Up", numeric: true },
   { key: "downloaded", label: "Downloaded", numeric: true },
-  { key: "uploaded", label: "Uploaded", numeric: true },
-  { key: "connected", label: "Connected", numeric: true },
+  { key: "uploaded", label: "Uploaded", numeric: true, show: "hidden @min-[840px]:table-cell" },
+  { key: "connected", label: "Connected", numeric: true, show: "hidden @min-[760px]:table-cell" },
 ];
+
+const showClass = (key: SortKey) => COLUMNS.find((column) => column.key === key)?.show;
 
 const th = "px-2 py-2 font-medium text-muted-foreground whitespace-nowrap";
 const td = "px-2 py-1.5 whitespace-nowrap";
@@ -137,8 +168,9 @@ function PeersTable({
   onSort: (key: SortKey) => void;
 }) {
   return (
-    // Columns fit at 1280 px; a narrower desktop window scrolls the table, never the page.
-    <div className="overflow-x-auto rounded-lg border">
+    // Columns drop by priority as the container narrows (see `Column.show`); long text truncates
+    // with a title. The scroll container is a last resort and never scrolls the page.
+    <div className="@container overflow-x-auto rounded-lg border">
       <table aria-label="Peers" className="w-full border-collapse text-xs">
         <thead className="border-b">
           <tr>
@@ -156,26 +188,39 @@ function PeersTable({
         <tbody className="divide-y">
           {peers.map((peer, index) => (
             <tr key={peer.address ?? index} className="tabular-nums">
-              <td className={cn(td, "max-w-56")}>
+              <td className={cn(td, "max-w-40")}>
                 <div className="truncate">
                   <AddressText peer={peer} />
                 </div>
-                <div className="truncate text-[11px] text-muted-foreground">
+                <div
+                  className="truncate text-[11px] text-muted-foreground"
+                  title={formatClient(peer) ?? undefined}
+                >
                   {formatClient(peer) ?? "client unknown"}
                 </div>
               </td>
-              <td className={td}>{origin(peer)}</td>
+              <td className={cn(td, "max-w-32")}>
+                <div className="truncate" title={origin(peer)}>
+                  {origin(peer)}
+                </div>
+              </td>
               <td className={td}>
                 <Flags peer={peer} />
               </td>
-              <td className={cn(td, "text-right")}>{distance(peer)}</td>
-              <td className={cn(td, "text-right")}>{text(formatWindow(peer))}</td>
+              <td className={cn(td, "text-right", showClass("distance"))}>{distance(peer)}</td>
+              <td className={cn(td, "text-right", showClass("window"))}>
+                {text(formatWindow(peer))}
+              </td>
               <td className={cn(td, "text-right")}>{text(formatPercent(peer.hasPercent))}</td>
               <td className={cn(td, "text-right")}>{formatRate(peer.downloadRate)}</td>
               <td className={cn(td, "text-right")}>{formatRate(peer.uploadRate)}</td>
               <td className={cn(td, "text-right")}>{formatBytes(peer.downloaded)}</td>
-              <td className={cn(td, "text-right")}>{formatBytes(peer.uploaded)}</td>
-              <td className={cn(td, "text-right")}>{formatMs(peer.connectedMs)}</td>
+              <td className={cn(td, "text-right", showClass("uploaded"))}>
+                {formatBytes(peer.uploaded)}
+              </td>
+              <td className={cn(td, "text-right", showClass("connected"))}>
+                {formatMs(peer.connectedMs)}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -199,7 +244,7 @@ function SortHeader({
     <th
       scope="col"
       aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}
-      className={cn(th, column.numeric ? "text-right" : "text-left")}
+      className={cn(th, column.numeric ? "text-right" : "text-left", column.show)}
       title={column.title}
     >
       <button
@@ -316,12 +361,18 @@ export function PeersTab({ row }: { row: StreamRow }) {
     queryKey: peersKey(engineId, network, id),
     queryFn: ({ signal }) => fetchPeers(engineId, network, id, signal),
     enabled: !ended && !row.stale,
-    refetchInterval: (q) => (q.state.data?.supported === false ? false : SELECTED_INTERVAL_MS),
+    // Unsupported latches; an ended stream is checked again at the list's pace, in case the
+    // stream restarts before the list poll drops it.
+    refetchInterval: (q) => {
+      const state = q.state.data?.state;
+      if (state === "unsupported") return false;
+      return state === "ended" ? LIST_INTERVAL_MS : SELECTED_INTERVAL_MS;
+    },
     retry: false,
   });
 
-  if (ended) return <Message>This stream has ended.</Message>;
-  if (query.data?.supported === false) {
+  if (ended || query.data?.state === "ended") return <Message>This stream has ended.</Message>;
+  if (query.data?.state === "unsupported") {
     return (
       <div data-testid="peers-unsupported" className="rounded-lg border px-3 py-2 text-sm">
         <p className="font-medium">Peers are not supported by this engine</p>
@@ -335,7 +386,7 @@ export function PeersTab({ row }: { row: StreamRow }) {
   if (query.error && !query.data) {
     return <Message>Peers unavailable: {query.error.message}</Message>;
   }
-  if (!query.data) return <Message>Loading peers…</Message>;
+  if (query.data?.state !== "peers") return <Message>Loading peers…</Message>;
 
   const peers = sortPeers(query.data.peers, sort);
   if (peers.length === 0) {

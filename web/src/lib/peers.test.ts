@@ -146,6 +146,41 @@ describe("sortPeers", () => {
     ).toEqual([b.address, a.address, c.address, v6.address, null]);
   });
 
+  it("keeps unknown origins last in both directions", () => {
+    const inPex = peer({ address: "192.0.2.1:1", direction: "in", source: "pex" });
+    const outDisc = peer({ address: "192.0.2.2:1", direction: "out", source: "discovery" });
+    const outUnknown = peer({ address: "192.0.2.3:1", direction: "out", source: null });
+    const unknown = peer({ address: "192.0.2.4:1", direction: null, source: null });
+    const order = (direction: "asc" | "desc") =>
+      sortPeers([unknown, outUnknown, outDisc, inPex], { key: "origin", direction }).map(
+        (p) => p.address,
+      );
+    expect(order("asc")).toEqual([
+      inPex.address,
+      outDisc.address,
+      outUnknown.address,
+      unknown.address,
+    ]);
+    expect(order("desc")).toEqual([
+      outDisc.address,
+      outUnknown.address,
+      inPex.address,
+      unknown.address,
+    ]);
+  });
+
+  it("breaks ties by address numerically", () => {
+    const tie = { downloadRate: 7, downloaded: 7 };
+    const ten = peer({ ...tie, address: "192.0.2.10:8621" });
+    const nine = peer({ ...tie, address: "192.0.2.9:8621" });
+    const hidden = peer({ ...tie, address: null });
+    expect(sortPeers([hidden, ten, nine], DEFAULT_SORT).map((p) => p.address)).toEqual([
+      nine.address,
+      ten.address,
+      null,
+    ]);
+  });
+
   it("does not mutate its input", () => {
     const list = [a, b];
     sortPeers(list, DEFAULT_SORT);
@@ -169,6 +204,8 @@ describe("peer display", () => {
       peerFlags(peer({ peerChoking: true, amChoking: false, seeder: true })).map((f) => f.code),
     ).toEqual(["S", "d", "U"]);
     expect(peerFlags(peer({ amInterested: false, peerInterested: false }))).toEqual([]);
+    // Unknown peer choke state: neither D nor d.
+    expect(peerFlags(peer({ peerChoking: null })).map((f) => f.code)).toEqual(["u"]);
   });
 
   it("formats percentages, windows, clients and sources", () => {

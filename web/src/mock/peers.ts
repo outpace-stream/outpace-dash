@@ -22,7 +22,7 @@ interface MockPeer {
   /** Average bytes per second; the answer wobbles around it. */
   down: number;
   up: number;
-  /** Seconds connected at the epoch of the wobble. */
+  /** Seconds connected when the mock started; ages grow from there. */
   age: number;
 }
 
@@ -96,18 +96,20 @@ const PEERS: Record<string, MockPeer[]> = {
 /** Engines in private peer mode, matching the network policy in `ops.ts`. */
 const PRIVATE_ENGINES = new Set(["nas"]);
 
-function peerJson(p: MockPeer, redact: boolean, nowS: number, index: number) {
+/** When the mock started: every peer's connection time counts from here, so newcomers stay new. */
+const MOCK_START_MS = Date.now();
+
+function peerJson(p: MockPeer, redact: boolean, nowMs: number, index: number) {
+  const nowS = nowMs / 1000;
   const wobble = 1 + 0.1 * Math.sin(nowS / 5 + index);
-  const connected = p.age + (nowS % 3_600);
+  const connected = p.age + Math.max(0, nowMs - MOCK_START_MS) / 1000;
   const head = 1_200 + (Math.floor(nowS / 2) % 1_000);
   return {
     address: redact ? null : p.address,
     direction: p.direction,
     source: p.source,
-    client:
-      p.version === null && p.platform === null
-        ? null
-        : { version: p.version, platform: p.platform },
+    // The engine always sends the object; unknown codes are null fields.
+    client: { version: p.version, platform: p.platform },
     distance_from_source: p.distance,
     seeder: p.distance === 0,
     am_choking: p.amChoking,
@@ -141,7 +143,6 @@ export function mockPeersAnswer(
   ];
   const stream = mockStreamsByEngine[engineId]?.find((s) => s.network === network && s.id === id);
   if (!stream) return null;
-  const nowS = nowMs / 1000;
   const redact = PRIVATE_ENGINES.has(engineId);
   const peers = PEERS[`${engineId} ${network} ${id}`] ?? [];
   const running = stream.status.phase === "playing";
@@ -150,7 +151,7 @@ export function mockPeersAnswer(
     body: {
       network,
       id,
-      peers: running ? peers.map((p, index) => peerJson(p, redact, nowS, index)) : [],
+      peers: running ? peers.map((p, index) => peerJson(p, redact, nowMs, index)) : [],
     },
   };
 }

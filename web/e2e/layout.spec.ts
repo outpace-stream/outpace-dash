@@ -67,25 +67,48 @@ for (const viewport of viewports) {
 }
 
 test.describe("peers tab", () => {
-  test("desktop 1280px: sortable table fits without scrolling", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+  /** The table's own scroll container is a last resort: at desktop widths it must not scroll. */
+  async function expectTableFits(page: Page) {
+    const table = page.getByRole("table", { name: "Peers" });
+    const fits = await table.evaluate((element) => {
+      const box = element.parentElement as HTMLElement;
+      return { scroll: box.scrollWidth, client: box.clientWidth };
+    });
+    expect(fits.scroll).toBeLessThanOrEqual(fits.client);
+  }
+
+  async function openPeers(page: Page, width: number) {
+    await page.setViewportSize({ width, height: 800 });
     await page.goto("/streams?engine=home");
     const detail = page.getByRole("region", { name: "Stream detail" });
     await detail.getByRole("tab", { name: /Peers/ }).click();
     const table = detail.getByRole("table", { name: "Peers" });
     await expect(table.getByRole("row")).toHaveCount(7);
+    return table;
+  }
+
+  test("desktop 1280px: sortable table fits, low-priority columns give way", async ({ page }) => {
+    const table = await openPeers(page, 1280);
     await expectNoHorizontalOverflow(page);
-    // Every column fits: the table's own scroll container does not scroll either.
-    const fits = await table.evaluate((element) => {
-      const box = element.parentElement as HTMLElement;
-      return box.scrollWidth <= box.clientWidth;
-    });
-    expect(fits).toBe(true);
+    await expectTableFits(page);
+    for (const name of ["Peer", "Origin", "Flags", "Has", "Down", "Up", "Downloaded"]) {
+      await expect(table.getByRole("columnheader", { name, exact: true })).toBeVisible();
+    }
     await table.getByRole("button", { name: "Peer" }).click();
     await expect(table.getByRole("columnheader", { name: "Peer" })).toHaveAttribute(
       "aria-sort",
       "ascending",
     );
+  });
+
+  test("desktop 1680px: every column shows and fits", async ({ page }) => {
+    const table = await openPeers(page, 1680);
+    await expectNoHorizontalOverflow(page);
+    await expectTableFits(page);
+    await expect(table.getByRole("columnheader")).toHaveCount(11);
+    for (const header of await table.getByRole("columnheader").all()) {
+      await expect(header).toBeVisible();
+    }
   });
 
   test("phone 360px: peers are cards in the sheet", async ({ page }) => {
