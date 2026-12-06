@@ -1,24 +1,46 @@
 import { mockBroadcastAnswer } from "./broadcasts.ts";
-import { type MockAnswer, mockEngineAnswer } from "./streams.ts";
+import { type MockResponse, opsMockResponse } from "./ops.ts";
+import { mockEngineAnswer } from "./streams.ts";
+
+export type { MockResponse };
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** Merges plain objects key by key; later values win, nested objects merge. */
+function deepMerge(target: Record<string, unknown>, source: Record<string, unknown>) {
+  for (const [key, value] of Object.entries(source)) {
+    const existing = target[key];
+    target[key] = isObject(existing) && isObject(value) ? deepMerge({ ...existing }, value) : value;
+  }
+  return target;
+}
+
 /**
  * Answers one proxied engine request from the synthetic engines: broadcast routes from
- * `broadcasts.ts`, stream routes from `streams.ts`. `/engine` merges both summaries so the
- * session totals and the broadcast features come back together.
+ * `broadcasts.ts`, operations routes from `ops.ts`, stream routes from `streams.ts`. `GET /engine`
+ * merges all three summaries into one, so session totals, features, network status and the
+ * configuration come back together, as a real engine reports them.
  */
-export function mockAnswer(method: string, url: string, body?: string): MockAnswer | null {
+export function mockAnswer(method: string, url: string, body?: string): MockResponse | null {
+  const match = /^\/e\/([^/?]+)(\/[^?]*)/.exec(url);
+  if (!match) return null;
+  const engineId = decodeURIComponent(match[1] as string);
+  const route = match[2] as string;
   const broadcast = mockBroadcastAnswer(method, url, body);
+  const ops = opsMockResponse(method, engineId, route);
   const streams = mockEngineAnswer(method, url);
-  if (
-    broadcast?.status === 200 &&
-    streams?.status === 200 &&
-    isObject(broadcast.body) &&
-    isObject(streams.body)
-  ) {
-    return { status: 200, body: { ...streams.body, ...broadcast.body } };
+
+  if (method === "GET" && route === "/engine") {
+    const parts = [ops, streams, broadcast];
+    const failure = parts.find((part) => part && part.status >= 500);
+    if (failure) return failure;
+    const bodies = parts.filter(
+      (part): part is MockResponse & { body: Record<string, unknown> } =>
+        part?.status === 200 && isObject(part.body),
+    );
+    if (bodies.length === 0) return broadcast ?? ops ?? streams;
+    return { status: 200, body: bodies.reduce((acc, part) => deepMerge(acc, part.body), {}) };
   }
-  return broadcast ?? streams;
+  return broadcast ?? ops ?? streams;
 }

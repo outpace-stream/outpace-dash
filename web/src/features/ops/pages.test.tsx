@@ -1,0 +1,212 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mockAnswer } from "@/mock/answer";
+import { mockEngines } from "@/mock/engines";
+import { MOCK_RELAY_TOKEN } from "@/mock/ops";
+import { renderApp } from "@/test/render";
+
+type Call = { method: string; url: string };
+
+/** Engine routes a test answers itself before the shared mocks, keyed by `METHOD url`. */
+let overrides: Map<string, Response>;
+
+/** Routes `fetch` through the same mock responses the dev server uses. */
+function stubOpsApi() {
+  const calls: Call[] = [];
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const method = init?.method ?? "GET";
+    calls.push({ method, url });
+    if (url.startsWith("/healthz")) return Response.json({ status: "ok", version: "0.1.0" });
+    if (url.startsWith("/api/engines")) return Response.json(mockEngines);
+    const override = overrides.get(`${method} ${url}`);
+    if (override) return override.clone();
+    const reply = mockAnswer(method, url);
+    if (!reply) return new Response("not found", { status: 404 });
+    if (reply.body === undefined) return new Response(null, { status: reply.status });
+    const text = typeof reply.body === "string" ? reply.body : JSON.stringify(reply.body);
+    return new Response(text, {
+      status: reply.status,
+      headers: { "Content-Type": reply.contentType ?? "application/json" },
+    });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return calls;
+}
+
+let calls: Call[];
+
+beforeEach(() => {
+  localStorage.clear();
+  overrides = new Map();
+  calls = stubOpsApi();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("Support sources", () => {
+  it("focuses the confirm step, returns focus on Cancel and announces a timeout", async () => {
+    renderApp("/support?engine=home");
+    const item = (await screen.findByText("relay1")).closest("li") as HTMLElement;
+    fireEvent.click(within(item).getByRole("button", { name: "Stop" }));
+    expect(within(item).getByRole("button", { name: "Stop relay1" })).toHaveFocus();
+    fireEvent.click(within(item).getByRole("button", { name: "Cancel" }));
+    expect(within(item).getByRole("button", { name: "Stop" })).toHaveFocus();
+
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(within(item).getByRole("button", { name: "Stop" }));
+      expect(within(item).getByRole("button", { name: "Stop relay1" })).toHaveFocus();
+      act(() => vi.advanceTimersByTime(5000));
+      expect(within(item).getByRole("button", { name: "Stop" })).toHaveFocus();
+      expect(within(item).getByText(/Stop relay1 cancelled/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lists sources and stops one after confirmation", async () => {
+    renderApp("/support?engine=home");
+    const row = await screen.findByText("relay1");
+    const item = row.closest("li") as HTMLElement;
+    expect(within(item).getByText("running")).toBeInTheDocument();
+
+    fireEvent.click(within(item).getByRole("button", { name: "Stop" }));
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+    fireEvent.click(within(item).getByRole("button", { name: "Stop relay1" }));
+    await waitFor(() =>
+      expect(calls).toContainEqual({ method: "POST", url: "/e/home/support/relay1/stop" }),
+    );
+    await waitFor(() => expect(within(item).getByText("stopped")).toBeInTheDocument());
+
+    fireEvent.click(within(item).getByRole("button", { name: /Start/ }));
+    await waitFor(() =>
+      expect(calls).toContainEqual({ method: "POST", url: "/e/home/support/relay1/start" }),
+    );
+  });
+
+  it("groups every engine and isolates an unreachable one", async () => {
+    renderApp("/support");
+    const office = await screen.findByRole("region", { name: "Office laptop" });
+    await within(office).findByText(/could not reach this engine/);
+    const nas = screen.getByRole("region", { name: "NAS" });
+    await within(nas).findByText(/No support sources are declared/);
+    const home = screen.getByRole("region", { name: "Home server" });
+    await within(home).findByText("relay2");
+  });
+});
+
+describe("Origin HLS", () => {
+  it("shows relay status and stops a viewer by pasted stop URL", async () => {
+    renderApp("/origin-hls?engine=home");
+    await screen.findByText("Active relay viewers");
+    const input = screen.getByRole("textbox");
+    fireEvent.change(input, { target: { value: `/origin-hls/${MOCK_RELAY_TOKEN}` } });
+    fireEvent.click(screen.getByRole("button", { name: "Stop viewer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm stop" }));
+    await screen.findByText("Relay viewer stopped.");
+    expect(calls).toContainEqual({
+      method: "DELETE",
+      url: `/e/home/origin-hls/${MOCK_RELAY_TOKEN}`,
+    });
+  });
+
+  it("reports an unknown token", async () => {
+    renderApp("/origin-hls?engine=home");
+    const input = await screen.findByRole("textbox");
+    fireEvent.change(input, { target: { value: "expired-token" } });
+    fireEvent.click(screen.getByRole("button", { name: "Stop viewer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm stop" }));
+    await screen.findByText(/unknown, expired or already stopped/);
+  });
+
+  it("shows a proxy 404 as a failure, not a missing viewer", async () => {
+    overrides.set(
+      "DELETE /e/home/origin-hls/some-token",
+      Response.json(
+        { error: { code: "unknown_engine", message: "unknown engine" } },
+        { status: 404 },
+      ),
+    );
+    renderApp("/origin-hls?engine=home");
+    const input = await screen.findByRole("textbox");
+    fireEvent.change(input, { target: { value: "some-token" } });
+    fireEvent.click(screen.getByRole("button", { name: "Stop viewer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm stop" }));
+    await screen.findByText(/not in the dashboard's config file/);
+    expect(screen.queryByText(/unknown, expired or already stopped/)).not.toBeInTheDocument();
+  });
+
+  it("focuses the confirm step and returns focus on Cancel", async () => {
+    renderApp("/origin-hls?engine=home");
+    const input = await screen.findByRole("textbox");
+    fireEvent.change(input, { target: { value: "some-token" } });
+    fireEvent.click(screen.getByRole("button", { name: "Stop viewer" }));
+    expect(screen.getByRole("button", { name: "Confirm stop" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Stop viewer" })).toHaveFocus();
+  });
+
+  it("explains a relay that is off", async () => {
+    renderApp("/origin-hls?engine=nas");
+    await screen.findByText(/managed relay is off/);
+  });
+});
+
+describe("Network", () => {
+  it("shows an indefinite lease and unknown reachability", async () => {
+    const summary = structuredClone(mockAnswer("GET", "/e/home/engine")?.body) as {
+      network: { inbound: Record<string, unknown>; port_mapping: Record<string, unknown> };
+    };
+    summary.network.port_mapping.lease_seconds = 0;
+    summary.network.inbound.reachable = null;
+    overrides.set("GET /e/home/engine", Response.json(summary));
+    renderApp("/network?engine=home");
+    const mapping = await screen.findByTestId("port-mapping-card");
+    expect(await within(mapping).findByText("indefinite")).toBeInTheDocument();
+    const inbound = screen.getByTestId("inbound-card");
+    expect(within(inbound).getByText("unknown")).toBeInTheDocument();
+    expect(within(inbound).queryByText("not yet reached")).not.toBeInTheDocument();
+  });
+
+  it("shows port mapping, DHT and listen addresses", async () => {
+    renderApp("/network?engine=home");
+    const mapping = await screen.findByTestId("port-mapping-card");
+    await within(mapping).findByText("mapped");
+    expect(within(mapping).getByText("203.0.113.7:8621")).toBeInTheDocument();
+    expect(within(mapping).getByText("10 min ago")).toBeInTheDocument();
+    const dht = screen.getByTestId("dht-card");
+    expect(within(dht).getByText("bootstrap ok")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy peer address" })).toBeInTheDocument();
+  });
+
+  it("degrades on an engine without network status", async () => {
+    renderApp("/network?engine=nas");
+    const policy = await screen.findByTestId("policy-card");
+    await within(policy).findByText("Allowlisted peers");
+    expect(within(policy).getAllByText("private").length).toBeGreaterThan(0);
+    const dht = await screen.findByTestId("dht-card");
+    expect(within(dht).getByText(/Not reported by this engine version/)).toBeInTheDocument();
+  });
+});
+
+describe("Engine", () => {
+  it("shows version, sessions, features and config", async () => {
+    renderApp("/engine?engine=home");
+    await screen.findAllByText("1.5.0");
+    expect(screen.getByText("of 8")).toBeInTheDocument();
+    await screen.findByText("healthy");
+    const features = screen.getByTestId("engine-features");
+    expect(within(features).getByText("support sources")).toBeInTheDocument();
+    expect(screen.getByText("Seed store bytes").nextSibling?.textContent).toBe("128.0 MiB");
+  });
+
+  it("falls back to the dashboard's version for older engines", async () => {
+    overrides.set("GET /e/nas/engine", new Response("Not Found", { status: 404 }));
+    renderApp("/engine?engine=nas");
+    await screen.findByText(/does not report a summary/);
+    expect(screen.getByText("1.4.2")).toBeInTheDocument();
+  });
+});

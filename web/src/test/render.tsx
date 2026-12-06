@@ -30,9 +30,14 @@ export function stubApi(api: FakeApi = {}) {
       if (custom) return custom;
       const answer = mockAnswer(method, url, body);
       if (!answer) return new Response("not found", { status: 404 });
-      return answer.body === undefined
-        ? new Response(null, { status: answer.status })
-        : Response.json(answer.body, { status: answer.status });
+      if (answer.body === undefined) return new Response(null, { status: answer.status });
+      if (typeof answer.body === "string") {
+        return new Response(answer.body, {
+          status: answer.status,
+          headers: { "Content-Type": answer.contentType ?? "text/plain" },
+        });
+      }
+      return Response.json(answer.body, { status: answer.status });
     }
     if (url.startsWith("/healthz")) {
       return api.health?.() ?? Response.json({ status: "ok", version: "0.1.0" });

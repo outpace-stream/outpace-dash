@@ -35,8 +35,9 @@ export function mockApi(): Plugin {
     if (answer === null) return next();
     res.statusCode = answer.status;
     if (answer.body === undefined) return res.end();
-    res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify(answer.body));
+    const contentType = "contentType" in answer ? answer.contentType : undefined;
+    res.setHeader("Content-Type", contentType ?? "application/json");
+    res.end(typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body));
   };
   return {
     name: "outpace-dash-mock-api",
