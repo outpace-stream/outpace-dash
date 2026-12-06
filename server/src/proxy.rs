@@ -364,9 +364,10 @@ pub async fn handle(proxy: Arc<Proxy>, request: Request) -> Response {
     Response::from_parts(parts, Body::new(ProxyBody::new(incoming, slot, idle)))
 }
 
-/// The one place engine credentials will be added once engines support auth. An engine's
-/// `token` is accepted by the config file but deliberately not sent yet.
-fn authorize(_engine: &Engine, _headers: &mut HeaderMap) {}
+/// The one place engine credentials will be added once engines support auth (the proxy and the
+/// event feed's engine requests both call it). An engine's `token` is accepted by the config
+/// file but deliberately not sent yet.
+pub(crate) fn authorize(_engine: &Engine, _headers: &mut HeaderMap) {}
 
 /// `PUT /broadcast/{name}` streams a whole broadcast, so it has no size limit.
 fn is_ingest(rest: &str) -> bool {

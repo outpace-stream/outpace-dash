@@ -2,10 +2,10 @@ import { Link } from "@tanstack/react-router";
 
 import { Brand } from "@/components/shell/Brand";
 import { EngineSwitcher } from "@/components/shell/EngineSwitcher";
+import { FeedStatus } from "@/components/shell/FeedStatus";
 import { ServerStatus } from "@/components/shell/ServerStatus";
 import { ThemeMenu } from "@/components/shell/ThemeToggle";
 import { sections } from "@/lib/sections";
-import { cn } from "@/lib/utils";
 
 export const navLinkClass =
   "flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
@@ -45,9 +45,13 @@ export function Sidebar() {
           </Link>
         ))}
       </nav>
-      <div className={cn("flex items-center justify-between gap-2 border-t pt-3 pl-2")}>
+      {/* The status labels get the full width; the theme menu has its own row. */}
+      <div className="flex flex-col gap-1 border-t pt-3 pl-2">
         <ServerStatus />
-        <ThemeMenu />
+        <FeedStatus />
+        <div className="-ml-2">
+          <ThemeMenu />
+        </div>
       </div>
     </aside>
   );

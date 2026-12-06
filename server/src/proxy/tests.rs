@@ -301,7 +301,8 @@ async fn dash_with(config: &str, tls: &crate::upstream::Tls, settings: Settings)
     let router = app::router(Services {
         assets: Arc::new(MemoryAssets::default().with("index.html", "text/html", b"app")),
         engines: Arc::new(EnginesApi::new(config.clone(), tls)),
-        proxy: Proxy::new(config, tls, settings),
+        proxy: Proxy::new(config.clone(), tls, settings),
+        events: crate::events::Hub::new(config, tls, crate::events::Settings::default()),
         host_guard: HostGuard::from_env(None, None).unwrap(),
     });
     Dash {

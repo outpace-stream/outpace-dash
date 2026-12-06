@@ -5,6 +5,7 @@ use outpace_dash::assets::EmbeddedAssets;
 use outpace_dash::cli::{self, Command, Options};
 use outpace_dash::config::{self, ConfigPath, store};
 use outpace_dash::engines::EnginesApi;
+use outpace_dash::events::{self, Hub};
 use outpace_dash::guard::{self, HostGuard};
 use outpace_dash::proxy::{self, Proxy};
 use outpace_dash::{VERSION, app, healthcheck, serve, upstream};
@@ -85,6 +86,8 @@ async fn serve(options: Options) -> std::io::Result<()> {
         env(proxy::MAX_CONNECTIONS_PER_CLIENT_ENV).as_deref(),
     )
     .map_err(invalid)?;
+    let event_settings =
+        events::Settings::from_env(env(events::MAX_SUBSCRIBERS_ENV).as_deref()).map_err(invalid)?;
     let shortcut = std::env::var(config::ENGINE_ENV).ok();
     let mut loaded = store::load(config_path(&options), shortcut.as_deref())
         .await
@@ -120,17 +123,25 @@ async fn serve(options: Options) -> std::io::Result<()> {
     // The watcher swaps config snapshots; it never touches the listener.
     let watcher = tokio::spawn(loaded.watcher.run(store::POLL_INTERVAL));
     let tls = upstream::default_tls();
+    let hub = Hub::new(loaded.handle.clone(), &tls, event_settings);
     let router = app::router(app::Services {
         assets: Arc::new(EmbeddedAssets),
         engines: Arc::new(EnginesApi::new(loaded.handle.clone(), &tls)),
         proxy: Proxy::new(loaded.handle, &tls, proxy_settings),
+        events: hub.clone(),
         host_guard,
     });
+    // Open event feeds never end on their own: close them so the graceful drain can finish.
+    let shutdown = async move {
+        shutdown_signal().await;
+        hub.shutdown();
+    };
     let result = serve::serve(
         listener,
         router,
         serve::HEADER_READ_TIMEOUT,
-        shutdown_signal(),
+        serve::DRAIN_TIMEOUT,
+        shutdown,
     )
     .await;
     watcher.abort();

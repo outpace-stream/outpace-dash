@@ -1,4 +1,4 @@
-//! HTTP routes: `/healthz`, `/api/engines`, the engine proxy under `/e/`, and the single-page
+//! HTTP routes: `/healthz`, `/api/engines`, the merged event feed `/api/events`, the engine proxy under `/e/`, and the single-page
 //! app with an `index.html` fallback. The `Host` guard wraps all of them.
 
 use std::sync::Arc;
@@ -12,6 +12,7 @@ use axum::routing::{any, get};
 use crate::VERSION;
 use crate::assets::{Asset, AssetSource};
 use crate::engines::{self, EnginesApi};
+use crate::events::{self, Hub};
 use crate::guard::{self, HostGuard};
 use crate::proxy::{self, Proxy};
 
@@ -30,6 +31,7 @@ pub struct Services {
     pub assets: Arc<dyn AssetSource>,
     pub engines: Arc<EnginesApi>,
     pub proxy: Arc<Proxy>,
+    pub events: Arc<Hub>,
     pub host_guard: Arc<HostGuard>,
 }
 
@@ -39,11 +41,16 @@ pub fn router(services: Services) -> Router {
         assets,
         engines: api,
         proxy,
+        events: hub,
         host_guard,
     } = services;
     let router = Router::new()
         .route("/healthz", get(healthz))
         .route("/api/engines", get(move || engines::list(api.clone())))
+        .route(
+            "/api/events",
+            any(move |request| events::handle(hub.clone(), request)),
+        )
         .route("/e", any(proxy::not_found))
         .route("/e/", any(proxy::not_found))
         .route(
@@ -166,7 +173,8 @@ pub(crate) mod tests {
         Services {
             assets: Arc::new(assets),
             engines: Arc::new(EnginesApi::new(config.clone(), &tls)),
-            proxy: Proxy::new(config, &tls, proxy::Settings::default()),
+            proxy: Proxy::new(config.clone(), &tls, proxy::Settings::default()),
+            events: Hub::new(config, &tls, events::Settings::default()),
             host_guard: HostGuard::from_env(None, None).unwrap(),
         }
     }
