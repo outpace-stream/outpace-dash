@@ -180,15 +180,18 @@ export const MISSING_AUDIO: FallbackReason = {
 
 export type ManifestFailure =
   | { kind: "fallback"; reason: FallbackReason }
-  /** A direct manifest load from the engine's public URL was blocked (CORS or unreachable). */
+  /**
+   * A direct manifest load from the engine's public URL got no status: CORS, the engine's host
+   * guard, an unreachable host or an external origin. The player diagnoses which.
+   */
   | { kind: "direct-blocked" }
   | { kind: "error"; status: number | null; code: string | null; message: string };
 
 /**
  * Classifies a failed manifest request from its status and body. The proxy answers a redirect
  * to an external HLS origin with 502 `external_redirect`. A `direct` load (straight from the
- * engine's public URL) that fails with no status was blocked: the browser reports a CORS refusal
- * and an unreachable host the same way.
+ * engine's public URL) that fails with no status is `direct-blocked`: the browser reports a CORS
+ * refusal and an unreachable host the same way.
  */
 export function classifyManifestFailure(
   status: number | null,
@@ -206,16 +209,17 @@ export function classifyManifestFailure(
  * Which manifest load failures hls.js should retry: the engine's 503 while HLS warms up. On a
  * direct load, a request with no status (CORS refusal or unreachable host) is retried only once:
  * each retry is a real request that starts or joins a session on the engine, and the viewer
- * should learn quickly that the engine needs the dashboard's origin.
+ * should learn quickly that the engine needs the dashboard's origin. `blockedRetries` counts only
+ * the earlier no-status retries, so 503 retries while the stream warms up do not use it up.
  */
 export function shouldRetryManifest(
   status: number | undefined,
   isTimeout: boolean,
   direct = false,
-  retries = 0,
+  blockedRetries = 0,
 ): boolean {
   if (isTimeout || status === 503) return true;
-  if (status === 0 || status === undefined) return !direct || retries < 1;
+  if (status === 0 || status === undefined) return !direct || blockedRetries < 1;
   return false;
 }
 

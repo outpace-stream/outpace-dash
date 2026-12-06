@@ -5,7 +5,10 @@
  * start, status) always go through the proxy; only the manifest and the media it names come from
  * the engine directly.
  */
-import { proxyUrl, publicUrl, streamPath } from "@/lib/play/api";
+import { proxyUrl, publicUrl, type StartOutcome, streamPath } from "@/lib/play/api";
+import { isMixedContent } from "@/lib/play/mixed";
+
+export { isMixedContent };
 
 /** The engine fields that decide where video comes from. */
 export interface VideoEngine {
@@ -25,11 +28,6 @@ export type ManifestSource =
        */
       skipped: "mixed-content" | "viewer" | null;
     };
-
-/** Whether loading `url` from a page served with `pageProtocol` is blocked as mixed content. */
-export function isMixedContent(pageProtocol: string, url: string): boolean {
-  return pageProtocol === "https:" && /^http:\/\//i.test(url);
-}
 
 /** Where the player loads a stream's manifest from. */
 export function chooseManifestSource(options: {
@@ -83,6 +81,17 @@ export function forceProxy(engineId: string): void {
   }
 }
 
+/** Goes back to direct video for this engine ("Try direct again"). */
+export function clearProxyChoice(engineId: string): void {
+  proxiedEngines.delete(engineId);
+  try {
+    const ids = readSession().filter((id) => id !== engineId);
+    window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(ids));
+  } catch {
+    // Nothing stored.
+  }
+}
+
 /** Forgets every session choice; for tests. */
 export function resetProxyChoices(): void {
   proxiedEngines.clear();
@@ -94,11 +103,69 @@ export function resetProxyChoices(): void {
 }
 
 /**
- * Whether a failed direct manifest load looks blocked: the browser hides a CORS refusal, an
- * unreachable host and a refused certificate alike behind status 0.
+ * Why a direct manifest load failed with no status. The browser hides a CORS refusal, an
+ * unreachable host and a refused certificate alike behind status 0, so the player asks around:
+ * - `error`: the dashboard cannot start the stream either (engine down, or the engine refused
+ *   it), so the engine's own error is shown.
+ * - `origin`: the stream is an external HLS origin the engine redirects to; that host, not the
+ *   engine, refused the browser.
+ * - `blocked`: the browser reaches the engine's public URL, so CORS or the engine's host guard
+ *   refused the request.
+ * - `unreachable`: this browser cannot reach the engine's public URL at all.
  */
-export function isDirectBlocked(status: number | null | undefined): boolean {
-  return status === 0 || status === null || status === undefined;
+export type DirectDiagnosis =
+  | { kind: "error"; status: number | null; code: string | null; message: string }
+  | { kind: "origin" }
+  | { kind: "blocked" }
+  | { kind: "unreachable" };
+
+export interface DirectChecks {
+  /** Starts the stream through the dashboard proxy (`POST`, joins a running session). */
+  start: () => Promise<StartOutcome>;
+  /** Whether the engine relays external origins itself (managed HLS). */
+  managedHls: () => Promise<boolean>;
+  /** Whether this browser gets any answer at all from the engine's public URL. */
+  probe: () => Promise<boolean>;
+}
+
+/** Works out why a direct load failed; see {@link DirectDiagnosis}. */
+export async function diagnoseDirectFailure(checks: DirectChecks): Promise<DirectDiagnosis> {
+  // The probe does not depend on the start answer, so both run at once.
+  const probe = checks.probe().catch(() => false);
+  const start = await checks.start();
+  if (start.kind === "error") return { kind: "error", ...start.error };
+  // With managed HLS the engine relays the origin on its own route, so the engine is at fault.
+  if (start.kind === "origin_hls" && !(await checks.managedHls().catch(() => false))) {
+    return { kind: "origin" };
+  }
+  return (await probe) ? { kind: "blocked" } : { kind: "unreachable" };
+}
+
+/** How long the reachability probe waits for the engine before calling it unreachable. */
+const PROBE_TIMEOUT_MS = 8_000;
+
+/**
+ * Whether this browser reaches `base` (the engine's public URL). A `no-cors` request resolves
+ * with an opaque answer from any host that responds, whatever its CORS headers, and rejects only
+ * when the host cannot be reached (or its certificate is refused). The engine's root is asked,
+ * not the manifest, which can hold the request open while a stream starts.
+ */
+export async function probeReachable(base: string, timeoutMs = PROBE_TIMEOUT_MS): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    await fetch(`${base.replace(/\/+$/, "")}/`, {
+      mode: "no-cors",
+      cache: "no-store",
+      credentials: "omit",
+      signal: controller.signal,
+    });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** The dashboard's own origin, exactly as the engine must list it. */

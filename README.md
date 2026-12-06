@@ -376,13 +376,26 @@ OUTPACE_MEDIA_CORS_ORIGINS=https://dash.example.com
 - The viewer's browser must reach `public_url` itself, so the engine cannot stay on a private
   Docker network for these viewers. A public host name also needs `OUTPACE_ALLOWED_HOSTS` on the
   engine.
-- If the browser cannot load the manifest directly (the engine does not list the origin, or the
-  address is unreachable), the player says so, shows the origin to copy, and offers **Play
-  through the dashboard instead**, which uses the proxy for that engine until the browser tab
-  session ends.
+- If the browser cannot load the manifest directly, the player works out why before saying
+  anything. It starts the stream through the dashboard and sends the engine's `public_url` a
+  request that needs no CORS:
+  - the dashboard cannot reach the engine either (or the engine refuses the stream): the engine's
+    error is shown, as without direct video;
+  - the stream is an external HLS origin the engine redirects to (managed HLS off): the external
+    source panel is shown, since that host refused the browser, not the engine;
+  - the browser reaches `public_url`: the engine refused the dashboard's origin, so the player
+    shows the origin to copy for `OUTPACE_MEDIA_CORS_ORIGINS` (and mentions
+    `OUTPACE_ALLOWED_HOSTS`);
+  - the browser cannot reach `public_url`: the player says so.
+
+  Both of the last two offer **Play through the dashboard instead**, which uses the proxy for that
+  engine until the browser tab session ends; the player then offers **Try direct again**. Safari's
+  native HLS player does not use CORS, so there a failure the browser can reach shows the usual
+  playback fallback with the same **Play through the dashboard instead** action.
 - A dashboard on `https://` cannot load video from an `http://` engine (browsers block mixed
-  content), so the player uses the proxy automatically and says why. Put the engine behind
-  `https://` to use direct video there.
+  content), so the player uses the proxy automatically and says why, and the Engine page's Direct
+  video card says so too. Put the engine behind `https://` to use direct video there. Loopback
+  engines (`http://localhost`, `127.0.0.0/8`, `[::1]`) are exempt, as browsers allow them.
 - The engine then sees each viewer's own address instead of the dashboard's.
 
 ## Security

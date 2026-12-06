@@ -150,6 +150,12 @@ describe("manifest failures", () => {
     expect(shouldRetryManifest(0, true, true, 5)).toBe(true);
   });
 
+  it("counts blocked direct retries apart from 503 retries", () => {
+    // `blockedRetries` is the count of earlier no-status retries, not hls.js's total.
+    expect(shouldRetryManifest(0, false, true, 0)).toBe(true);
+    expect(shouldRetryManifest(undefined, false, true, 0)).toBe(true);
+  });
+
   it("classifies a blocked direct manifest load", () => {
     const error = { code: null, message: "network error" };
     expect(classifyManifestFailure(0, error, true)).toEqual({ kind: "direct-blocked" });

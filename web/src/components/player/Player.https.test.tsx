@@ -35,3 +35,10 @@ it("plays an https engine directly on an https dashboard", async () => {
   );
   expect(screen.queryByTestId("direct-mixed-content")).toBeNull();
 });
+
+it("plays a loopback engine directly on an https dashboard, as browsers allow", async () => {
+  renderPlayer(engine({ publicUrl: "http://127.0.0.1:6878" }));
+  await waitFor(() => expect(FakeHls.instances.length).toBe(1));
+  expect(FakeHls.instances[0]?.source).toBe(`http://127.0.0.1:6878/streams/ace/${SELECTOR}.m3u8`);
+  expect(screen.queryByTestId("direct-mixed-content")).toBeNull();
+});

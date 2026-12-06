@@ -1,4 +1,5 @@
 import { useEngines } from "@/lib/engines";
+import { isMixedContent } from "@/lib/play/mixed";
 
 import {
   type ConfigValue,
@@ -210,14 +211,18 @@ function ConfigCard({ summary }: { summary: EngineSummary }) {
  * also allows the dashboard's origin. Shown for engines with `direct_video`; warns when the engine
  * reports no allowed origin, or does not report the setting at all (an older engine).
  */
-function DirectVideoCard({ count }: { count: number | null }) {
+function DirectVideoCard({ count, publicUrl }: { count: number | null; publicUrl: string | null }) {
   const origin = window.location.origin;
+  // An https dashboard never loads an http engine directly: the player uses the proxy instead.
+  const mixed = publicUrl !== null && isMixedContent(window.location.protocol, publicUrl);
   return (
     <SectionCard
       testId="engine-direct-video"
       title="Direct video"
       action={
-        count !== null && count > 0 ? (
+        mixed ? (
+          <StatusPill tone="warn">plays through the dashboard</StatusPill>
+        ) : count !== null && count > 0 ? (
           <StatusPill tone="ok">
             engine allows {count === 1 ? "1 origin" : `${count} origins`}
           </StatusPill>
@@ -226,7 +231,12 @@ function DirectVideoCard({ count }: { count: number | null }) {
         )
       }
     >
-      {count !== null && count > 0 ? (
+      {mixed ? (
+        <Notice tone="warn">
+          This page is on https and the engine's public URL is on http, which browsers block, so its
+          video plays through the dashboard. Put the engine behind https to use direct video.
+        </Notice>
+      ) : count !== null && count > 0 ? (
         <Notice>
           The browser loads this engine's video from its public URL. The engine's
           OUTPACE_MEDIA_CORS_ORIGINS must include{" "}
@@ -255,7 +265,10 @@ function EngineDetails({ engineId }: { engineId: string }) {
     summary.isError && (summary.error as EngineRequestError).kind === "unsupported";
   const directVideo =
     engine?.directVideo === true && (summary.isSuccess || unsupported) ? (
-      <DirectVideoCard count={summary.data?.mediaCorsOriginCount ?? null} />
+      <DirectVideoCard
+        count={summary.data?.mediaCorsOriginCount ?? null}
+        publicUrl={engine.publicUrl}
+      />
     ) : null;
 
   return (
