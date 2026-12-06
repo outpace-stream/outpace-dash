@@ -1,5 +1,5 @@
-//! HTTP routes: `/healthz`, `/api/engines`, and the single-page app with an `index.html`
-//! fallback.
+//! HTTP routes: `/healthz`, `/api/engines`, the engine proxy under `/e/`, and the single-page
+//! app with an `index.html` fallback. The `Host` guard wraps all of them.
 
 use std::sync::Arc;
 
@@ -7,11 +7,13 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{any, get};
 
 use crate::VERSION;
 use crate::assets::{Asset, AssetSource};
 use crate::engines::{self, EnginesApi};
+use crate::guard::{self, HostGuard};
+use crate::proxy::{self, Proxy};
 
 const INDEX: &str = "index.html";
 /// Dashboard API routes; unknown ones are 404, never the app's `index.html`.
@@ -23,12 +25,33 @@ const NO_STORE: HeaderValue = HeaderValue::from_static("no-store");
 const IMMUTABLE: HeaderValue = HeaderValue::from_static("public, max-age=31536000, immutable");
 const NOSNIFF: HeaderValue = HeaderValue::from_static("nosniff");
 
-/// Builds the router over the given app files and engines API.
-pub fn router(assets: Arc<dyn AssetSource>, api: Arc<EnginesApi>) -> Router {
-    Router::new()
+/// Everything the router serves.
+pub struct Services {
+    pub assets: Arc<dyn AssetSource>,
+    pub engines: Arc<EnginesApi>,
+    pub proxy: Arc<Proxy>,
+    pub host_guard: Arc<HostGuard>,
+}
+
+/// Builds the router.
+pub fn router(services: Services) -> Router {
+    let Services {
+        assets,
+        engines: api,
+        proxy,
+        host_guard,
+    } = services;
+    let router = Router::new()
         .route("/healthz", get(healthz))
         .route("/api/engines", get(move || engines::list(api.clone())))
-        .fallback(move |method: Method, uri: Uri| async move { spa(&*assets, &method, &uri) })
+        .route("/e", any(proxy::not_found))
+        .route("/e/", any(proxy::not_found))
+        .route(
+            "/e/{*route}",
+            any(move |request| proxy::handle(proxy.clone(), request)),
+        )
+        .fallback(move |method: Method, uri: Uri| async move { spa(&*assets, &method, &uri) });
+    guard::layer(router, host_guard)
 }
 
 async fn healthz() -> Response {
@@ -136,23 +159,25 @@ pub(crate) mod tests {
     const INDEX_HTML: &[u8] = b"<!doctype html><title>dash</title>";
     const APP_JS: &[u8] = b"console.log(1)";
 
-    /// An engines API with no engines.
-    pub(crate) fn no_engines() -> Arc<EnginesApi> {
-        Arc::new(EnginesApi::new(ConfigHandle::fixed(Config::without_file(
-            None,
-        ))))
+    /// Services with no engines and the default `Host` guard over `assets`.
+    pub(crate) fn services(assets: MemoryAssets) -> Services {
+        let config = ConfigHandle::fixed(Config::without_file(None));
+        let tls = crate::upstream::default_tls();
+        Services {
+            assets: Arc::new(assets),
+            engines: Arc::new(EnginesApi::new(config.clone(), &tls)),
+            proxy: Proxy::new(config, &tls, proxy::Settings::default()),
+            host_guard: HostGuard::from_env(None, None).unwrap(),
+        }
     }
 
     fn app() -> Router {
-        router(
-            Arc::new(
-                MemoryAssets::default()
-                    .with("index.html", "text/html", INDEX_HTML)
-                    .with("assets/index-abc123.js", "text/javascript", APP_JS)
-                    .with("favicon.svg", "image/svg+xml", b"<svg/>"),
-            ),
-            no_engines(),
-        )
+        router(services(
+            MemoryAssets::default()
+                .with("index.html", "text/html", INDEX_HTML)
+                .with("assets/index-abc123.js", "text/javascript", APP_JS)
+                .with("favicon.svg", "image/svg+xml", b"<svg/>"),
+        ))
     }
 
     async fn call(router: Router, method: Method, uri: &str) -> (StatusCode, Response) {
@@ -294,9 +319,51 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn missing_build_is_503() {
-        let router = router(Arc::new(MemoryAssets::default()), no_engines());
+        let router = router(services(MemoryAssets::default()));
         let (status, _) = call(router, Method::GET, "/").await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn host_guard_covers_every_route() {
+        for uri in [
+            "/",
+            "/streams",
+            "/healthz",
+            "/api/engines",
+            "/e/home/streams",
+            "/assets/index-abc123.js",
+        ] {
+            let request = Request::builder()
+                .uri(uri)
+                .header(header::HOST, "attacker.example:8080")
+                .body(Body::empty())
+                .unwrap();
+            let response = app().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::FORBIDDEN, "{uri}");
+            let json: serde_json::Value = serde_json::from_slice(&body(response).await).unwrap();
+            assert_eq!(json["error"]["code"], "host_not_allowed");
+
+            let request = Request::builder()
+                .uri(uri)
+                .header(header::HOST, "127.0.0.1:8080")
+                .body(Body::empty())
+                .unwrap();
+            let response = app().oneshot(request).await.unwrap();
+            assert_ne!(response.status(), StatusCode::FORBIDDEN, "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn proxy_prefix_is_never_the_app() {
+        for uri in ["/e", "/e/", "/e/home", "/e/home/", "/e/nope/streams"] {
+            let (status, response) = call(app(), Method::GET, uri).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+            assert_eq!(
+                header_of(&response, header::CONTENT_TYPE),
+                "application/json"
+            );
+        }
     }
 
     #[test]

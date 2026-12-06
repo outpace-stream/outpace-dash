@@ -4,8 +4,9 @@ A phone-first web dashboard for [Outpace](https://github.com/outpace-stream/outp
 engines.
 
 **Status: early.** This release serves the app shell (navigation, engine switcher, theme), a
-health route and the configured engine list with reachability. The engine proxy, the stream
-monitor and playback arrive in upcoming releases (tracked in outpace-stream/outpace-engine#696).
+health route, the configured engine list with reachability, and the engine proxy the app talks
+to engines through. The stream monitor and playback arrive in upcoming releases (tracked in
+outpace-stream/outpace-engine#696).
 
 ## Run with Docker Compose
 
@@ -57,6 +58,12 @@ only the static `outpace-dash` binary (the web app is embedded in it), and runs 
 | `--config <PATH>` | | Config file; overrides `OUTPACE_DASH_CONFIG` |
 | `OUTPACE_DASH_CONFIG` | `/config/dash.toml` | Config file. A missing file at the default path is fine; a path set with `--config` or this variable must exist at startup |
 | `OUTPACE_DASH_ENGINE` | | Single-engine shortcut: the URL of one engine, listed with id `default` and named after its host. Used only when the config file does not exist |
+| `OUTPACE_DASH_ALLOWED_HOSTS` | | Extra `Host` names the dashboard answers, comma-separated: `dash.example.com`, `*.example.com` (subdomains only), or `*` to turn the DNS-rebinding guard off. No ports. See [Security](#security) |
+| `OUTPACE_DASH_HOST_CHECK` | `default` | `strict` stops trusting single-label names and `.local`, `.internal`, `.home.arpa`, `.lan`, `.localdomain` names without an `OUTPACE_DASH_ALLOWED_HOSTS` entry |
+| `OUTPACE_DASH_MAX_PROXY_CONNECTIONS` | `256` | Most proxied requests in flight at once (1 to 65536); a playing video or an open event feed holds one for as long as it runs |
+| `OUTPACE_DASH_MAX_PROXY_CONNECTIONS_PER_CLIENT` | `32` | Most proxied requests in flight from one client address (an IPv4 address or an IPv6 /64), 1 to 65536. Behind a reverse proxy every browser shares the proxy's address, so raise it to the global cap there |
+
+Invalid values of the last four stop startup with an error.
 
 Listen address precedence: `--listen`, then `OUTPACE_DASH_LISTEN`, then the file's `listen`, then
 `127.0.0.1:8080`. The image sets `OUTPACE_DASH_LISTEN`, so inside a container the file's `listen`
@@ -80,9 +87,11 @@ public_url = "http://192.168.1.10:6878"  # optional, for Copy URL and Open in VL
 ```
 
 - `url` and `public_url` must be `http://` or `https://` URLs with a host and no
-  `user:password@`, query or fragment. A path prefix is allowed. Probing `https` engines is not
-  supported yet (they show as unreachable with that reason).
-- `token` is never returned by the API or written to the logs.
+  `user:password@`, query or fragment. A path prefix is allowed if it has no empty, `.`, `..`
+  or encoded-dot segments. `https` engines must present a certificate valid for their host name from a public CA (the Mozilla root list is built into
+  the binary; the image has no CA bundle). Self-signed certificates are refused.
+- `token` is never returned by the API or written to the logs, and the proxy does not send it
+  yet: it is reserved for when engines support authentication.
 - Unknown keys are errors, so typos do not go unnoticed. At most 64 engines.
 - When both the file and `OUTPACE_DASH_ENGINE` exist, the file wins and the variable is ignored
   (logged at startup). An invalid `OUTPACE_DASH_ENGINE` stops startup only when there is no
@@ -117,10 +126,12 @@ Commands:
 | --- | --- |
 | `GET /healthz` | `{"status":"ok","version":"<version>"}` |
 | `GET /api/engines` | the configured engines and config state, see below |
+| `/e/{engine}/{route}` | the engine proxy, see [Engine proxy](#engine-proxy) |
 | `GET /assets/*` | built, content-hashed app files, cached as immutable; 404 when missing |
 | other `GET`/`HEAD` paths | a static file when one exists, else the app's `index.html` (client-side routes); paths that look like files return 404 when missing |
 
-Other methods return 405. Unknown `/api/*` paths return 404.
+Other methods return 405. Unknown `/api/*` paths return 404. Every route answers 403 to a
+`Host` the DNS-rebinding guard refuses (see [Security](#security)).
 
 `GET /api/engines` lists the engines read-only, in config order. It never includes an engine's
 `url` or `token`:
@@ -156,13 +167,70 @@ Other methods return 405. Unknown `/api/*` paths return 404.
   `OUTPACE_DASH_ENGINE` shortcut) or `none`; `generation` increases on every reload.
 - `reachable` is true when the engine's `GET /healthz` answered 2xx. `version` comes from the
   engine's `GET /engine` (`null` on engines without that route). `error` says why an engine is
-  unreachable (for example `timed out`, `https not supported yet`, or an HTTP 403 hint about
+  unreachable (for example `timed out`, a TLS certificate error, or an HTTP 403 hint about
   the engine's `OUTPACE_ALLOWED_HOSTS`), or `not checked yet` before its first probe.
 - Probes run only when this route is requested, never in the background. Results are reused for
   5 seconds; after that, requests keep answering from the cache while one refresh probes the
   stale engines (at most 8 at a time, 2 seconds each, 6 seconds in all), so a hung engine never
   stalls the page. Only an engine with no result yet (first request, or after a reload) makes a
   request wait, for at most the refresh deadline.
+
+## Engine proxy
+
+The browser talks only to the dashboard. `/e/{engine}/{route}` forwards to `{route}` on the
+engine with that id, so `GET /e/home/streams` becomes `GET http://outpace:6878/streams` and
+`DELETE /e/home/streams/ace/{id}` stops a stream. Engine URLs can therefore be Docker service
+names on a private network.
+
+- **Engines:** only ids from the config file (or `default` for `OUTPACE_DASH_ENGINE`); an
+  unknown id is 404 `unknown_engine`. Nothing a visitor sends can make the dashboard connect
+  anywhere else.
+- **Routes:** only the engine's native prefixes: `/streams`, `/vod`, `/search`, `/support`,
+  `/broadcast`, `/broadcasts`, `/cast`, `/origin-hls`, `/networks`, `/network-policy`,
+  `/engine`, `/events`, `/healthz` and `/metrics`. Everything else, including the AceStream
+  compatibility routes (`/ace/*`, `/server/api`, `/webui/*`), is 404 `route_not_proxied`.
+  Paths with `.` or `..` segments (also as `%2e`, or next to an encoded slash as in `..%2F`),
+  backslashes or `//` are 400 `invalid_path`.
+- **Paths and queries** are forwarded byte for byte, never decoded and re-encoded, so ids with
+  `:` or `~` and `%2F` inside a segment arrive unchanged.
+- **Methods:** `GET`, `HEAD`, `POST`, `PUT` and `DELETE`; others are 405. `POST`, `PUT` and
+  `DELETE` must come from the dashboard's own pages: `Origin` must name the same host and port
+  as `Host` (or, without `Origin`, the browser must send `Sec-Fetch-Site: same-origin`).
+  Anything else is 403 `cross_origin`, including `curl` without an `Origin` header; scripts
+  should call the engine directly or send `Origin: http://<dashboard host:port>`.
+- **Bodies** stream in both directions and are never buffered whole: live TS, HLS playlists and
+  segments, and the `/events` feed reach the browser as the engine sends them. Request bodies
+  are limited to 1 MiB (413 `body_too_large`), except broadcast ingest (`PUT
+  /broadcast/{name}`), which streams through at any size.
+- **Headers:** cookies, `Authorization`, `Origin`, `Referer`, `Forwarded`, `X-Forwarded-*`,
+  `X-Real-IP`, `Expect` and hop-by-hop headers (`Connection` and the headers it names,
+  `Keep-Alive`, `TE`, `Trailer`, `Transfer-Encoding`, `Upgrade`, `Proxy-*`) are not forwarded.
+  The engine sees `Host` set to its own address, `X-Forwarded-For` set to the browser's address
+  as the dashboard sees it, and `X-Forwarded-Proto: http`. Responses lose `Set-Cookie`,
+  hop-by-hop headers, `Access-Control-*` (an engine's CORS grants are for its own origin) and
+  headers with effects on the whole dashboard origin (`Refresh`, `Clear-Site-Data`,
+  `Strict-Transport-Security`, `Alt-Svc`, `Service-Worker-Allowed`). They gain
+  `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox; default-src 'none';
+  media-src 'self'`, so engine content never runs as a page on the dashboard's origin, while a
+  video opened directly in a tab still plays.
+- **Redirects** are never followed. A `Location` inside the same engine (relative, root-relative
+  or absolute to the engine's URL) is rewritten to its `/e/{engine}/...` path. A redirect
+  anywhere else, such as a stream backed by an external HLS origin on an engine without managed
+  HLS, is replaced by 502 `{"error":{"code":"external_redirect"}}` and the target is not passed
+  on.
+- **Viewers:** closing the browser tab closes the upstream connection, so the engine sees the
+  viewer leave. The engine sees every proxied viewer as the dashboard's address.
+- **Limits and timeouts:** at most `OUTPACE_DASH_MAX_PROXY_CONNECTIONS` proxied requests at
+  once, and at most `OUTPACE_DASH_MAX_PROXY_CONNECTIONS_PER_CLIENT` from one client address
+  (503 `too_many_connections` with `Retry-After: 1` beyond either). Connecting to an engine,
+  TLS handshake included, times out after 5 seconds. API routes must answer within 30 seconds;
+  `GET` and `HEAD` on `/streams`, `/vod`, `/origin-hls`, `/events` and `/broadcast`, and
+  broadcast ingest, have no such limit, because a cold stream start waits for the engine's own
+  startup deadline. On other routes, a response with a `Content-Length` whose engine sends
+  nothing for 30 seconds while the browser is waiting is cut off. Media, live streams and event
+  feeds have no overall timeout.
+- **Errors** are JSON, `{"error":{"code":"...","message":"..."}}`: 502 `engine_unreachable`
+  when the engine cannot be reached, 504 `engine_timeout` when it does not answer in time.
 
 ## Using the dashboard
 
@@ -178,9 +246,35 @@ Other methods return 405. Unknown `/api/*` paths return 404.
 
 ## Security
 
-There is no authentication yet. Anyone who can reach the dashboard can see the configured
-engines, and will be able to control every one of them once the engine proxy lands. They cannot
-add engines or change where the dashboard connects. Keep it on loopback or a trusted network.
+There is no authentication yet. Anyone who can reach the dashboard can control every
+configured engine through the proxy: stop streams, start broadcasts, cast, and see viewer
+addresses. They cannot add engines or change where the dashboard connects. Keep it on loopback
+or a trusted network.
+
+The dashboard protects itself against other web pages open in the same browser:
+
+- **DNS rebinding.** Every route answers only `Host` names an attacker cannot point at your
+  machine: IP literals, `localhost` and `*.localhost`, single-label names (Docker service names,
+  LAN host names), and names under `.local`, `.internal`, `.home.arpa`, `.lan` and
+  `.localdomain`. Any other name gets 403 `host_not_allowed` (logged at the 1st, 2nd, 4th, 8th,
+  ... refusal). If you reach the dashboard by a DNS name, for example through a reverse proxy,
+  add it to `OUTPACE_DASH_ALLOWED_HOSTS`, and make the reverse proxy pass the browser's `Host`
+  through (nginx: `proxy_set_header Host $host;`), or every `POST`, `PUT` and `DELETE` fails the
+  same-origin check. The single-label and suffix rules trust your local
+  DNS resolver; on networks you do not trust, set `OUTPACE_DASH_HOST_CHECK=strict` and list your
+  names explicitly. These are the same rules as the engine's `OUTPACE_ALLOWED_HOSTS` and
+  `OUTPACE_HOST_CHECK`.
+- **Cross-site requests.** Proxied `POST`, `PUT` and `DELETE` requests must come from the
+  dashboard's own origin (see [Engine proxy](#engine-proxy)). The engine's own cross-site check
+  cannot help here, because the proxy does not forward `Origin`.
+- **No open proxy.** Only configured engines, only native engine routes, never a redirect to
+  another host. Engine URLs with `.`, `..`, empty or encoded-dot segments in their path are
+  rejected when the config is loaded.
+- **Fair share.** One client address (an IPv4 address or an IPv6 /64) can hold at most
+  `OUTPACE_DASH_MAX_PROXY_CONNECTIONS_PER_CLIENT` proxied requests (default 32), so a page that
+  opens streams and never reads them cannot take every slot. Behind a reverse proxy all
+  browsers share one address; raise the limit to the global cap there.
+- **Framing.** App pages cannot be framed by other sites.
 
 ## Development
 
@@ -204,7 +298,7 @@ docker build -t outpace-dash:local .
 ```
 
 For frontend work, run the server and `pnpm dev` side by side; the Vite dev server proxies
-`/healthz` and `/api` to `127.0.0.1:8080`. Without a server, `OUTPACE_DASH_MOCK=1 pnpm dev` (or
+`/healthz`, `/api` and `/e` to `127.0.0.1:8080`. Without a server, `OUTPACE_DASH_MOCK=1 pnpm dev` (or
 `pnpm preview`) answers `/api/engines` and `/healthz` with synthetic engines instead. To run
 the server against a real engine outside a container, use
 `OUTPACE_DASH_ENGINE=http://127.0.0.1:6878` or `--config ./dash.toml`.

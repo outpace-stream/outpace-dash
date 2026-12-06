@@ -22,6 +22,9 @@ services:
       # Single-engine shortcut: the engine below, reached over the private network.
       # Ignored when /config/dash.toml exists.
       OUTPACE_DASH_ENGINE: http://outpace:6878
+      # Reaching the dashboard by a public DNS name (for example behind a reverse
+      # proxy)? List it here, or its DNS-rebinding guard answers 403.
+      # OUTPACE_DASH_ALLOWED_HOSTS: dash.example.com
     # For several engines, or a public_url, use a config file instead (see
     # dash.example.toml). Mount the directory, not the file: editors save by
     # replacing the file, and a single-file bind mount keeps showing the old one,

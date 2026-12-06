@@ -19,7 +19,8 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      ...(mock ? {} : { "/healthz": backend, "/api": backend }),
+      // No changeOrigin: the server checks that Origin matches Host on POST, PUT and DELETE.
+      ...(mock ? {} : { "/healthz": backend, "/api": backend, "^/e(/|$)": backend }),
     },
   },
   build: {
