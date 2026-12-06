@@ -2,6 +2,7 @@ import { act, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  CHANNEL_NAME,
   type ChannelLike,
   EventFeed,
   EventFeedContext,
@@ -75,9 +76,11 @@ class FakeBus {
   channels = new Set<FakeChannel>();
   /** Every channel opened, in order. */
   opened: FakeChannel[] = [];
-  open = (_name: string): ChannelLike => {
+  names: string[] = [];
+  open = (name: string): ChannelLike => {
     const channel = new FakeChannel(this);
     this.opened.push(channel);
+    this.names.push(name);
     return channel;
   };
 }
@@ -505,6 +508,114 @@ describe("EventFeed across tabs", () => {
     other?.visibility.set(false);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(live(sources)).toHaveLength(1);
+  });
+
+  it("a silent leader is replaced by one follower, not all of them", async () => {
+    const bus = new FakeBus();
+    const { list, sources } = tabs(5, bus);
+    for (const tab of list) tab.feed.retain([]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(live(sources)).toHaveLength(1);
+    const index = list.findIndex((tab) => tab.feed.connected);
+    const before = sources.length;
+    // A crash or a blocked thread: the leader neither sends nor receives.
+    const channel = bus.opened[index];
+    if (channel) channel.dead = true;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(sources.length - before).toBe(1);
+    expect(leaderOf(list).filter((tab) => tab !== list[index])).toHaveLength(1);
+  });
+
+  it("a leader that wakes up in time keeps the lead", async () => {
+    const bus = new FakeBus();
+    const { list, sources } = tabs(3, bus);
+    for (const tab of list) tab.feed.retain([]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const index = list.findIndex((tab) => tab.feed.connected);
+    const channel = bus.opened[index];
+    // Stalled (not crashed): it stops beating but still hears the claims and answers them.
+    if (channel) {
+      const post = channel.postMessage.bind(channel);
+      let muted = true;
+      channel.postMessage = (message: unknown) => {
+        const who = (message as { t: string }).t;
+        if (!muted) post(message);
+        else if (who === "beat" && sawClaim) {
+          muted = false;
+          post(message);
+        }
+      };
+      let sawClaim = false;
+      const receive = channel.onmessage;
+      channel.onmessage = (event) => {
+        if ((event.data as { t: string }).t === "who") sawClaim = true;
+        receive?.(event);
+      };
+    }
+    const before = sources.length;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(sources.length).toBe(before);
+    expect(leaderOf(list)).toEqual([list[index]]);
+  });
+
+  it("a takeover opens once, with every follower's streams", async () => {
+    const { list, sources } = tabs(3);
+    const releases = list.map((tab, i) => tab.feed.retain([`home:ace:s${i}`]));
+    await vi.advanceTimersByTimeAsync(1_000);
+    const index = list.findIndex((tab) => tab.feed.connected);
+    const before = sources.length;
+    releases[index]?.();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sources.length - before).toBe(1);
+    const source = live(sources)[0] as FakeSource;
+    for (const i of [0, 1, 2].filter((i) => i !== index)) {
+      expect(source.url).toContain(`home%3Aace%3As${i}`);
+    }
+  });
+
+  it("ignores malformed channel messages and uses a versioned channel", async () => {
+    const bus = new FakeBus();
+    const { list, sources } = tabs(1, bus);
+    list[0]?.feed.retain(["home:ace:s0"]);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(bus.names).toEqual([CHANNEL_NAME]);
+    expect(CHANNEL_NAME).toMatch(/:v\d+$/);
+    const intruder = bus.open(CHANNEL_NAME) as FakeChannel;
+    intruder.postMessage({ t: "want", from: "x", streams: "home:ace:s1", types: [] });
+    intruder.postMessage({ t: "want", from: "y", streams: [1, null], types: [] });
+    intruder.postMessage({ t: "want", from: "z", streams: ["home:ace:s2"] });
+    intruder.postMessage({ t: "state", from: "w", state: null });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sources).toHaveLength(1);
+    expect(list[0]?.feed.connected).toBe(true);
+  });
+
+  it("relays message types a follower asks for by name", async () => {
+    const { list, sources } = tabs(2);
+    for (const tab of list) tab.feed.retain([]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const follower = list.find((tab) => !tab.feed.connected);
+    const seen: FeedMessage[] = [];
+    follower?.feed.on("future_event", (message) => seen.push(message));
+    await vi.advanceTimersByTimeAsync(10);
+    (live(sources)[0] as FakeSource).emit("future_event", { engine: "home", data: { n: 1 } }, "3");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(seen.map((message) => message.id)).toEqual([3]);
+  });
+
+  it("drops an identical repeated snapshot unless a listener joined since", async () => {
+    const { feed, sources } = setup();
+    feed.retain([]);
+    const seen: FeedMessage[] = [];
+    feed.on("snapshot", (message) => seen.push(message));
+    const source = sources[0] as FakeSource;
+    source.emit("snapshot", { engine: "home", data: { streams: [] } }, "1");
+    source.emit("snapshot", { engine: "home", data: { streams: [] } }, "2");
+    source.emit("snapshot", { engine: "home", data: { streams: [1] } }, "3");
+    expect(seen.map((message) => message.id)).toEqual([1, 3]);
+    feed.on("snapshot", () => {});
+    source.emit("snapshot", { engine: "home", data: { streams: [1] } }, "4");
+    expect(seen.map((message) => message.id)).toEqual([1, 3, 4]);
   });
 
   it("falls back to a connection per tab without BroadcastChannel", () => {

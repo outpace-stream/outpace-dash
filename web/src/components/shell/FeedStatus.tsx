@@ -32,7 +32,7 @@ export function FeedStatus() {
   return (
     <span className="inline-flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
       <StatusDot state={dot} label="" />
-      <span data-testid="feed-status" className="truncate">
+      <span data-testid="feed-status" className="min-w-0 break-words">
         {text}
       </span>
     </span>

@@ -289,7 +289,9 @@ curl -N 'http://127.0.0.1:8080/api/events?streams=home:ace:0123456789abcdef01234
   gets no detail (`feed_hello` says which are followed). When the union changes, the engine
   subscription is replaced after a short settle (300 ms of quiet, never more than 2 seconds
   after the first change however often it keeps changing), reading the old one until the new
-  one starts, so no event is lost. Each browser only receives detail for the streams it named;
+  one starts, so no event is lost (when the new subscription's `hello` has no `id` there is no
+  such point, and the dashboard switches at once rather than forward overlapping events twice).
+  Each browser only receives detail for the streams it named;
   everything else goes to every browser.
 - **Reconnects.** A lost engine subscription is retried with exponential backoff and jitter
   (0.5 seconds doubling up to 30 seconds, honouring `Retry-After`), reported as `reconnecting`,
@@ -313,8 +315,10 @@ curl -N 'http://127.0.0.1:8080/api/events?streams=home:ace:0123456789abcdef01234
   changed is resubscribed. Engine requests go through the same credential hook as the proxy (no
   credential is sent yet).
 - **Shutdown.** Open feeds end at once when the dashboard stops, queued messages or not, and new
-  feeds get `503 shutting_down`. The graceful drain waits at most 10 seconds for open connections
-  (for example a browser that stopped reading), then closes them.
+  feeds get `503 shutting_down`. The graceful drain waits at most 10 seconds for open connections,
+  then closes them. That deadline ends every long request still running, not only feeds (a
+  browser that stopped reading): proxied playback, a broadcast ingest upload and any other
+  proxied request that has not finished are cut off at that point too.
 - **Privacy.** Until the dashboard has authentication, `feed_hello` and `engine_streams` show any
   viewer which streams the other open browsers asked to follow (the union per engine). Anyone who
   can reach the dashboard can already use every engine through the proxy, so this is accepted
@@ -329,9 +333,22 @@ the app's other requests, which would then hang. So the app keeps it to one: the
 one origin elect a leader over a `BroadcastChannel`, and only that tab holds `/api/events`, asking
 for the union of every tab's streams and relaying each message to the others (a tab that joins
 gets the current link states and the last snapshots at once). When the leader closes, is hidden
-or crashes, another tab takes over (at once, or after three missed one-second heartbeats). A tab
+or crashes, another tab takes over (at once, or after three missed one-second heartbeats). The
+tabs that notice first ask for a leader and wait a random 150 to 300 ms, so only one takes over,
+and a leader that was only stalled (a blocked tab, a laptop waking up) answers and keeps the
+lead; the new leader waits one short settle before opening, so it asks for every tab's streams
+at once. A tab
 hidden for 5 seconds gives up its share and takes it back when shown; when every tab is hidden
-there is no feed at all. Browsers without `BroadcastChannel` get one feed per visible tab. The app uses it for the "Live updates" indicator in the sidebar (how many engines are
+there is no feed at all. Browsers without `BroadcastChannel` get one feed per visible tab. Tabs
+of different dashboard builds use differently versioned channels and do not share a feed.
+
+Because the leader reopens `/api/events` whenever the union of the tabs' streams changes, and a
+tab that joins gets the last snapshots replayed, `feed_hello` and each engine's `snapshot` can
+arrive more than once. Both are idempotent: they describe the whole current state, so a consumer
+replaces its state with them instead of adding to it (the app drops a snapshot identical to the
+last one it delivered for that engine). `EventSource` only delivers named events it listens for,
+so the leader relays the types the app knows plus any other type a tab subscribes to by name; a
+type no tab names is not relayed. The app uses it for the "Live updates" indicator in the sidebar (how many engines are
 followed, and how many are polled); pages still poll their data until they move to the feed.
 
 ## Using the dashboard

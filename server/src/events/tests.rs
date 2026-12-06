@@ -527,6 +527,38 @@ async fn union_changes_resubscribe_without_losing_events() {
 }
 
 #[tokio::test]
+async fn resubscribing_without_a_hello_id_switches_at_once() {
+    let mut engine = FakeEngine::start().await;
+    let settings = Settings {
+        switch_drain: Duration::from_secs(3),
+        ..fast()
+    };
+    let dash = dash_fixed(&[("home", engine.url())], settings).await;
+    let mut first = Browser::open(&dash, "?streams=home:ace:one").await;
+    let old = engine.sub().await;
+    old.hello(10, &[("ace", "one")]);
+    first.status("home", "connected").await;
+
+    let _second = Browser::open(&dash, "?streams=home:ace:two").await;
+    let new = engine.sub().await;
+    assert_eq!(new.streams(), "ace:one,ace:two");
+    // A hello without an id gives no point to read the old feed up to, so the old feed must
+    // not be drained (its events would overlap the new feed's) until `switch_drain` runs out.
+    let hello = json!({"interval_ms": 1000, "heartbeat_ms": 15000, "max_streams": 8,
+                       "streams": [{"network": "ace", "id": "one"}, {"network": "ace", "id": "two"}]});
+    let _ = new
+        .tx
+        .send(Bytes::from(format!("event: hello\ndata: {hello}\n\n")));
+    new.send(101, "stream_started", r#"{"network":"ace","id":"after"}"#);
+    let (_, value) =
+        tokio::time::timeout(Duration::from_millis(1500), first.next_of("stream_started"))
+            .await
+            .expect("the new feed's events waited for the old feed's drain");
+    assert_eq!(value["data"]["id"], "after");
+    old.closed().await;
+}
+
+#[tokio::test]
 async fn union_is_capped_at_the_engines_limit() {
     let mut engine = FakeEngine::start().await;
     let dash = dash_fixed(&[("home", engine.url())], fast()).await;

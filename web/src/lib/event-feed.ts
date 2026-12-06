@@ -224,8 +224,11 @@ type TabMessage =
   | { t: "beat"; from: string }
   /** A tab joining asks whether a leader exists. */
   | { t: "who"; from: string }
-  /** A follower's requested streams (sent on change and on every beat). */
-  | { t: "want"; from: string; streams: string[] }
+  /**
+   * A follower's requested streams, and the message types it listens for beyond
+   * {@link FEED_TYPES} (sent when either changes and when it starts following).
+   */
+  | { t: "want"; from: string; streams: string[]; types: string[] }
   /** A tab leaves (closing, hidden, or no longer using the feed). */
   | { t: "bye"; from: string }
   /** The leader's connection and engine links. */
@@ -237,10 +240,50 @@ type Role = "off" | "joining" | "follower" | "leader";
 
 const OPEN = 1;
 const CLOSED = 2;
-const CHANNEL_NAME = "outpace-dash:events";
+/**
+ * The tabs' channel. The version changes whenever the messages below change, so tabs still
+ * running an older build keep to themselves instead of misreading each other.
+ */
+export const CHANNEL_NAME = "outpace-dash:events:v2";
 
+/** Most extra message types one follower may ask the leader to relay. */
+const MAX_RELAY_TYPES = 32;
+const TYPE_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+
+const isKnownType = (type: string) =>
+  type === "*" || (FEED_TYPES as readonly string[]).includes(type);
+
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((entry) => typeof entry === "string");
+
+/** Checks a channel message's shape: other tabs (or other builds) are not trusted blindly. */
 function isTabMessage(value: unknown): value is TabMessage {
-  return isObject(value) && typeof value.t === "string" && typeof value.from === "string";
+  if (!isObject(value) || typeof value.from !== "string") return false;
+  switch (value.t) {
+    case "beat":
+    case "who":
+    case "bye":
+      return true;
+    case "want":
+      return isStringArray(value.streams) && isStringArray(value.types);
+    case "state":
+      return (
+        isObject(value.state) &&
+        (value.state.connection === "unavailable" ||
+          value.state.connection === "connecting" ||
+          value.state.connection === "open") &&
+        isObject(value.state.engines)
+      );
+    case "msg":
+      return (
+        typeof value.type === "string" &&
+        typeof value.data === "string" &&
+        typeof value.lastEventId === "string" &&
+        (value.to === undefined || typeof value.to === "string")
+      );
+    default:
+      return false;
+  }
 }
 
 function warnDropped(keys: readonly string[]) {
@@ -296,12 +339,18 @@ export class EventFeed {
   private roleTimer: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval> | null = null;
   /** Leader: each follower's streams and when it last said so. */
   private followers = new Map<string, { streams: readonly string[]; seen: number }>();
+  /** Leader: extra message types followers asked to have relayed. */
+  private relayed = new Set<string>();
   /** Leader: the last snapshot per engine, replayed to tabs that join. */
   private snapshots = new Map<string, { data: string; lastEventId: string }>();
   /** Follower: the streams last sent to the leader. */
   private sentWant = "";
   /** Follower: the leader's tab id. */
   private leaderId: string | null = null;
+  /** Leader that took over from another: the first open waits for the followers' `want`. */
+  private settleFirst = false;
+  /** The last `snapshot` delivered per engine, to drop identical repeats. */
+  private delivered = new Map<string, string>();
 
   constructor(options: EventFeedOptions) {
     this.create = options.create ?? null;
@@ -330,14 +379,23 @@ export class EventFeed {
     };
   }
 
-  /** Calls `listener` for every message of `type` (`*` for all); returns the unsubscribe. */
+  /**
+   * Calls `listener` for every message of `type` (`*` for all); returns the unsubscribe.
+   * `EventSource` only delivers named events it was told to listen for, so `*` sees the
+   * {@link FEED_TYPES} and any other type some tab subscribed to by name (the leader relays
+   * those too); a type nobody names is not seen at all.
+   */
   on(type: string, listener: Listener): () => void {
     let set = this.listeners.get(type);
     if (!set) {
       set = new Set();
       this.listeners.set(type, set);
       if (type !== "*") this.source?.addEventListener(type, this.dispatch);
+      // A follower asks the leader to relay a type it does not listen for already.
+      if (this.role === "follower" && !isKnownType(type)) this.sendWant(false);
     }
+    // A new listener has not seen the last snapshots: let the next ones through even if equal.
+    if (type === "snapshot" || type === "*") this.delivered.clear();
     set.add(listener);
     return () => {
       set.delete(listener);
@@ -428,14 +486,18 @@ export class EventFeed {
     this.claim();
   }
 
-  /** Asks for a leader and leads unless one answers. The random part keeps tabs that claim
-   * together (the leader just left) from all leading at once. */
-  private claim() {
+  /**
+   * Asks for a leader and leads unless one answers. The random part keeps tabs that claim
+   * together (the leader left or went quiet) from all leading at once, and gives a leader that
+   * was only stalled (a blocked thread, a laptop waking up) time to answer and stay leader.
+   * `takeover`: other tabs were following, so the first open waits for their streams.
+   */
+  private claim(takeover = false) {
     this.role = "joining";
     this.leaderId = null;
     this.post({ t: "who", from: this.tabId });
     const wait = this.claimMs * (1 + Math.random());
-    this.setRoleTimer(setTimeout(() => this.lead(), wait));
+    this.setRoleTimer(setTimeout(() => this.lead(takeover), wait));
   }
 
   /** The page is going away (or coming back from the back/forward cache). */
@@ -463,14 +525,17 @@ export class EventFeed {
     this.setRoleTimer(null);
     this.followers.clear();
     this.sentWant = "";
+    this.relayed.clear();
+    this.settleFirst = false;
     this.cancelTimer();
     this.close();
     this.setState({ connection: this.create ? "connecting" : "unavailable", engines: {} });
   }
 
-  private lead() {
+  private lead(takeover = false) {
     this.role = "leader";
     this.leaderId = null;
+    this.settleFirst = takeover;
     this.followers.clear();
     this.setState({ ...this.state, connection: "connecting" });
     this.post({ t: "beat", from: this.tabId });
@@ -500,14 +565,20 @@ export class EventFeed {
       this.close();
       this.followers.clear();
       this.snapshots.clear();
+      this.relayed.clear();
+      this.settleFirst = false;
     }
     this.sendWant(true);
     this.watchLeader();
   }
 
-  /** Follower: takes over when the leader goes quiet. */
+  /**
+   * Follower: claims the lead when the leader goes quiet. Claiming (not leading at once) lets
+   * every follower that noticed at the same moment settle on one leader, and a leader that
+   * answers the claim stays leader.
+   */
   private watchLeader() {
-    this.setRoleTimer(setTimeout(() => this.lead(), this.heartbeatMs * 3));
+    this.setRoleTimer(setTimeout(() => this.claim(true), this.heartbeatMs * 3));
   }
 
   private setRoleTimer(
@@ -526,10 +597,11 @@ export class EventFeed {
 
   private sendWant(force: boolean) {
     const streams = this.ownStreams();
-    const text = JSON.stringify(streams);
+    const types = [...this.listeners.keys()].filter((type) => !isKnownType(type));
+    const text = JSON.stringify([streams, types]);
     if (!force && text === this.sentWant) return;
     this.sentWant = text;
-    this.post({ t: "want", from: this.tabId, streams });
+    this.post({ t: "want", from: this.tabId, streams, types });
   }
 
   private receive(message: TabMessage) {
@@ -549,9 +621,13 @@ export class EventFeed {
         if (this.role === "leader") {
           const known = this.followers.has(message.from);
           const before = JSON.stringify(this.followers.get(message.from)?.streams ?? []);
-          const streams = message.streams.filter(
-            (key): key is string => typeof key === "string" && isValidStreamKey(key),
-          );
+          const streams = message.streams.filter(isValidStreamKey);
+          for (const type of message.types.slice(0, MAX_RELAY_TYPES)) {
+            if (TYPE_NAME.test(type) && !this.relayed.has(type)) {
+              this.relayed.add(type);
+              this.source?.addEventListener(type, this.dispatch);
+            }
+          }
           this.followers.set(message.from, { streams, seen: Date.now() });
           if (!known) this.greet(message.from);
           if (JSON.stringify(streams) !== before) this.schedule();
@@ -562,7 +638,7 @@ export class EventFeed {
           if (this.followers.delete(message.from)) this.schedule();
         } else if (this.role === "follower" && message.from === this.leaderId) {
           // The leader left: elect a new one at once.
-          this.claim();
+          this.claim(true);
         }
         break;
       case "state":
@@ -617,14 +693,16 @@ export class EventFeed {
     if (this.retrying) return;
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
-    // The first holder opens at once; changes settle first (a page mounting several cards).
-    if (this.source === null) this.apply();
+    // The first holder opens at once; changes settle first (a page mounting several cards), and
+    // so does a takeover, so the followers' streams arrive before the first open.
+    if (this.source === null && !this.settleFirst) this.apply();
     else this.timer = setTimeout(() => this.apply(), this.debounceMs);
   }
 
   private apply() {
     this.timer = null;
     if (this.role !== "leader") return;
+    this.settleFirst = false;
     const query = streamsQuery(this.wanted());
     if (this.source !== null && query === this.query && this.source.readyState !== CLOSED) return;
     this.close();
@@ -652,7 +730,7 @@ export class EventFeed {
         }, this.retryMs);
       }
     };
-    const types = new Set<string>([...FEED_TYPES, ...this.listeners.keys()]);
+    const types = new Set<string>([...FEED_TYPES, ...this.listeners.keys(), ...this.relayed]);
     types.delete("*");
     for (const type of types) source.addEventListener(type, this.dispatch);
   }
@@ -684,6 +762,16 @@ export class EventFeed {
     const message = parseFeedMessage(type, data, lastEventId);
     if (!message) return;
     if (this.role === "leader") this.track(message, data, lastEventId);
+    if (message.engine) {
+      if (type === "snapshot") {
+        // A reopen (the stream list changed) or a replay to a joining tab repeats the last
+        // snapshot; listeners that already have it would only do the same work again.
+        if (this.delivered.get(message.engine) === data) return;
+        this.delivered.set(message.engine, data);
+      } else if (type === "engine_status" || type === "engine_removed") {
+        this.delivered.delete(message.engine);
+      }
+    }
     for (const kind of [message.type, "*"]) {
       for (const listener of this.listeners.get(kind) ?? []) listener(message);
     }
@@ -772,6 +860,12 @@ export interface EventFeedHandle extends FeedState {
  * Keeps the merged feed open while mounted, with stream detail for `streams`
  * (`<engine>:<network>:<id>` keys). Returns the feed's connection, each engine's link state and
  * the message bus.
+ *
+ * `feed_hello` and each engine's `snapshot` can arrive again at any time: whenever the union of
+ * the tabs' streams changes the feed is reopened and starts over, and a tab that joins gets the
+ * last snapshots replayed. Both are idempotent: a consumer replaces its state with them rather
+ * than adding to it. A snapshot identical to the last one delivered for its engine is dropped,
+ * unless a `snapshot` (or `*`) listener was added since.
  */
 export function useEventFeed(options: { streams?: readonly string[] } = {}): EventFeedHandle {
   const feed = useContext(EventFeedContext) ?? sharedEventFeed();

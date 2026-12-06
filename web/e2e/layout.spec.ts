@@ -205,6 +205,26 @@ test.describe("desktop", () => {
     await page.goto("/streams");
     await expect(page.getByTestId("feed-status").first()).toHaveText("Live updates 2/3 (1 polled)");
   });
+
+  test("the sidebar's status labels show in full", async ({ page }) => {
+    await page.goto("/streams");
+    const sidebar = page.locator("aside");
+    const feed = sidebar.getByTestId("feed-status");
+    await expect(feed).toHaveText("Live updates 2/3 (1 polled)");
+    const server = sidebar.getByTestId("server-status");
+    await expect(server).toContainText("(v");
+    // Two-digit counts must fit too.
+    await feed.evaluate((element) => {
+      element.textContent = "Live updates 12/13 (10 polled)";
+    });
+    for (const label of [feed, server]) {
+      const size = await label.evaluate((element) => ({
+        scroll: element.scrollWidth,
+        client: element.clientWidth,
+      }));
+      expect(size.scroll).toBeLessThanOrEqual(size.client);
+    }
+  });
 });
 
 test.describe("streams monitor", () => {

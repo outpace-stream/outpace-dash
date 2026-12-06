@@ -11,7 +11,7 @@ export function ServerStatus() {
         state={state === "online" ? "ok" : state === "unreachable" ? "bad" : "unknown"}
         label=""
       />
-      <span data-testid="server-status" className="truncate">
+      <span data-testid="server-status" className="min-w-0 break-words">
         Dashboard server {state}
         {health.data ? ` (v${health.data.version})` : ""}
       </span>

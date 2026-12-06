@@ -407,18 +407,23 @@ impl Ctx {
                     match result {
                         Ok((new_conn, hello, new_alias, streams)) => {
                             resubscribe_failures = 0;
-                            // Read the old feed up to the new one's starting point.
-                            let until = Instant::now() + settings.switch_drain;
-                            while let Ok(Ok(Some(event))) =
-                                tokio::time::timeout_at(until, conn.next(settings.read_timeout)).await
-                            {
-                                if let (Some(start), Some(id)) = (hello.id, event.id)
-                                    && id >= start
+                            // Read the old feed up to the new one's starting point. Without
+                            // an id on the new hello there is no point to read up to: draining
+                            // would forward events the new feed also carries, so switch at once.
+                            if let Some(start) = hello.id {
+                                let until = Instant::now() + settings.switch_drain;
+                                while let Ok(Ok(Some(event))) = tokio::time::timeout_at(
+                                    until,
+                                    conn.next(settings.read_timeout),
+                                )
+                                .await
                                 {
-                                    break;
-                                }
-                                if self.forward(&event, &alias) == Forwarded::Lagged {
-                                    break;
+                                    if event.id.is_some_and(|id| id >= start) {
+                                        break;
+                                    }
+                                    if self.forward(&event, &alias) == Forwarded::Lagged {
+                                        break;
+                                    }
                                 }
                             }
                             conn = new_conn;
