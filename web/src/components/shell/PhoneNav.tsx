@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { Brand } from "@/components/shell/Brand";
 import { EngineSwitcher } from "@/components/shell/EngineSwitcher";
+import { FeedStatus } from "@/components/shell/FeedStatus";
 import { ServerStatus } from "@/components/shell/ServerStatus";
 import { navLinkActiveClass, navLinkClass } from "@/components/shell/Sidebar";
 import { ThemeSegmented } from "@/components/shell/ThemeToggle";
@@ -87,6 +88,7 @@ export function PhoneTabBar() {
           <div className="flex flex-col gap-3 border-t px-4 pt-3">
             <ThemeSegmented />
             <ServerStatus />
+            <FeedStatus />
           </div>
         </SheetContent>
       </Sheet>

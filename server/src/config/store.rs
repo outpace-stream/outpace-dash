@@ -65,6 +65,19 @@ impl ConfigHandle {
         Self { rx }
     }
 
+    /// A handle plus the sender that publishes new configurations, for tests of reloads.
+    #[cfg(test)]
+    pub(crate) fn for_test(config: Config) -> (watch::Sender<Arc<Snapshot>>, Self) {
+        let (tx, rx) = watch::channel(Arc::new(Snapshot {
+            generation: 1,
+            config: Arc::new(config),
+            path: PathBuf::new(),
+            loaded_at_ms: now_ms(),
+            error: None,
+        }));
+        (tx, Self { rx })
+    }
+
     /// The current snapshot.
     pub fn snapshot(&self) -> Arc<Snapshot> {
         self.rx.borrow().clone()

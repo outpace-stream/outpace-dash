@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 
 import { Brand } from "@/components/shell/Brand";
 import { EngineSwitcher } from "@/components/shell/EngineSwitcher";
+import { FeedStatus } from "@/components/shell/FeedStatus";
 import { ServerStatus } from "@/components/shell/ServerStatus";
 import { ThemeMenu } from "@/components/shell/ThemeToggle";
 import { sections } from "@/lib/sections";
@@ -46,7 +47,10 @@ export function Sidebar() {
         ))}
       </nav>
       <div className={cn("flex items-center justify-between gap-2 border-t pt-3 pl-2")}>
-        <ServerStatus />
+        <div className="flex min-w-0 flex-col gap-1">
+          <ServerStatus />
+          <FeedStatus />
+        </div>
         <ThemeMenu />
       </div>
     </aside>

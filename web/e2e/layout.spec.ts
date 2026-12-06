@@ -198,6 +198,11 @@ test.describe("desktop", () => {
     expect(tops).toHaveLength(6);
     expect(new Set(tops).size).toBe(1);
   });
+
+  test("the sidebar shows the live feed's engine links", async ({ page }) => {
+    await page.goto("/streams");
+    await expect(page.getByTestId("feed-status").first()).toHaveText("Live updates 2/3 (1 polled)");
+  });
 });
 
 test.describe("streams monitor", () => {

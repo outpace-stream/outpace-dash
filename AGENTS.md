@@ -13,7 +13,8 @@ engines. The design lives in the engine repo: `docs/superpowers/specs/2026-12-05
   file (`config.rs`, watched by `config/store.rs`) is the only source of engines; `engines.rs`
   probes them. `proxy.rs` (and `proxy/`) forwards `/e/{engine}/{route}` to engines; `guard.rs`
   holds the `Host` DNS-rebinding guard and the same-origin check; `upstream.rs` is the shared
-  HTTP/HTTPS client (rustls with `ring`). The merged event feed arrives in a later issue.
+  HTTP/HTTPS client (rustls with `ring`). `events.rs` (and `events/`) is the merged event feed
+  `/api/events`: one upstream `/events` subscription per engine, fanned out to browsers.
 - `Dockerfile`: multi-stage build to a static, non-root, scratch-based image.
 - `compose.yaml`: example deployment next to an engine; `dash.example.toml`: example config file.
 - `.github/workflows/`: CI (`ci.yml`), identifier hygiene (`hygiene.yml`), image publishing
