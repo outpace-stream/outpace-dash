@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ComponentType, lazy, type ReactNode, Suspense } from "react";
 
 import { formatLag, rowBadge, StatePill, StreamActions } from "@/components/streams/parts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -207,6 +207,34 @@ function Overview({ row }: { row: StreamRow }) {
   );
 }
 
+type PeersTabComponent = ComponentType<{ row: StreamRow }>;
+
+function PeersChunkFailed() {
+  return (
+    <p role="alert" className="text-sm text-muted-foreground">
+      Peers unavailable: reload the page.
+    </p>
+  );
+}
+
+/**
+ * Loads the Peers tab's chunk. A failed load (the dashboard was upgraded and the old chunk is
+ * gone, or the network dropped) renders a notice in the tab instead of rejecting into the
+ * route's error page, which would replace the whole Streams page.
+ */
+export function loadPeersTab(
+  load: () => Promise<{ PeersTab: PeersTabComponent }> = () =>
+    import("@/components/streams/PeersTab"),
+): Promise<{ default: PeersTabComponent }> {
+  return load().then(
+    (module) => ({ default: module.PeersTab }),
+    () => ({ default: PeersChunkFailed }),
+  );
+}
+
+// Loaded on first open, so the monitor's main chunk does not carry the peers table.
+const PeersTab = lazy(() => loadPeersTab());
+
 function since(viewer: Viewer, now: number): { relative: string; absolute: string | undefined } {
   if (viewer.since === null) return { relative: NONE, absolute: undefined };
   return {
@@ -271,7 +299,7 @@ function Viewers({ row }: { row: StreamRow }) {
   );
 }
 
-/** Selected stream: header with actions, then the Overview and Viewers tabs. */
+/** Selected stream: header with actions, then the Overview, Viewers and Peers tabs. */
 export function StreamDetail({
   row,
   showEngine,
@@ -313,12 +341,18 @@ export function StreamDetail({
               {row.status?.clients ?? row.entry.clients}
             </span>
           </TabsTrigger>
+          <TabsTrigger value="peers">Peers</TabsTrigger>
         </TabsList>
         <TabsContent value="overview">
           <Overview row={row} />
         </TabsContent>
         <TabsContent value="viewers">
           <Viewers row={row} />
+        </TabsContent>
+        <TabsContent value="peers">
+          <Suspense fallback={<p className="text-sm text-muted-foreground">Loading peers…</p>}>
+            <PeersTab row={row} />
+          </Suspense>
         </TabsContent>
       </Tabs>
     </div>

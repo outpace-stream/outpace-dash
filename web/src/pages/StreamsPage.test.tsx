@@ -40,15 +40,15 @@ describe("Streams monitor", () => {
     expect(rows).toHaveLength(2);
     await waitFor(() => expect(within(table()).getByText("28 (9)")).toBeInTheDocument());
     expect(within(table()).getAllByText("Home server").length).toBeGreaterThan(0);
-    expect(within(table()).getByText("NAS")).toBeInTheDocument();
+    expect(within(table()).getAllByText("NAS").length).toBeGreaterThan(0);
     expect(within(table()).getByText("Failed")).toBeInTheDocument();
     expect(within(table()).getByText("Recovering")).toBeInTheDocument();
 
     await waitFor(() => expect(total("download")).toHaveTextContent(/^Download\d+(\.\d)? MB\/s/));
-    expect(total("peers")).toHaveTextContent("34");
+    expect(total("peers")).toHaveTextContent("37");
     expect(total("peers")).toHaveTextContent("11 served");
     // NAS has no session limit, so the sum has none either.
-    expect(total("sessions")).toHaveTextContent("4");
+    expect(total("sessions")).toHaveTextContent("5");
     expect(total("sessions")).toHaveTextContent("no limit");
     expect(total("viewers")).toHaveTextContent("5");
     expect(total("memory")).toHaveTextContent("212 MB");
@@ -72,8 +72,8 @@ describe("Streams monitor", () => {
       name: /^Synthetic channel A/,
     });
     expect(within(table()).queryByRole("columnheader", { name: "Engine" })).toBeNull();
-    expect(within(table()).getAllByRole("row")).toHaveLength(2);
-    await waitFor(() => expect(total("sessions")).toHaveTextContent("1"));
+    expect(within(table()).getAllByRole("row")).toHaveLength(3);
+    await waitFor(() => expect(total("sessions")).toHaveTextContent("2"));
     expect(total("memory")).toHaveTextContent("–");
   });
 
@@ -330,7 +330,7 @@ describe("Streams monitor", () => {
       });
       renderApp("/streams");
       await waitFor(() => expect(within(table()).getByText("28 (9)")).toBeInTheDocument());
-      await waitFor(() => expect(total("peers")).toHaveTextContent("34"));
+      await waitFor(() => expect(total("peers")).toHaveTextContent("37"));
       const calls = (path: string) => fetchMock.mock.calls.filter(([url]) => url === path).length;
 
       homeDown = true;
@@ -342,7 +342,8 @@ describe("Streams monitor", () => {
       const stale = document.querySelectorAll('tr[data-stale="true"]');
       expect(stale.length).toBe(3);
       expect(screen.getByText(/last known streams are shown dimmed/)).toBeInTheDocument();
-      await waitFor(() => expect(total("peers")).toHaveTextContent("0"));
+      // Only NAS's playing stream is left.
+      await waitFor(() => expect(total("peers")).toHaveTextContent(/^Peers3/));
 
       // Backoff: no list poll at the normal interval, and no /engine poll while failing.
       const lists = calls("/e/home/streams");
@@ -350,7 +351,7 @@ describe("Streams monitor", () => {
       await act(() => vi.advanceTimersByTimeAsync(6_000));
       expect(calls("/e/home/streams")).toBe(lists);
       expect(calls("/e/home/engine")).toBe(summaries);
-      expect(within(table()).getByText("NAS")).toBeInTheDocument();
+      expect(within(table()).getAllByText("NAS").length).toBeGreaterThan(0);
 
       // The retry at 15 s fails too: the rows are dropped.
       await act(() => vi.advanceTimersByTimeAsync(9_500));
@@ -359,7 +360,7 @@ describe("Streams monitor", () => {
       expect(document.querySelector('[data-engine-error="home"]')).toHaveTextContent(
         "Its streams are missing from this view",
       );
-      expect(within(table()).getByText("NAS")).toBeInTheDocument();
+      expect(within(table()).getAllByText("NAS").length).toBeGreaterThan(0);
     });
 
     it("polls the default-selected stream every 2 seconds and the others every 3", async () => {
@@ -428,5 +429,168 @@ describe("Streams monitor", () => {
       () => expect(screen.queryByRole("dialog", { name: "Stream detail" })).toBeNull(),
       { timeout: 5_000 },
     );
+  });
+  describe("Peers tab", () => {
+    function openPeers(detail: HTMLElement) {
+      const tab = within(detail).getByRole("tab", { name: /Peers/ });
+      fireEvent.mouseDown(tab);
+      fireEvent.click(tab);
+    }
+
+    it("lists every peer sorted by download rate and re-sorts by column", async () => {
+      stubApi();
+      renderApp("/streams?engine=home");
+      const detail = await screen.findByRole("region", { name: "Stream detail" });
+      openPeers(detail);
+      const peers = await within(detail).findByRole("table", { name: "Peers" });
+      const addresses = () =>
+        within(peers)
+          .getAllByRole("row")
+          .slice(1)
+          .map((row) => row.querySelector("td .font-mono")?.textContent);
+      expect(addresses()).toHaveLength(6);
+      // The broadcaster is the busiest upstream; the newcomer without a rate yet is last.
+      expect(addresses()[0]).toBe("203.0.113.200:9910");
+      expect(within(peers).getByRole("columnheader", { name: "Down" })).toHaveAttribute(
+        "aria-sort",
+        "descending",
+      );
+      const first = within(peers).getAllByRole("row")[1] as HTMLElement;
+      expect(first).toHaveTextContent("out · source announce");
+      expect(first).toHaveTextContent("source");
+      expect(first.querySelector('[data-flag="S"]')).not.toBeNull();
+      expect(first).toHaveTextContent(/\d+(\.\d)? MB\/s/);
+      expect(first).toHaveTextContent("100%");
+
+      fireEvent.click(within(peers).getByRole("button", { name: "Peer" }));
+      expect(addresses()).toEqual([
+        "192.0.2.14:8621",
+        "192.0.2.77:8621",
+        "198.51.100.7:8621",
+        "198.51.100.42:51413",
+        "203.0.113.9:8621",
+        "203.0.113.200:9910",
+      ]);
+      // The phone cards list the same peers.
+      expect(
+        within(within(detail).getByRole("list", { name: "Peers" })).getAllByRole("listitem"),
+      ).toHaveLength(6);
+    });
+
+    it("renders private peer mode without addresses", async () => {
+      stubApi();
+      renderApp("/streams?engine=nas");
+      fireEvent.click(
+        await within(await screen.findByRole("table", { name: "Streams" })).findByRole("button", {
+          name: /^Synthetic channel C/,
+        }),
+      );
+      const detail = screen.getByRole("region", { name: "Stream detail" });
+      openPeers(detail);
+      const peers = await within(detail).findByRole("table", { name: "Peers" });
+      expect(within(peers).getAllByText("hidden")).toHaveLength(3);
+      expect(within(detail).getByText(/runs in private peer mode/)).toBeInTheDocument();
+    });
+
+    it("says an older engine without the route does not support peers", async () => {
+      const fetchMock = stubApi({
+        engine: (_method, url) =>
+          url.endsWith("/peers") ? new Response(null, { status: 404 }) : undefined,
+      });
+      renderApp("/streams?engine=home");
+      const detail = await screen.findByRole("region", { name: "Stream detail" });
+      openPeers(detail);
+      expect(await within(detail).findByTestId("peers-unsupported")).toHaveTextContent(
+        "not supported by this engine",
+      );
+      const calls = fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/peers")).length;
+      expect(calls).toBe(1);
+    });
+
+    it("shows a proxy error instead of calling it unsupported", async () => {
+      stubApi({
+        engine: (_method, url) =>
+          url.endsWith("/peers")
+            ? Response.json(
+                { error: { code: "engine_unreachable", message: "connection reset" } },
+                { status: 502 },
+              )
+            : undefined,
+      });
+      renderApp("/streams?engine=home");
+      const detail = await screen.findByRole("region", { name: "Stream detail" });
+      openPeers(detail);
+      expect(await within(detail).findByText(/Peers unavailable: connection reset/)).toBeVisible();
+    });
+
+    describe("polling", () => {
+      beforeEach(() => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it("reads a bare 404 from a stream that just stopped as ended, not unsupported", async () => {
+        let peersCalls = 0;
+        let statusGone = false;
+        const fetchMock = stubApi({
+          engine: (_method, url) => {
+            if (url.endsWith("/peers")) {
+              peersCalls += 1;
+              if (peersCalls === 1) {
+                // The stream stops: its next status read is a 404 as well.
+                statusGone = true;
+                return new Response(null, { status: 404 });
+              }
+              return undefined;
+            }
+            if (statusGone && url.endsWith("/status")) {
+              statusGone = false;
+              return new Response(null, { status: 404 });
+            }
+            return undefined;
+          },
+        });
+        renderApp("/streams?engine=home");
+        const detail = await screen.findByRole("region", { name: "Stream detail" });
+        openPeers(detail);
+        expect(await within(detail).findByText("This stream has ended.")).toBeVisible();
+        expect(within(detail).queryByTestId("peers-unsupported")).toBeNull();
+        // Still polled at the list's pace: the stream came back, so its peers show.
+        await act(() => vi.advanceTimersByTimeAsync(3_100));
+        expect(await within(detail).findByRole("table", { name: "Peers" })).toBeInTheDocument();
+        expect(within(detail).queryByTestId("peers-unsupported")).toBeNull();
+        expect(
+          fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/peers")).length,
+        ).toBeGreaterThanOrEqual(2);
+      });
+
+      it("polls peers every 2 seconds only while the tab is selected", async () => {
+        const fetchMock = stubApi();
+        renderApp("/streams?engine=home");
+        const detail = await screen.findByRole("region", { name: "Stream detail" });
+        const count = () =>
+          fetchMock.mock.calls.filter(([url]) => url === `/e/home/streams/ace/${ENCODED}/peers`)
+            .length;
+        await act(() => vi.advanceTimersByTimeAsync(2_100));
+        expect(count()).toBe(0);
+
+        openPeers(detail);
+        await within(detail).findByRole("table", { name: "Peers" });
+        const opened = count();
+        expect(opened).toBe(1);
+        await act(() => vi.advanceTimersByTimeAsync(2_100));
+        expect(count()).toBe(opened + 1);
+
+        const overview = within(detail).getByRole("tab", { name: "Overview" });
+        fireEvent.mouseDown(overview);
+        fireEvent.click(overview);
+        const closed = count();
+        await act(() => vi.advanceTimersByTimeAsync(4_200));
+        expect(count()).toBe(closed);
+      });
+    });
   });
 });
