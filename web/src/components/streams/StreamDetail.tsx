@@ -216,54 +216,61 @@ function Overview({ row }: { row: StreamRow }) {
   );
 }
 
-type PeersTabComponent = ComponentType<{ row: StreamRow }>;
+type DetailTabComponent = ComponentType<{ row: StreamRow }>;
 
-function PeersChunkFailed() {
+function ChunkFailed({ label }: { label: string }) {
   return (
     <p role="alert" className="text-sm text-muted-foreground">
-      Peers unavailable: reload the page.
+      {label} unavailable: reload the page.
     </p>
   );
 }
 
 /**
- * Loads the Peers tab's chunk. A failed load (the dashboard was upgraded and the old chunk is
+ * Loads a detail tab's chunk. A failed load (the dashboard was upgraded and the old chunk is
  * gone, or the network dropped) renders a notice in the tab instead of rejecting into the
  * route's error page, which would replace the whole Streams page.
  */
+export function loadDetailTab(
+  label: string,
+  load: () => Promise<DetailTabComponent>,
+): Promise<{ default: DetailTabComponent }> {
+  return load().then(
+    (component) => ({ default: component }),
+    () => ({ default: () => <ChunkFailed label={label} /> }),
+  );
+}
+
 export function loadPeersTab(
-  load: () => Promise<{ PeersTab: PeersTabComponent }> = () =>
+  load: () => Promise<{ PeersTab: DetailTabComponent }> = () =>
     import("@/components/streams/PeersTab"),
-): Promise<{ default: PeersTabComponent }> {
-  return load().then(
-    (module) => ({ default: module.PeersTab }),
-    () => ({ default: PeersChunkFailed }),
-  );
+): Promise<{ default: DetailTabComponent }> {
+  return loadDetailTab("Peers", () => load().then((module) => module.PeersTab));
 }
 
-// Loaded on first open, so the monitor's main chunk does not carry the peers table.
+// Loaded on first open, so the monitor's main chunk does not carry the detail tabs.
 const PeersTab = lazy(() => loadPeersTab());
+const PiecesTab = lazy(() =>
+  loadDetailTab("Pieces", () =>
+    import("@/components/streams/PiecesTab").then((module) => module.PiecesTab),
+  ),
+);
+const LogTab = lazy(() =>
+  loadDetailTab("Log", () => import("@/components/streams/LogTab").then((module) => module.LogTab)),
+);
 
-function ChartsChunkFailed() {
-  return (
-    <p role="alert" className="text-sm text-muted-foreground">
-      Charts unavailable: reload the page.
-    </p>
-  );
+/** Tab triggers: tighter below `sm`, and a fixed height so a wrapped row stays even. */
+const TRIGGER = "h-7 px-1.5 text-[13px] sm:px-3 sm:text-sm";
+
+function Loading({ what }: { what: string }) {
+  return <p className="text-sm text-muted-foreground">Loading {what}…</p>;
 }
 
-/** Loads the Charts tab's chunk (it carries Recharts), with the same fallback as the Peers tab. */
-export function loadChartsTab(
-  load: () => Promise<{ ChartsTab: PeersTabComponent }> = () =>
-    import("@/components/streams/ChartsTab"),
-): Promise<{ default: PeersTabComponent }> {
-  return load().then(
-    (module) => ({ default: module.ChartsTab }),
-    () => ({ default: ChartsChunkFailed }),
-  );
-}
-
-const ChartsTab = lazy(() => loadChartsTab());
+const ChartsTab = lazy(() =>
+  loadDetailTab("Charts", () =>
+    import("@/components/streams/ChartsTab").then((module) => module.ChartsTab),
+  ),
+);
 
 function since(viewer: Viewer, now: number): { relative: string; absolute: string | undefined } {
   if (viewer.since === null) return { relative: NONE, absolute: undefined };
@@ -329,7 +336,7 @@ function Viewers({ row }: { row: StreamRow }) {
   );
 }
 
-/** Selected stream: header with actions, then the Overview, Viewers, Peers and Charts tabs. */
+/** Selected stream: header with actions, then the Overview, Viewers, Peers, Charts, Pieces and Log tabs. */
 export function StreamDetail({
   row,
   showEngine,
@@ -363,17 +370,29 @@ export function StreamDetail({
         ) : null}
       </div>
       <Tabs defaultValue="overview">
-        {/* Wraps instead of scrolling when the tabs outgrow a phone's width. */}
-        <TabsList className="h-auto min-h-9 flex-wrap [&>button]:h-7">
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="viewers">
+        {/* Five tabs do not fit a phone sheet in one row at full padding: tighter, then wrap. */}
+        <TabsList className="h-auto min-h-9 flex-wrap">
+          <TabsTrigger className={TRIGGER} value="overview">
+            Overview
+          </TabsTrigger>
+          <TabsTrigger className={TRIGGER} value="viewers">
             Viewers
             <span className="text-xs text-muted-foreground tabular-nums">
               {row.status?.clients ?? row.entry.clients}
             </span>
           </TabsTrigger>
-          <TabsTrigger value="peers">Peers</TabsTrigger>
-          <TabsTrigger value="charts">Charts</TabsTrigger>
+          <TabsTrigger className={TRIGGER} value="peers">
+            Peers
+          </TabsTrigger>
+          <TabsTrigger className={TRIGGER} value="charts">
+            Charts
+          </TabsTrigger>
+          <TabsTrigger className={TRIGGER} value="pieces">
+            Pieces
+          </TabsTrigger>
+          <TabsTrigger className={TRIGGER} value="log">
+            Log
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="overview">
           <Overview row={row} />
@@ -382,13 +401,23 @@ export function StreamDetail({
           <Viewers row={row} />
         </TabsContent>
         <TabsContent value="peers">
-          <Suspense fallback={<p className="text-sm text-muted-foreground">Loading peers…</p>}>
+          <Suspense fallback={<Loading what="peers" />}>
             <PeersTab row={row} />
           </Suspense>
         </TabsContent>
         <TabsContent value="charts">
-          <Suspense fallback={<p className="text-sm text-muted-foreground">Loading charts…</p>}>
+          <Suspense fallback={<Loading what="charts" />}>
             <ChartsTab row={row} />
+          </Suspense>
+        </TabsContent>
+        <TabsContent value="pieces">
+          <Suspense fallback={<Loading what="pieces" />}>
+            <PiecesTab row={row} />
+          </Suspense>
+        </TabsContent>
+        <TabsContent value="log">
+          <Suspense fallback={<Loading what="log" />}>
+            <LogTab row={row} />
           </Suspense>
         </TabsContent>
       </Tabs>

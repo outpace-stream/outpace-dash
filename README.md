@@ -416,7 +416,27 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   hides peer addresses and the tab shows them as hidden. An engine older than the peers route
   shows a "not supported by this engine" notice; a stream that stops while the tab is open shows
   as ended. The tab is loaded and polled (every 2 seconds)
-  only while it is open; a stream on the live feed gets its peers from there instead. Kill force-stops a stream on its engine after a confirmation. Play
+  only while it is open; a stream on the live feed gets its peers from there instead. A Pieces tab draws the live piece window near the live edge (from the
+  engine's `GET /streams/{network}/{id}/pieces`, at most 512 pieces) as a strip of squares,
+  oldest first: played (a small square), held (downloaded, waiting for output; a solid square),
+  requested (in flight; a ring), missing (a thin hollow square) and evicted (no connected peer can
+  serve it; a square crossed by an X), so the states differ by shape as well as color, with a
+  count per state, the playback position (outlined) and live head (dashed outline). Tap a piece,
+  or focus the strip and use the arrow keys, to read its number, state and how many peers it is
+  requested from. Below the strip are the window bounds: playback
+  position, pieces ready after it, delivered piece, live head, request head, the range the peers
+  advertise, pieces in flight and the snapshot's age. Screen readers get the same as one
+  sentence. A Log tab lists the stream's recent events, newest first (from the engine's
+  `GET /streams/{network}/{id}/log`): starts and stops with their reason and error, phase
+  changes, stalls with how long media stopped, recoveries, upstream reconnects, and peers
+  joining and dropping (addresses hidden in private peer mode), each with its age and clock
+  time (relative times keep advancing while the tab is open), and filter chips by type. It reads
+  only the new entries on each refresh (`?since=`). After an engine restart the new run's events
+  follow the ones already shown (the engine numbers events from its start time), and the list
+  starts over only if the engine's clock was set back. It marks where the engine's log cap
+  dropped entries and keeps the newest 500 in the browser. Both tabs refresh every 2 seconds while open and the
+  browser tab is visible, and back off (up to 30 seconds) while the engine fails to answer. An
+  engine older than either route shows "Not available on this engine version". Kill force-stops a stream on its engine after a confirmation. Play
   opens the Play page with the player on that stream and engine (a link,
   `/play?engine=<id>&network=<network>&id=<stream id>`). Cast opens a picker with the renderers
   of the stream's engine (see Cast devices); it is left out for engines that report casting off.
