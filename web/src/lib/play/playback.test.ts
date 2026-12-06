@@ -141,6 +141,28 @@ describe("manifest failures", () => {
     expect(shouldRetryManifest(502, false)).toBe(false);
     expect(shouldRetryManifest(422, false)).toBe(false);
   });
+
+  it("gives up quickly on a blocked direct load but keeps waiting through 503", () => {
+    expect(shouldRetryManifest(0, false, true, 0)).toBe(true);
+    expect(shouldRetryManifest(0, false, true, 1)).toBe(false);
+    expect(shouldRetryManifest(undefined, false, true, 1)).toBe(false);
+    expect(shouldRetryManifest(503, false, true, 20)).toBe(true);
+    expect(shouldRetryManifest(0, true, true, 5)).toBe(true);
+  });
+
+  it("counts blocked direct retries apart from 503 retries", () => {
+    // `blockedRetries` is the count of earlier no-status retries, not hls.js's total.
+    expect(shouldRetryManifest(0, false, true, 0)).toBe(true);
+    expect(shouldRetryManifest(undefined, false, true, 0)).toBe(true);
+  });
+
+  it("classifies a blocked direct manifest load", () => {
+    const error = { code: null, message: "network error" };
+    expect(classifyManifestFailure(0, error, true)).toEqual({ kind: "direct-blocked" });
+    expect(classifyManifestFailure(null, error, true)).toEqual({ kind: "direct-blocked" });
+    expect(classifyManifestFailure(0, error)).toMatchObject({ kind: "error" });
+    expect(classifyManifestFailure(404, error, true)).toMatchObject({ kind: "error" });
+  });
 });
 
 describe("native HLS retry after a codec fallback", () => {

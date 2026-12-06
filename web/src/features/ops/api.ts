@@ -339,6 +339,11 @@ export interface EngineSummary {
   config: Array<{ section: string; entries: Array<[string, ConfigValue]> }>;
   /** Live network state; null on engines whose summary has no `network` object. */
   network: NetworkState | null;
+  /**
+   * Origins the engine allows to read its media cross-origin (`OUTPACE_MEDIA_CORS_ORIGINS`), for
+   * direct video; null on engines that do not report it.
+   */
+  mediaCorsOriginCount: number | null;
 }
 
 function scalars(value: unknown, prefix = ""): Array<[string, ConfigValue]> {
@@ -461,6 +466,7 @@ export function parseEngineSummary(body: unknown): EngineSummary {
     features: parseFeatures(record.features),
     listen,
     config: [...groups].map(([section, entries]) => ({ section, entries })),
+    mediaCorsOriginCount: num(asRecord(config?.http)?.media_cors_origin_count),
     network: network
       ? {
           mode: str(network.mode),

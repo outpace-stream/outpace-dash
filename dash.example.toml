@@ -20,6 +20,10 @@ url = "http://outpace:6878"
 # Optional: the engine address a player on your network can reach, for Copy URL and
 # Open in VLC. Same rules as url.
 public_url = "http://192.168.1.10:6878"
+# Optional, default false: the browser loads this engine's video straight from public_url
+# instead of through the dashboard. Needs public_url, and the engine must list the address you
+# open the dashboard at in OUTPACE_MEDIA_CORS_ORIGINS. See "Direct video" in the README.
+# direct_video = false
 # Optional and unused for now: reserved for engine authentication. It is never shown by
 # the API or written to the logs.
 # token = "change-me"
