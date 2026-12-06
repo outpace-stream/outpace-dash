@@ -4,7 +4,6 @@ import { useState } from "react";
 import { CopyButton } from "@/components/player/CopyButton";
 import { Button } from "@/components/ui/button";
 import { CastDialog } from "@/features/cast/CastDialog";
-import { featureState, useEngineSummary } from "@/features/ops/api";
 import type { Engine } from "@/lib/engines";
 import {
   type EngineFeatures,
@@ -69,7 +68,7 @@ export function PlaybackFallback({
   const features = useEngineFeatures(engine.id).data;
   // Tri-state, as on the Streams monitor: only an engine that reports casting off loses the
   // button. One that does not say (older engines) keeps it, and the picker explains.
-  const castOff = featureState(useEngineSummary(engine.id).data, "cast") === false;
+  const castOff = features?.cast === false;
   const [casting, setCasting] = useState(false);
   const { title, body } = headline(reason, features);
   const url = publicUrl(engine.publicUrl, streamPath(network, selector, outsideSuffix(reason)));

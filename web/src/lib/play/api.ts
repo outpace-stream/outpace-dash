@@ -235,7 +235,8 @@ export function usePlayStatus(
 
 export interface EngineFeatures {
   search: boolean;
-  cast: boolean;
+  /** Whether casting is on; null when the engine does not say (older engines). */
+  cast: boolean | null;
   managedHls: boolean;
   /** Live audio normalization: AC3/MPEG audio becomes AAC, so browsers can play it. */
   audioNormalization: boolean;
@@ -253,7 +254,7 @@ export function parseEngineFeatures(body: unknown): EngineFeatures {
   ) as Record<string, unknown>;
   return {
     search: features.search === true,
-    cast: features.cast === true,
+    cast: typeof features.cast === "boolean" ? features.cast : null,
     managedHls: features.managed_hls === true,
     audioNormalization: audio.enabled === true,
   };
