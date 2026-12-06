@@ -10,10 +10,13 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { CastDialog, type CastSubject } from "@/features/cast/CastDialog";
 import { type Engine, useEngines } from "@/lib/engines";
+import { useEventFeed } from "@/lib/event-feed";
 import { formatBytes, formatCount, formatRate } from "@/lib/format";
 import { emptyHistory, pushSample, type TotalsHistory } from "@/lib/history";
+import { rowKeyOf } from "@/lib/live-feed";
 import { type EngineState, type StreamRow, useMonitor } from "@/lib/monitor";
 import { useEngineScope } from "@/lib/scope";
+import { StreamHistory, StreamHistoryContext, sampleFromStatus } from "@/lib/stream-history";
 import { type MonitorTotals, streamName } from "@/lib/streams";
 import { PageHeader, sectionFor } from "@/pages/SectionPage";
 
@@ -156,6 +159,52 @@ function Monitor({
   const selectedRow =
     monitor.rows.find((row) => row.entry.key === selected) ?? monitor.rows[0] ?? null;
   const selectedKey = selectedRow?.entry.key ?? null;
+
+  // The selected stream's history for the Charts tab, sampled whichever tab is showing.
+  const [streamHistory] = useState(() => new StreamHistory());
+  const selectedStatus = selectedRow?.status;
+  useEffect(() => {
+    if (selectedKey === null) streamHistory.reset(null);
+    else if (selectedStatus) streamHistory.push(selectedKey, sampleFromStatus(selectedStatus));
+    else if (streamHistory.current !== selectedKey) streamHistory.reset(selectedKey);
+  }, [streamHistory, selectedKey, selectedStatus]);
+  // A restarted engine (its uptime went down) starts the history over.
+  const selectedEngine = selectedRow?.engine.id ?? null;
+  const uptime =
+    monitor.engines.find((state) => state.engine.id === selectedEngine)?.summary?.uptimeSeconds ??
+    null;
+  const lastUptime = useRef<{ engine: string | null; uptime: number | null }>({
+    engine: null,
+    uptime: null,
+  });
+  useEffect(() => {
+    const last = lastUptime.current;
+    if (
+      last.engine === selectedEngine &&
+      last.uptime !== null &&
+      uptime !== null &&
+      uptime < last.uptime
+    ) {
+      streamHistory.reset(streamHistory.current);
+    }
+    lastUptime.current = { engine: selectedEngine, uptime };
+  }, [streamHistory, selectedEngine, uptime]);
+  // So does a new session of the same stream (not `hello` or `snapshot`: those repeat).
+  const feed = useEventFeed();
+  useEffect(() => {
+    const restart = (message: { engine: string | null; data: unknown }) => {
+      const data = message.data as { network?: unknown; id?: unknown } | null;
+      if (!message.engine || typeof data?.network !== "string" || typeof data.id !== "string") {
+        return;
+      }
+      const key = rowKeyOf(message.engine, `${data.network}:${data.id}`);
+      if (key !== null && key === streamHistory.current) streamHistory.reset(key);
+    };
+    const stops = [feed.on("stream_started", restart), feed.on("stream_stopped", restart)];
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, [feed, streamHistory]);
   // The phone sheet shows only the stream that was tapped, never a fallback: once that stream
   // is gone the sheet closes instead of showing another stream's Kill button.
   const sheetRow = monitor.rows.find((row) => row.entry.key === selected) ?? null;
@@ -240,7 +289,7 @@ function Monitor({
   }
 
   return (
-    <>
+    <StreamHistoryContext.Provider value={streamHistory}>
       <TotalsStrip totals={monitorTotals(monitor.totals, history)} />
       <EngineBanners engines={monitor.engines} />
       {body}
@@ -252,7 +301,7 @@ function Monitor({
         }}
       />
       <CastDialog subject={castSubject} onClose={() => setCastSubject(null)} />
-    </>
+    </StreamHistoryContext.Provider>
   );
 }
 

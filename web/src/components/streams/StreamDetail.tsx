@@ -235,6 +235,27 @@ export function loadPeersTab(
 // Loaded on first open, so the monitor's main chunk does not carry the peers table.
 const PeersTab = lazy(() => loadPeersTab());
 
+function ChartsChunkFailed() {
+  return (
+    <p role="alert" className="text-sm text-muted-foreground">
+      Charts unavailable: reload the page.
+    </p>
+  );
+}
+
+/** Loads the Charts tab's chunk (it carries Recharts), with the same fallback as the Peers tab. */
+export function loadChartsTab(
+  load: () => Promise<{ ChartsTab: PeersTabComponent }> = () =>
+    import("@/components/streams/ChartsTab"),
+): Promise<{ default: PeersTabComponent }> {
+  return load().then(
+    (module) => ({ default: module.ChartsTab }),
+    () => ({ default: ChartsChunkFailed }),
+  );
+}
+
+const ChartsTab = lazy(() => loadChartsTab());
+
 function since(viewer: Viewer, now: number): { relative: string; absolute: string | undefined } {
   if (viewer.since === null) return { relative: NONE, absolute: undefined };
   return {
@@ -299,7 +320,7 @@ function Viewers({ row }: { row: StreamRow }) {
   );
 }
 
-/** Selected stream: header with actions, then the Overview, Viewers and Peers tabs. */
+/** Selected stream: header with actions, then the Overview, Viewers, Peers and Charts tabs. */
 export function StreamDetail({
   row,
   showEngine,
@@ -333,7 +354,8 @@ export function StreamDetail({
         ) : null}
       </div>
       <Tabs defaultValue="overview">
-        <TabsList>
+        {/* Wraps instead of scrolling when the tabs outgrow a phone's width. */}
+        <TabsList className="h-auto min-h-9 flex-wrap [&>button]:h-7">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="viewers">
             Viewers
@@ -342,6 +364,7 @@ export function StreamDetail({
             </span>
           </TabsTrigger>
           <TabsTrigger value="peers">Peers</TabsTrigger>
+          <TabsTrigger value="charts">Charts</TabsTrigger>
         </TabsList>
         <TabsContent value="overview">
           <Overview row={row} />
@@ -352,6 +375,11 @@ export function StreamDetail({
         <TabsContent value="peers">
           <Suspense fallback={<p className="text-sm text-muted-foreground">Loading peers…</p>}>
             <PeersTab row={row} />
+          </Suspense>
+        </TabsContent>
+        <TabsContent value="charts">
+          <Suspense fallback={<p className="text-sm text-muted-foreground">Loading charts…</p>}>
+            <ChartsTab row={row} />
           </Suspense>
         </TabsContent>
       </Tabs>

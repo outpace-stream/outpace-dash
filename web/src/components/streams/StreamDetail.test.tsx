@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { lazy, Suspense } from "react";
 import { describe, expect, it } from "vitest";
 
-import { loadPeersTab } from "@/components/streams/StreamDetail";
+import { loadChartsTab, loadPeersTab } from "@/components/streams/StreamDetail";
 import type { StreamRow } from "@/lib/monitor";
 
 function LoadedTab() {
@@ -34,5 +34,23 @@ describe("loadPeersTab", () => {
       </Suspense>,
     );
     expect(await screen.findByText("peers here")).toBeInTheDocument();
+  });
+});
+
+describe("loadChartsTab", () => {
+  it("shows a reload notice instead of failing the page when the chunk is gone", async () => {
+    const Tab = lazy(() =>
+      loadChartsTab(() =>
+        Promise.reject(new TypeError("Failed to fetch dynamically imported module")),
+      ),
+    );
+    render(
+      <Suspense fallback={<p>Loading charts…</p>}>
+        <Tab row={{} as StreamRow} />
+      </Suspense>,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Charts unavailable: reload the page.",
+    );
   });
 });
