@@ -155,6 +155,12 @@ describe("Play page", () => {
   it("offers the engine URL for an HLS origin when managed HLS is off", async () => {
     stubApi({
       engine: (method, url) => {
+        if (method === "GET" && url === "/e/home/engine") {
+          return Response.json({
+            version: "1.5.0",
+            features: { search: false, managed_hls: false },
+          });
+        }
         if (method === "POST" && url === START) {
           return Response.json(
             { error: { code: "origin_hls", message: "origin" } },

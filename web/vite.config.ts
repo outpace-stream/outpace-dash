@@ -28,7 +28,7 @@ export default defineConfig({
     assetsDir: "assets",
     // In kB of minified output. The largest chunk is hls.js (about 580 kB, 180 kB gzip), loaded
     // only when the player opens; the full build is deliberate (see `loadHls` in Player.tsx). The
-    // app entry is about 530 kB. Raise this only after weighing the bundle-size cost.
+    // app entry stays under 500 kB. Raise this only after weighing the bundle-size cost.
     chunkSizeWarningLimit: 600,
   },
   test: {
