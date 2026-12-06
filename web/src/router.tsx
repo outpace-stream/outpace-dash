@@ -8,6 +8,11 @@ import {
 } from "@tanstack/react-router";
 import { AppShell } from "@/components/shell/AppShell";
 import { TotalsStrip } from "@/components/TotalsStrip";
+import { EngineView } from "@/features/ops/EnginePage";
+import { NetworkView } from "@/features/ops/NetworkPage";
+import { OpsPage } from "@/features/ops/OpsPage";
+import { OriginHlsView } from "@/features/ops/OriginHlsPage";
+import { SupportSourcesView } from "@/features/ops/SupportPage";
 import { type ScopeSearch, validateScopeSearch } from "@/lib/scope";
 import { NotFoundPage, SectionPage } from "@/pages/SectionPage";
 
@@ -52,7 +57,11 @@ const broadcastsRoute = createRoute({
 const supportRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/support",
-  component: () => <SectionPage path="/support" />,
+  component: () => (
+    <OpsPage path="/support">
+      <SupportSourcesView />
+    </OpsPage>
+  ),
 });
 
 const castRoute = createRoute({
@@ -64,19 +73,31 @@ const castRoute = createRoute({
 const originHlsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/origin-hls",
-  component: () => <SectionPage path="/origin-hls" />,
+  component: () => (
+    <OpsPage path="/origin-hls">
+      <OriginHlsView />
+    </OpsPage>
+  ),
 });
 
 const networkRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/network",
-  component: () => <SectionPage path="/network" />,
+  component: () => (
+    <OpsPage path="/network">
+      <NetworkView />
+    </OpsPage>
+  ),
 });
 
 const engineRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/engine",
-  component: () => <SectionPage path="/engine" />,
+  component: () => (
+    <OpsPage path="/engine">
+      <EngineView />
+    </OpsPage>
+  ),
 });
 
 const settingsEnginesRoute = createRoute({

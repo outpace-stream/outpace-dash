@@ -236,7 +236,23 @@ names on a private network.
 
 - **Sections:** Streams, Play / Search, Broadcasts, Support sources, Cast devices, Origin HLS,
   Network & peers, Engine, and Settings · Engines. On a phone, Streams, Play and Broadcast are in
-  the bottom tab bar and the rest are under More. Most sections are placeholders in this release.
+  the bottom tab bar and the rest are under More. Sections not described below are placeholders in
+  this release.
+- **Operations pages:** each shows one card group per engine in All engines scope, polls every
+  5 seconds while the tab is visible (every 15 seconds for an engine whose last request failed),
+  and isolates errors per engine. Sections for a feature an engine reports as off (in its
+  `GET /engine` summary) show a notice instead; engines older than that summary show what their
+  other routes report and mark the rest "not reported by this engine version".
+  - **Support sources:** state, reason, attempts, emitted bytes and retry delay per declaration;
+    Start (or Restart after an error) and Stop, with a confirmation step for Stop.
+  - **Origin HLS:** whether the managed relay is on and its active viewer count. The engine never
+    lists relay tokens, so stopping a viewer takes its token or `stop_url`, pasted in, with a
+    confirmation step.
+  - **Network & peers:** peer mode, allowlist size, outbound proxy mode and path, provider
+    networks, listen addresses (with copy buttons), inbound reachability, port mapping state and
+    DHT health, with relative times such as "3 min ago".
+  - **Engine:** version, health, uptime, platform, sessions against the admission limit, memory
+    counters, enabled features and the read-only configuration summary.
 - **Engine scope:** the switcher at the top of the sidebar (top bar on a phone) shows "All
   engines" (the default) or one engine, each with a reachability dot and version. The scope is
   part of the URL (`/streams?engine=home`, using the engine id), so links keep it, and your last
@@ -299,7 +315,8 @@ docker build -t outpace-dash:local .
 
 For frontend work, run the server and `pnpm dev` side by side; the Vite dev server proxies
 `/healthz`, `/api` and `/e` to `127.0.0.1:8080`. Without a server, `OUTPACE_DASH_MOCK=1 pnpm dev` (or
-`pnpm preview`) answers `/api/engines` and `/healthz` with synthetic engines instead. To run
+`pnpm preview`) answers `/api/engines`, `/healthz` and the operations routes under `/e/{engine}/` with synthetic
+engines instead. To run
 the server against a real engine outside a container, use
 `OUTPACE_DASH_ENGINE=http://127.0.0.1:6878` or `--config ./dash.toml`.
 

@@ -1,6 +1,7 @@
 import type { Plugin } from "vite";
 
 import { mockEngines } from "./engines.ts";
+import { opsMockResponse } from "./ops.ts";
 
 /**
  * Serves the synthetic engine list on `/api/engines` (and `/healthz`) from the Vite dev and preview servers, so
@@ -9,11 +10,29 @@ import { mockEngines } from "./engines.ts";
  */
 export function mockApi(): Plugin {
   const handler = (
-    req: { url?: string },
-    res: { setHeader: (k: string, v: string) => void; end: (body: string) => void },
+    req: { url?: string; method?: string },
+    res: {
+      statusCode: number;
+      setHeader: (k: string, v: string) => void;
+      end: (body?: string) => void;
+    },
     next: () => void,
   ) => {
     const path = req.url?.split("?")[0];
+    const engineRoute = path?.match(/^\/e\/([a-z0-9-]+)(\/.*)$/);
+    if (engineRoute) {
+      const reply = opsMockResponse(
+        req.method ?? "GET",
+        engineRoute[1] ?? "",
+        engineRoute[2] ?? "",
+      );
+      if (reply === null) return next();
+      res.statusCode = reply.status;
+      if (reply.body === undefined) return res.end();
+      const text = typeof reply.body === "string" ? reply.body : JSON.stringify(reply.body);
+      res.setHeader("Content-Type", reply.contentType ?? "application/json");
+      return res.end(text);
+    }
     const body =
       path === "/api/engines"
         ? mockEngines
