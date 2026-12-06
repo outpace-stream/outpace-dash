@@ -112,9 +112,16 @@ export function StreamsTable({
                 key={row.entry.key}
                 data-stream={row.entry.key}
                 data-selected={selected || undefined}
+                data-stale={row.stale || undefined}
+                title={
+                  row.stale
+                    ? "Last known state: the engine did not answer the last check"
+                    : undefined
+                }
                 className={cn(
                   "relative border-b last:border-b-0 hover:bg-accent/40",
                   selected && "bg-accent/60 hover:bg-accent/60",
+                  row.stale && "opacity-50",
                 )}
               >
                 <td className="px-2 py-2">

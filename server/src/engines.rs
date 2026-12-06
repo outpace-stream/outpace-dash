@@ -25,6 +25,7 @@ use tokio::task::JoinSet;
 
 use crate::config::store::{ConfigHandle, now_ms};
 use crate::config::{Engine, Source};
+use crate::outbound;
 use crate::upstream::{self, Connector, Tls, root_cause};
 
 /// How long a probe result is reused.
@@ -87,6 +88,10 @@ pub struct EngineStatus {
     pub latency_ms: Option<u64>,
     /// When the probe ran (Unix milliseconds); null before the first probe finishes.
     pub checked_at_ms: Option<u64>,
+    /// This server's own address towards the engine (see [`crate::outbound`]), which the engine
+    /// lists as the address of viewers playing through the dashboard. Worked out once per
+    /// engine and config generation, on the first successful probe.
+    pub dashboard_address: Option<String>,
 }
 
 impl EngineStatus {
@@ -98,6 +103,7 @@ impl EngineStatus {
             http_status,
             latency_ms: None,
             checked_at_ms: Some(now_ms()),
+            dashboard_address: None,
         }
     }
 
@@ -259,13 +265,21 @@ impl EnginesApi {
         let permits = Arc::new(Semaphore::new(MAX_CONCURRENT_PROBES));
         let mut probes = JoinSet::new();
         for engine in &engines {
+            // Reuse the address found earlier in this generation; a config reload clears it.
+            let known = {
+                let cache = self.cache();
+                (cache.generation == generation)
+                    .then(|| cache.entries.get(&engine.id))
+                    .flatten()
+                    .and_then(|entry| entry.status.dashboard_address.clone())
+            };
             let client = self.client.clone();
             let permits = permits.clone();
             let engine = engine.clone();
             let timeout = self.timing.probe_timeout;
             probes.spawn(async move {
                 let _permit = permits.acquire_owned().await;
-                let status = probe(&client, &engine, timeout).await;
+                let status = probe(&client, &engine, timeout, known).await;
                 (engine.id.clone(), status)
             });
         }
@@ -352,14 +366,23 @@ fn json_response<T: Serialize>(body: &T) -> Response {
     }
 }
 
-async fn probe(client: &HttpClient, engine: &Engine, timeout: Duration) -> EngineStatus {
-    match tokio::time::timeout(timeout, probe_http(client, engine)).await {
+async fn probe(
+    client: &HttpClient,
+    engine: &Engine,
+    timeout: Duration,
+    known_address: Option<String>,
+) -> EngineStatus {
+    match tokio::time::timeout(timeout, probe_http(client, engine, known_address)).await {
         Ok(status) => status,
         Err(_) => EngineStatus::unreachable("timed out", None),
     }
 }
 
-async fn probe_http(client: &HttpClient, engine: &Engine) -> EngineStatus {
+async fn probe_http(
+    client: &HttpClient,
+    engine: &Engine,
+    known_address: Option<String>,
+) -> EngineStatus {
     let healthz = match engine.url.join("/healthz") {
         Ok(uri) => uri,
         Err(err) => return EngineStatus::unreachable(&err, None),
@@ -391,6 +414,15 @@ async fn probe_http(client: &HttpClient, engine: &Engine) -> EngineStatus {
         Ok(uri) => engine_version(client, uri).await,
         Err(_) => None,
     };
+    let dashboard_address = match known_address {
+        Some(address) => Some(address),
+        None => match outbound::host_port(engine.url.authority(), engine.url.is_https()) {
+            Some((host, port)) => outbound::address_towards(host, port)
+                .await
+                .map(|ip| ip.to_string()),
+            None => None,
+        },
+    };
     EngineStatus {
         reachable: true,
         version,
@@ -398,6 +430,7 @@ async fn probe_http(client: &HttpClient, engine: &Engine) -> EngineStatus {
         error: None,
         latency_ms: Some(latency_ms),
         checked_at_ms: Some(now_ms()),
+        dashboard_address,
     }
 }
 
@@ -558,6 +591,8 @@ url = "https://localhost:{tls_port}"
         assert_eq!(up["public_url"], "http://192.168.1.10:6878");
         assert_eq!(up["reachable"], true);
         assert_eq!(up["version"], "1.6.0");
+        // The stub listens on loopback, so the engine would see the dashboard as 127.0.0.1.
+        assert_eq!(up["dashboard_address"], "127.0.0.1");
         assert_eq!(up["http_status"], 200);
         assert!(up["error"].is_null());
         assert!(up["latency_ms"].is_u64() && up["checked_at_ms"].is_u64());
@@ -580,6 +615,7 @@ url = "https://localhost:{tls_port}"
 
         assert_eq!(engines[3]["reachable"], false);
         assert!(engines[3]["error"].is_string());
+        assert!(engines[3]["dashboard_address"].is_null());
 
         assert_eq!(engines[4]["reachable"], true, "https engines are probed");
         assert_eq!(engines[4]["version"], "1.7.0");

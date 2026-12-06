@@ -275,9 +275,16 @@ export function parseStatus(body: unknown, fetchedAt: number): StreamStatus {
  * session restarted under the same id).
  */
 export function withUploadRate(previous: StreamStatus | undefined, next: StreamStatus) {
+  // First sample, or either sample without the counter (a start-attempt record has none):
+  // there is no interval to measure over.
   if (!previous || previous.uploaded === null || next.uploaded === null) return next;
   const elapsed = (next.fetchedAt - previous.fetchedAt) / 1000;
   const delta = next.uploaded - previous.uploaded;
+  // A clock step backwards (or two samples in the same millisecond) gives no usable interval;
+  // a counter that went down means the session was replaced under the same id, so the old
+  // sample is from a different session. Both read as unknown, and the next poll measures
+  // from this sample. The previous sample is whatever the cache held, so after a hidden tab
+  // or a failed poll the rate is the average over the longer gap, which is still correct.
   if (elapsed <= 0 || delta < 0) return next;
   return { ...next, uploadRate: delta / elapsed };
 }

@@ -34,6 +34,8 @@ export function KillDialog({
 
   const name = target ? streamName(target.entry, target.status) : "";
   const viewers = target?.status?.clients ?? target?.entry.clients ?? 0;
+  // Before a session exists the engine's DELETE answers 404 and the start attempt carries on.
+  const starting = target?.status?.phase === "resolving" || target?.status?.phase === "connecting";
 
   return (
     <AlertDialog open={target !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
@@ -47,6 +49,12 @@ export function KillDialog({
               : ""}
             . A viewer that requests it again starts a new session.
           </AlertDialogDescription>
+          {starting ? (
+            <p data-testid="kill-starting-note" className="text-sm text-warning">
+              This stream is still {target?.status?.phase}. The engine can only stop a running
+              session, so a start in progress may continue and the stream may appear again.
+            </p>
+          ) : null}
         </AlertDialogHeader>
         {kill.error ? (
           <p role="alert" className="break-words text-sm text-destructive">

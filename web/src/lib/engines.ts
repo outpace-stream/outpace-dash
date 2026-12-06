@@ -17,6 +17,11 @@ export interface Engine {
   reachable: boolean;
   /** Engine version, when known (an unreachable engine has none). */
   version: string | null;
+  /**
+   * The dashboard server's own address towards this engine: the address the engine lists for
+   * viewers that play through the dashboard. Null until known.
+   */
+  dashboardAddress: string | null;
 }
 
 export interface EngineList {
@@ -57,6 +62,7 @@ export function parseEngines(body: unknown): EngineList {
       publicUrl: optionalString(item.public_url),
       reachable: item.reachable === true,
       version: optionalString(item.version),
+      dashboardAddress: optionalString(item.dashboard_address),
     });
   }
   return { engines, configError: optionalString(raw.config_error) };

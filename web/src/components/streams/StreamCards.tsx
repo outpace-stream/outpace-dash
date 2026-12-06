@@ -30,7 +30,15 @@ export function StreamCards({
         const name = streamName(row.entry, row.status);
         const status = row.status ?? null;
         return (
-          <li key={row.entry.key} data-stream={row.entry.key}>
+          <li
+            key={row.entry.key}
+            data-stream={row.entry.key}
+            data-stale={row.stale || undefined}
+            title={
+              row.stale ? "Last known state: the engine did not answer the last check" : undefined
+            }
+            className={row.stale ? "opacity-50" : undefined}
+          >
             <button
               type="button"
               onClick={() => onOpen(row.entry.key)}

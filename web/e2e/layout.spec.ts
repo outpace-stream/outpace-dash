@@ -109,7 +109,10 @@ test.describe("phone navigation", () => {
     await page.route("**/api/engines", (route) => route.fulfill({ json: mockEnginesLong }));
     await page.goto("/streams?engine=living-room-media-server-with-a-long-id");
     await expect(page.getByTestId("scope-chip")).toContainText("Living room media server");
-    await expect(page.getByRole("alert")).toContainText("unterminated string");
+    // The Streams page may add its own engine banners; this is the config-file one.
+    await expect(
+      page.getByRole("alert").filter({ hasText: "config file is invalid" }),
+    ).toContainText("unterminated string");
     await expectNoHorizontalOverflow(page);
     await page.getByRole("button", { name: /^Engine scope:/ }).click();
     await expect(page.getByRole("menuitemradio", { name: /Second engine/ })).toBeVisible();
@@ -217,6 +220,38 @@ test.describe("streams monitor", () => {
   });
 });
 
+test.describe("desktop shell", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("the sidebar stays in view on a long page", async ({ page }) => {
+    await page.goto("/streams?engine=home");
+    await expect(page.getByRole("region", { name: "Stream detail" })).toBeVisible();
+    // Make sure the page is taller than the viewport, then scroll to the bottom.
+    await page.evaluate(() => {
+      document.getElementById("main")?.style.setProperty("min-height", "3000px");
+      window.scrollTo(0, document.documentElement.scrollHeight);
+    });
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+    const box = await page
+      .locator("aside")
+      .first()
+      .evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom, height: window.innerHeight };
+      });
+    expect(Math.round(box.top)).toBe(0);
+    expect(Math.round(box.bottom)).toBe(box.height);
+  });
+
+  test("totals draw sparklines from recent polls", async ({ page }) => {
+    await page.goto("/streams?engine=home");
+    // Two polls (3 s apart) give the first line.
+    await expect(page.locator('[data-total="download"] svg[data-sparkline]')).toBeVisible({
+      timeout: 10_000,
+    });
+  });
+});
+
 test("screenshots", async ({ page }) => {
   test.skip(!process.env.SCREENSHOTS, "set SCREENSHOTS=1 to capture PR screenshots");
   const dir = "test-results/screenshots";
@@ -229,7 +264,7 @@ test("screenshots", async ({ page }) => {
     await page.goto("/streams");
     await expect(page.getByTestId("scope-chip")).toContainText("All engines (3)");
     await expect(page.getByRole("table", { name: "Streams" }).getByText("28 (9)")).toBeVisible();
-    await page.waitForTimeout(3500);
+    await page.waitForTimeout(10_000);
     await page.screenshot({ path: `${dir}/streams-desktop-${theme}.png`, fullPage: true });
     await page.setViewportSize({ width: 360, height: 760 });
     await page.goto("/streams");
@@ -238,6 +273,8 @@ test("screenshots", async ({ page }) => {
   }
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/streams?engine=nas");
+  await expect(page.getByTestId("stream-failure")).toBeVisible();
+  await page.screenshot({ path: `${dir}/streams-desktop-failed.png`, fullPage: true });
   await page
     .getByRole("region", { name: "Stream detail" })
     .getByRole("tab", { name: /Viewers/ })

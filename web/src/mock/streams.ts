@@ -238,6 +238,10 @@ export function mockEngineAnswer(
             }
           : {}),
         ...stream.status,
+        // A gentle wobble so the sparklines have something to draw.
+        ...(typeof stream.status.bitrate === "number"
+          ? { bitrate: Math.round(stream.status.bitrate * (1 + 0.15 * Math.sin(nowS / 9))) }
+          : {}),
       },
     };
   }

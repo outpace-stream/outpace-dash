@@ -1,5 +1,5 @@
 import { TriangleAlert } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { KillDialog } from "@/components/streams/KillDialog";
 import { StreamCards } from "@/components/streams/StreamCards";
@@ -10,18 +10,20 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { type Engine, useEngines } from "@/lib/engines";
 import { formatBytes, formatCount, formatRate } from "@/lib/format";
+import { emptyHistory, pushSample, type TotalsHistory } from "@/lib/history";
 import { type EngineState, type StreamRow, useMonitor } from "@/lib/monitor";
 import { useEngineScope } from "@/lib/scope";
 import type { MonitorTotals } from "@/lib/streams";
 import { PageHeader, sectionFor } from "@/pages/SectionPage";
 
-export function monitorTotals(totals: MonitorTotals): Total[] {
+export function monitorTotals(totals: MonitorTotals, history?: TotalsHistory): Total[] {
   return [
     {
       key: "download",
       label: "Download",
       value: totals.download === null ? null : formatRate(totals.download),
       sparkline: true,
+      history: history?.download,
       phone: true,
     },
     {
@@ -29,6 +31,7 @@ export function monitorTotals(totals: MonitorTotals): Total[] {
       label: "Upload",
       value: totals.upload === null ? null : formatRate(totals.upload),
       sparkline: true,
+      history: history?.upload,
       phone: true,
     },
     {
@@ -79,8 +82,10 @@ function EngineBanners({ engines }: { engines: EngineState[] }) {
           <div className="min-w-0">
             <p className="font-medium break-words">{state.engine.name} is not answering</p>
             <p className="break-words text-muted-foreground">
-              {state.error?.message}. Its streams are missing from this view; other engines keep
-              updating.
+              {state.error?.message}.{" "}
+              {state.stale
+                ? "Its last known streams are shown dimmed and are removed if the next check fails too; other engines keep updating."
+                : "Its streams are missing from this view; other engines keep updating."}
             </p>
           </div>
         </div>
@@ -100,11 +105,34 @@ function Notice({ title, description }: { title: string; description: string }) 
   );
 }
 
-function Monitor({ engines, showEngine }: { engines: Engine[]; showEngine: boolean }) {
+function Monitor({
+  engines,
+  showEngine,
+  scope,
+  store,
+}: {
+  engines: Engine[];
+  showEngine: boolean;
+  /** Engine id, or `all`: the sparkline history key. */
+  scope: string;
+  store: Map<string, TotalsHistory>;
+}) {
   const [selected, setSelected] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [killTarget, setKillTarget] = useState<StreamRow | null>(null);
   const monitor = useMonitor(engines, selected);
+  const [history, setHistory] = useState<TotalsHistory>(() => store.get(scope) ?? emptyHistory());
+  const { download, upload } = monitor.totals;
+  const { updatedAt } = monitor;
+  useEffect(() => {
+    // One sample per poll (pushSample skips answers from the same poll), kept per scope.
+    if (updatedAt === 0) return;
+    setHistory((current) => {
+      const next = pushSample(current, { download, upload }, Date.now());
+      if (next !== current) store.set(scope, next);
+      return next;
+    });
+  }, [updatedAt, download, upload, scope, store]);
 
   // Desktop keeps a stream selected: the chosen one while it runs, else the first.
   const selectedRow =
@@ -113,6 +141,11 @@ function Monitor({ engines, showEngine }: { engines: Engine[]; showEngine: boole
   // The phone sheet shows only the stream that was tapped, never a fallback: once that stream
   // is gone the sheet closes instead of showing another stream's Kill button.
   const sheetRow = monitor.rows.find((row) => row.entry.key === selected) ?? null;
+  const sheetGone = sheetOpen && sheetRow === null && !monitor.loading;
+  useEffect(() => {
+    // Without this the sheet would reopen if a stream with the same key came back later.
+    if (sheetGone) setSheetOpen(false);
+  }, [sheetGone]);
 
   let body: ReactNode;
   if (monitor.loading) {
@@ -186,7 +219,7 @@ function Monitor({ engines, showEngine }: { engines: Engine[]; showEngine: boole
 
   return (
     <>
-      <TotalsStrip totals={monitorTotals(monitor.totals)} />
+      <TotalsStrip totals={monitorTotals(monitor.totals, history)} />
       <EngineBanners engines={monitor.engines} />
       {body}
       <KillDialog
@@ -202,6 +235,8 @@ function Monitor({ engines, showEngine }: { engines: Engine[]; showEngine: boole
 
 /** The Streams section: totals, every stream in scope, and the selected stream's detail. */
 export function StreamsPage() {
+  // Sparkline history per scope, kept while this page is open (bounded: one entry per scope).
+  const historyStore = useRef(new Map<string, TotalsHistory>());
   const section = sectionFor("/streams");
   const engines = useEngines();
   const { engineId } = useEngineScope();
@@ -239,7 +274,16 @@ export function StreamsPage() {
       </>
     );
   } else {
-    content = <Monitor engines={inScope} showEngine={engineId === null} />;
+    // Keyed by scope: switching engines starts that scope's own selection and history.
+    content = (
+      <Monitor
+        key={engineId ?? "all"}
+        engines={inScope}
+        showEngine={engineId === null}
+        scope={engineId ?? "all"}
+        store={historyStore.current}
+      />
+    );
   }
 
   return (

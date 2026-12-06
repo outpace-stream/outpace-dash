@@ -27,11 +27,13 @@ function FieldGroup({ title, fields }: { title: string; fields: Field[] }) {
       <h3 className="mb-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
         {title}
       </h3>
-      <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-sm">
+      {/* Labels keep at least 7rem; long values truncate (with a title) instead of squeezing them. */}
+      <dl className="grid grid-cols-[minmax(7rem,1fr)_minmax(0,auto)] gap-x-3 gap-y-1 text-sm">
         {fields.map((field) => (
           <div key={field.label} className="contents">
             <dt className="min-w-0 break-words text-muted-foreground">{field.label}</dt>
             <dd
+              title={typeof field.value === "string" ? field.value : undefined}
               className={cn(
                 "min-w-0 truncate text-right tabular-nums",
                 field.tone === "warn" && "text-warning",
@@ -68,130 +70,139 @@ function Overview({ row }: { row: StreamRow }) {
   const metadata = status.metadata ?? row.entry.metadata;
   const failure = status.error;
   return (
-    <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-      <FieldGroup
-        title="Session"
-        fields={[
-          { label: "Phase", value: status.phaseRaw ?? NONE },
-          {
-            label: "Failure",
-            value: failure ? (
-              <span title={failure.message}>
-                <code className="font-mono">{failure.code}</code>
-                {failure.message ? ` · ${failure.message}` : ""}
-              </span>
-            ) : (
-              NONE
-            ),
-            tone: failure ? "bad" : undefined,
-          },
-          { label: "End reason", value: status.reason ?? NONE },
-          {
-            label: "Stalled",
-            value: yesNo(status.stalled),
-            tone: status.stalled ? "warn" : undefined,
-          },
-          { label: "Output idle", value: formatMs(status.idleMs) },
-          {
-            label: "Engine sessions",
-            value:
-              status.occupiedSessions === null
-                ? NONE
-                : `${status.occupiedSessions} / ${status.maxSessions ?? "unlimited"}`,
-          },
-        ]}
-      />
-      <FieldGroup
-        title="Transfer"
-        fields={[
-          { label: "Peers", value: formatCount(status.peers) },
-          { label: "Peers served", value: formatCount(status.peersServed) },
-          { label: "Download", value: formatRate(downloadRate(status)) },
-          { label: "Upload", value: formatRate(status.uploadRate) },
-          { label: "Uploaded", value: formatBytes(status.uploaded) },
-          { label: "Network path", value: status.networkPath ?? NONE },
-        ]}
-      />
-      <FieldGroup
-        title="Playback"
-        fields={[
-          { label: "Measured rate", value: formatBitrate(status.bitrate) },
-          { label: "Advertised bitrate", value: formatBitrate(metadata.bitrate) },
-          { label: "Buffer", value: formatMs(status.bufferMs) },
-          { label: "Behind live", value: formatLag(lag) },
-          {
-            label: "Cursor / head",
-            value:
-              status.livepos?.pos == null
-                ? NONE
-                : `${status.livepos.pos} / ${formatCount(status.livepos.head)}`,
-          },
-          {
-            label: "Live window",
-            value:
-              status.livepos?.liveFirst == null || status.livepos.liveLast == null
-                ? NONE
-                : `${status.livepos.liveFirst}–${status.livepos.liveLast}`,
-          },
-          {
-            label: "Buffered pieces",
-            value:
-              status.livepos?.bufferPieces == null
-                ? NONE
-                : `${status.livepos.bufferPieces}${status.livepos.bufferComplete === false ? " (measuring)" : ""}`,
-          },
-          {
-            label: "Lag (pieces)",
-            value:
-              lag?.headPieces == null
-                ? NONE
-                : `${lag.headPieces} head, ${formatCount(lag.requestPieces)} request`,
-          },
-          {
-            label: "Audio normalization",
-            value: status.normalization
-              ? `${status.normalization.state}${status.normalization.failure ? ` (${status.normalization.failure})` : ""}`
-              : "off",
-            tone:
-              status.normalization?.state === "failed"
-                ? "bad"
-                : status.normalization?.state === "recovering"
-                  ? "warn"
-                  : undefined,
-          },
-        ]}
-      />
-      <FieldGroup
-        title="Recovery & source"
-        fields={[
-          {
-            label: "Reconnects",
-            value: formatCount(recovery?.upstreamReconnects ?? null),
-          },
-          { label: "Stale teardowns", value: formatCount(recovery?.staleTeardowns ?? null) },
-          {
-            label: "Evicted gaps",
-            value: formatCount(recovery?.skippedEvictedGaps ?? null),
-          },
-          { label: "Signature rejects", value: formatCount(recovery?.signatureRejects ?? null) },
-          { label: "Upstreams", value: formatCount(recovery?.activeUpstreams ?? null) },
-          {
-            label: "Resolved by",
-            value: status.resolution?.source
-              ? `${status.resolution.source}${status.resolution.namespace ? ` · ${status.resolution.namespace}` : ""}${
-                  status.resolution.savedAgeS !== null
-                    ? ` · saved copy, ${formatSeconds(status.resolution.savedAgeS)} old`
-                    : ""
-                }`
-              : NONE,
-            tone: status.resolution?.savedAgeS != null ? "warn" : undefined,
-          },
-          {
-            label: "Categories",
-            value: metadata.categories.length > 0 ? metadata.categories.join(", ") : NONE,
-          },
-        ]}
-      />
+    <div className="flex min-w-0 flex-col gap-4">
+      {failure ? (
+        <div
+          data-testid="stream-failure"
+          className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
+        >
+          <p className="font-medium text-destructive">
+            Start failed: <code className="font-mono">{failure.code}</code>
+          </p>
+          {failure.message ? (
+            <p className="break-words text-muted-foreground">{failure.message}</p>
+          ) : null}
+        </div>
+      ) : null}
+      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+        <FieldGroup
+          title="Session"
+          fields={[
+            { label: "Phase", value: status.phaseRaw ?? NONE },
+            {
+              label: "Failure",
+              // The code only; the full message is in the callout above the groups.
+              value: failure ? <code className="font-mono">{failure.code}</code> : NONE,
+              tone: failure ? "bad" : undefined,
+            },
+            { label: "End reason", value: status.reason ?? NONE },
+            {
+              label: "Stalled",
+              value: yesNo(status.stalled),
+              tone: status.stalled ? "warn" : undefined,
+            },
+            { label: "Output idle", value: formatMs(status.idleMs) },
+            {
+              label: "Engine sessions",
+              value:
+                status.occupiedSessions === null
+                  ? NONE
+                  : `${status.occupiedSessions} / ${status.maxSessions ?? "unlimited"}`,
+            },
+          ]}
+        />
+        <FieldGroup
+          title="Transfer"
+          fields={[
+            { label: "Peers", value: formatCount(status.peers) },
+            { label: "Peers served", value: formatCount(status.peersServed) },
+            { label: "Download", value: formatRate(downloadRate(status)) },
+            { label: "Upload", value: formatRate(status.uploadRate) },
+            { label: "Uploaded", value: formatBytes(status.uploaded) },
+            { label: "Network path", value: status.networkPath ?? NONE },
+          ]}
+        />
+        <FieldGroup
+          title="Playback"
+          fields={[
+            { label: "Measured rate", value: formatBitrate(status.bitrate) },
+            { label: "Advertised bitrate", value: formatBitrate(metadata.bitrate) },
+            { label: "Buffer", value: formatMs(status.bufferMs) },
+            { label: "Behind live", value: formatLag(lag) },
+            {
+              label: "Cursor / head",
+              value:
+                status.livepos?.pos == null
+                  ? NONE
+                  : `${status.livepos.pos} / ${formatCount(status.livepos.head)}`,
+            },
+            {
+              label: "Live window",
+              value:
+                status.livepos?.liveFirst == null || status.livepos.liveLast == null
+                  ? NONE
+                  : `${status.livepos.liveFirst}–${status.livepos.liveLast}`,
+            },
+            {
+              label: "Buffered pieces",
+              value:
+                status.livepos?.bufferPieces == null
+                  ? NONE
+                  : `${status.livepos.bufferPieces}${status.livepos.bufferComplete === false ? " (measuring)" : ""}`,
+            },
+            {
+              label: "Lag, head / request",
+              value:
+                lag?.headPieces == null
+                  ? NONE
+                  : `${lag.headPieces} / ${formatCount(lag.requestPieces)} pc`,
+            },
+            {
+              label: "Audio normalization",
+              value: status.normalization
+                ? `${status.normalization.state}${status.normalization.failure ? ` (${status.normalization.failure})` : ""}`
+                : "not active",
+              tone:
+                status.normalization?.state === "failed"
+                  ? "bad"
+                  : status.normalization?.state === "recovering"
+                    ? "warn"
+                    : undefined,
+            },
+          ]}
+        />
+        <FieldGroup
+          title="Recovery & source"
+          fields={[
+            {
+              label: "Reconnects",
+              value: formatCount(recovery?.upstreamReconnects ?? null),
+            },
+            { label: "Stale teardowns", value: formatCount(recovery?.staleTeardowns ?? null) },
+            {
+              label: "Evicted gaps",
+              value: formatCount(recovery?.skippedEvictedGaps ?? null),
+            },
+            { label: "Signature rejects", value: formatCount(recovery?.signatureRejects ?? null) },
+            { label: "Upstreams", value: formatCount(recovery?.activeUpstreams ?? null) },
+            {
+              label: "Resolved by",
+              value: status.resolution?.source
+                ? `${status.resolution.source}${status.resolution.namespace ? ` · ${status.resolution.namespace}` : ""}${
+                    status.resolution.savedAgeS !== null
+                      ? ` · saved copy, ${formatSeconds(status.resolution.savedAgeS)} old`
+                      : ""
+                  }`
+                : NONE,
+              tone: status.resolution?.savedAgeS != null ? "warn" : undefined,
+            },
+            {
+              label: "Categories",
+              value: metadata.categories.length > 0 ? metadata.categories.join(", ") : NONE,
+            },
+          ]}
+        />
+      </div>
     </div>
   );
 }
@@ -208,6 +219,7 @@ function Viewers({ row }: { row: StreamRow }) {
   const viewers = row.status?.viewers ?? row.entry.viewers;
   const count = row.status?.clients ?? row.entry.clients;
   const now = row.status?.fetchedAt ?? Date.now();
+  const own = row.engine.dashboardAddress;
   if (count === 0) {
     return <p className="text-sm text-muted-foreground">No viewers are attached to this stream.</p>;
   }
@@ -223,8 +235,19 @@ function Viewers({ row }: { row: StreamRow }) {
               key={index}
               className="flex min-w-0 items-center justify-between gap-3 px-3 py-2 text-sm"
             >
-              <span className="min-w-0 truncate font-mono">
-                {viewer.address ?? "unknown address"}
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 truncate font-mono">
+                  {viewer.address ?? "unknown address"}
+                </span>
+                {own !== null && viewer.address === own ? (
+                  <span
+                    data-own-viewer
+                    className="shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary"
+                    title="Playing through this dashboard (the engine sees the dashboard server's address)"
+                  >
+                    this dashboard
+                  </span>
+                ) : null}
               </span>
               <span className="shrink-0 text-xs text-muted-foreground" title={time.absolute}>
                 {time.relative}
@@ -239,8 +262,10 @@ function Viewers({ row }: { row: StreamRow }) {
         </p>
       ) : null}
       <p className="text-xs text-muted-foreground">
-        Addresses are the TCP peers the engine sees. Viewers that play through this dashboard show
-        the dashboard server's address.
+        Addresses are the TCP peers the engine sees.{" "}
+        {own !== null
+          ? `Viewers playing through this dashboard show its address (${own}) and are marked.`
+          : "Viewers playing through this dashboard show the dashboard server's address."}
       </p>
     </div>
   );

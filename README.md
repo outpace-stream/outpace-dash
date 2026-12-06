@@ -148,7 +148,8 @@ Other methods return 405. Unknown `/api/*` paths return 404. Every route answers
       "error": null,
       "http_status": 200,
       "latency_ms": 2,
-      "checked_at_ms": 1796400001000
+      "checked_at_ms": 1796400001000,
+      "dashboard_address": "172.18.0.3"
     }
   ],
   "config_error": null,
@@ -169,6 +170,12 @@ Other methods return 405. Unknown `/api/*` paths return 404. Every route answers
   engine's `GET /engine` (`null` on engines without that route). `error` says why an engine is
   unreachable (for example `timed out`, a TLS certificate error, or an HTTP 403 hint about
   the engine's `OUTPACE_ALLOWED_HOSTS`), or `not checked yet` before its first probe.
+- `dashboard_address` is this server's own address towards the engine, which the engine lists
+  as the address of viewers playing through the dashboard (the Streams page marks them "this
+  dashboard"). It is the local end of a UDP socket connected to the engine (no packet is sent),
+  worked out on the first successful probe and kept until the config reloads; `null` while the
+  engine is unreachable. NAT, Docker port publishing or a reverse proxy between the dashboard
+  and the engine can make the engine see a different address.
 - Probes run only when this route is requested, never in the background. Results are reused for
   5 seconds; after that, requests keep answering from the cache while one refresh probes the
   stale engines (at most 8 at a time, 2 seconds each, 6 seconds in all), so a hung engine never

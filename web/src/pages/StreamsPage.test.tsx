@@ -42,7 +42,7 @@ describe("Streams monitor", () => {
     expect(within(table()).getByText("Failed")).toBeInTheDocument();
     expect(within(table()).getByText("Recovering")).toBeInTheDocument();
 
-    await waitFor(() => expect(total("download")).toHaveTextContent("3.3 MB/s"));
+    await waitFor(() => expect(total("download")).toHaveTextContent(/^Download\d+(\.\d)? MB\/s/));
     expect(total("peers")).toHaveTextContent("34");
     expect(total("peers")).toHaveTextContent("11 served");
     // NAS has no session limit, so the sum has none either.
@@ -79,8 +79,9 @@ describe("Streams monitor", () => {
     stubApi();
     renderApp("/streams?engine=nas");
     const detail = await screen.findByRole("region", { name: "Stream detail" });
-    await waitFor(() => expect(within(detail).getByText("no_peers")).toBeInTheDocument());
-    expect(within(detail).getByText(/no peer is sharing this stream/)).toBeInTheDocument();
+    const failure = await within(detail).findByTestId("stream-failure");
+    expect(failure).toHaveTextContent("Start failed: no_peers");
+    expect(failure).toHaveTextContent("no peer is sharing this stream");
 
     const viewersTab = within(detail).getByRole("tab", { name: /Viewers/ });
     fireEvent.mouseDown(viewersTab);
@@ -215,11 +216,11 @@ describe("Streams monitor", () => {
       vi.useRealTimers();
     });
 
-    it("drops a failing engine's rows and shows its banner, keeping the others", async () => {
-      let nasDown = false;
-      stubApi({
+    it("marks a failing engine's rows stale, then drops them, backing off its polling", async () => {
+      let homeDown = false;
+      const fetchMock = stubApi({
         engine: (_method, url) =>
-          nasDown && url.startsWith("/e/nas/")
+          homeDown && url.startsWith("/e/home/")
             ? Response.json(
                 { error: { code: "engine_unreachable", message: "connection reset" } },
                 { status: 502 },
@@ -227,12 +228,37 @@ describe("Streams monitor", () => {
             : undefined,
       });
       renderApp("/streams");
-      await waitFor(() => expect(within(table()).getByText("NAS")).toBeInTheDocument());
-      nasDown = true;
+      await waitFor(() => expect(within(table()).getByText("28 (9)")).toBeInTheDocument());
+      await waitFor(() => expect(total("peers")).toHaveTextContent("34"));
+      const calls = (path: string) => fetchMock.mock.calls.filter(([url]) => url === path).length;
+
+      homeDown = true;
       await act(() => vi.advanceTimersByTimeAsync(3_100));
-      await waitFor(() => expect(within(table()).queryByText("NAS")).toBeNull());
-      expect(screen.getByText("NAS is not answering")).toBeInTheDocument();
-      expect(within(table()).getByText("28 (9)")).toBeInTheDocument();
+      // One failed poll: rows stay, dimmed, and their old statuses leave the totals.
+      await waitFor(() =>
+        expect(screen.getByText("Home server is not answering")).toBeInTheDocument(),
+      );
+      const stale = document.querySelectorAll('tr[data-stale="true"]');
+      expect(stale.length).toBe(3);
+      expect(screen.getByText(/last known streams are shown dimmed/)).toBeInTheDocument();
+      await waitFor(() => expect(total("peers")).toHaveTextContent("0"));
+
+      // Backoff: no list poll at the normal interval, and no /engine poll while failing.
+      const lists = calls("/e/home/streams");
+      const summaries = calls("/e/home/engine");
+      await act(() => vi.advanceTimersByTimeAsync(6_000));
+      expect(calls("/e/home/streams")).toBe(lists);
+      expect(calls("/e/home/engine")).toBe(summaries);
+      expect(within(table()).getByText("NAS")).toBeInTheDocument();
+
+      // The retry at 15 s fails too: the rows are dropped.
+      await act(() => vi.advanceTimersByTimeAsync(9_500));
+      expect(calls("/e/home/streams")).toBe(lists + 1);
+      await waitFor(() => expect(within(table()).queryByText("28 (9)")).toBeNull());
+      expect(document.querySelector('[data-engine-error="home"]')).toHaveTextContent(
+        "Its streams are missing from this view",
+      );
+      expect(within(table()).getByText("NAS")).toBeInTheDocument();
     });
 
     it("polls the default-selected stream every 2 seconds and the others every 3", async () => {
@@ -247,5 +273,59 @@ describe("Streams monitor", () => {
       expect(count(ENCODED)).toBeGreaterThan(first);
       expect(count("ih%3A0123456789abcdef0123456789abcdef01234567")).toBe(other);
     });
+  });
+
+  it("marks viewers playing through this dashboard", async () => {
+    stubApi();
+    renderApp("/streams?engine=home");
+    const detail = await screen.findByRole("region", { name: "Stream detail" });
+    const viewersTab = within(detail).getByRole("tab", { name: /Viewers/ });
+    fireEvent.mouseDown(viewersTab);
+    fireEvent.click(viewersTab);
+    const list = await within(detail).findByRole("list", { name: "Viewers" });
+    const marked = list.querySelectorAll("[data-own-viewer]");
+    expect(marked).toHaveLength(1);
+    expect(marked[0]?.closest("li")).toHaveTextContent("172.18.0.3");
+    expect(within(detail).getByText(/show its address \(172\.18\.0\.3\)/)).toBeInTheDocument();
+  });
+
+  it("warns that a start in progress may continue when killing a resolving stream", async () => {
+    stubApi();
+    renderApp("/streams?engine=home");
+    const kill = await within(await screen.findByRole("table", { name: "Streams" })).findByRole(
+      "button",
+      { name: "Kill demo-broadcast" },
+    );
+    await waitFor(() => expect(within(table()).getByText("Resolving")).toBeInTheDocument());
+    fireEvent.click(kill);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByTestId("kill-starting-note")).toHaveTextContent("still resolving");
+  });
+
+  it("shows normalization as not active when the engine reports none", async () => {
+    stubApi();
+    renderApp("/streams?engine=home");
+    const detail = await screen.findByRole("region", { name: "Stream detail" });
+    await waitFor(() => expect(within(detail).getByText("not active")).toBeInTheDocument());
+  });
+
+  it("closes the sheet when its stream disappears from the list", async () => {
+    let gone = false;
+    stubApi({
+      engine: (_method, url) => {
+        if (!gone || url !== "/e/nas/streams") return undefined;
+        return Response.json({ streams: [] });
+      },
+    });
+    renderApp("/streams?engine=nas");
+    const cards = await screen.findByRole("list", { name: "Streams" });
+    fireEvent.click(await within(cards).findByRole("button", { name: /^Synthetic channel A/ }));
+    await screen.findByRole("dialog", { name: "Stream detail" });
+    gone = true;
+    // The next list poll (3 s) no longer has the stream.
+    await waitFor(
+      () => expect(screen.queryByRole("dialog", { name: "Stream detail" })).toBeNull(),
+      { timeout: 5_000 },
+    );
   });
 });
