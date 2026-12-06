@@ -5,6 +5,7 @@ import { formatMs, NONE } from "@/lib/format";
 import { LIST_INTERVAL_MS, SELECTED_INTERVAL_MS, type StreamRow } from "@/lib/monitor";
 import {
   describeWindow,
+  inFlightSummary,
   markerIndex,
   PIECE_STATE_HINTS,
   PIECE_STATE_LABELS,
@@ -206,9 +207,7 @@ function range(first: number | null, last: number | null): string {
 }
 
 function Bounds({ window }: { window: PieceWindow }) {
-  const requested = [...window.inFlight.values()];
-  const multi = requested.filter((peers) => peers > 1).length;
-  const unassigned = requested.filter((peers) => peers === 0).length;
+  const { inFlight, multi, unassigned } = inFlightSummary(window);
   const fields: [string, ReactNode, string?][] = [
     ["Window", range(window.from, window.to), "Pieces described by the strip"],
     ["Playback position", piece(window.pos), "The next piece Outpace outputs"],
@@ -219,9 +218,9 @@ function Bounds({ window }: { window: PieceWindow }) {
     ["Peers advertise", range(window.liveFirst, window.liveLast), "Range the unchoked peers hold"],
     [
       "In flight",
-      requested.length === 0
+      inFlight === 0
         ? "0"
-        : `${requested.length}${multi ? `, ${multi} from 2+ peers` : ""}${
+        : `${inFlight}${multi ? `, ${multi} from 2+ peers` : ""}${
             unassigned ? `, ${unassigned} unassigned` : ""
           }`,
       "Requested pieces, and how many peers hold a request for them",

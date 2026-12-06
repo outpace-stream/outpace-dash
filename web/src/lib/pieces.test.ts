@@ -80,14 +80,35 @@ describe("markers and summary", () => {
     expect(markerIndex(window, null)).toBeNull();
   });
 
-  it("describes the window in words", () => {
-    const window = parsePieceWindow({ ...doc, window: { ...doc.window, truncated: true } });
+  it("describes every state count, bound, marker, in-flight count, truncation and age", () => {
+    const window = parsePieceWindow(doc);
     if (!window) throw new Error("no window");
     const text = describeWindow(window);
-    expect(text).toContain("Pieces 1184 to 1215: 16 played, 7 held, 5 requested, 4 missing.");
+    expect(text).toContain(
+      "Pieces 1184 to 1215: 16 played, 7 held, 5 requested, 4 missing, 0 evicted.",
+    );
     expect(text).toContain("Playback position 1200, 6 held pieces ready after it.");
+    expect(text).toContain("Delivered 1199.");
     expect(text).toContain("Live head 1214.");
-    expect(text).toContain("truncated");
-    expect(text).not.toContain("evicted");
+    expect(text).toContain("Request head 1215.");
+    expect(text).toContain("Peers advertise 1100 to 1214.");
+    expect(text).toContain("5 in flight, 1 from 2 or more peers, 0 unassigned.");
+    expect(text).toContain("The window reaches the request head.");
+    expect(text).toContain("Snapshot 40 ms old.");
+  });
+
+  it("describes missing fields and truncation", () => {
+    const window = parsePieceWindow({
+      window: { from: 10, to: 12, pos: 11, states: "phr", truncated: true, in_flight: [[12, 0]] },
+    });
+    if (!window) throw new Error("no window");
+    const text = describeWindow(window);
+    expect(text).toContain("Delivered none yet.");
+    expect(text).toContain("Live head unknown.");
+    expect(text).toContain("Request head unknown.");
+    expect(text).toContain("Peers advertise no range.");
+    expect(text).toContain("1 in flight, 0 from 2 or more peers, 1 unassigned.");
+    expect(text).toContain("The window is truncated before the request head.");
+    expect(text).toContain("Snapshot age unknown.");
   });
 });

@@ -607,6 +607,16 @@ describe("Streams monitor", () => {
       openTab(detail, /Pieces/);
       const strip = await within(detail).findByTestId("piece-strip");
       expect(strip).toHaveAccessibleDescription(/^Pieces \d+ to \d+: 16 played, /);
+      for (const part of [
+        /2 evicted\./,
+        /Delivered \d+\./,
+        /Request head \d+\./,
+        /Peers advertise \d+ to \d+\./,
+        /\d+ in flight, \d+ from 2 or more peers, \d+ unassigned\./,
+        /Snapshot \d+ ms old\./,
+      ]) {
+        expect(strip).toHaveAccessibleDescription(part);
+      }
       expect(strip.querySelectorAll("[data-state]")).toHaveLength(112);
       expect(strip.querySelectorAll('[data-state="evicted"]')).toHaveLength(2);
       // One tab stop, on the playback position; arrows move it and the readout follows.

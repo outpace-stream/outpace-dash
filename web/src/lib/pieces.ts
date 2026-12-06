@@ -146,14 +146,40 @@ export function readyAhead(window: PieceWindow): number {
 
 /** One sentence for screen readers: the strip itself is colors only. */
 export function describeWindow(window: PieceWindow): string {
-  const counts = PIECE_STATES.filter((state) => window.counts[state] > 0)
-    .map((state) => `${window.counts[state]} ${PIECE_STATE_LABELS[state]}`)
-    .join(", ");
-  const parts = [
-    `Pieces ${window.from} to ${window.to}: ${counts || "none described"}.`,
+  const unknown = "unknown";
+  const counts = PIECE_STATES.map(
+    (state) => `${window.counts[state]} ${PIECE_STATE_LABELS[state]}`,
+  ).join(", ");
+  const { inFlight: total, multi, unassigned } = inFlightSummary(window);
+  const peers =
+    window.liveFirst === null || window.liveLast === null
+      ? "Peers advertise no range."
+      : `Peers advertise ${window.liveFirst} to ${window.liveLast}.`;
+  return [
+    `Pieces ${window.from} to ${window.to}: ${counts}.`,
     `Playback position ${window.pos}, ${readyAhead(window)} held pieces ready after it.`,
-  ];
-  if (window.head !== null) parts.push(`Live head ${window.head}.`);
-  if (window.truncated) parts.push("The window is truncated before the request head.");
-  return parts.join(" ");
+    `Delivered ${window.delivered ?? "none yet"}.`,
+    `Live head ${window.head ?? unknown}.`,
+    `Request head ${window.last ?? unknown}.`,
+    peers,
+    `${total} in flight, ${multi} from 2 or more peers, ${unassigned} unassigned.`,
+    window.truncated
+      ? "The window is truncated before the request head."
+      : "The window reaches the request head.",
+    `Snapshot ${window.ageMs === null ? "age unknown" : `${window.ageMs} ms old`}.`,
+  ].join(" ");
+}
+
+/** Requested pieces, and how many of them 2+ peers or no peer hold a request for. */
+export function inFlightSummary(window: PieceWindow): {
+  inFlight: number;
+  multi: number;
+  unassigned: number;
+} {
+  const peers = [...window.inFlight.values()];
+  return {
+    inFlight: peers.length,
+    multi: peers.filter((count) => count > 1).length,
+    unassigned: peers.filter((count) => count === 0).length,
+  };
 }
