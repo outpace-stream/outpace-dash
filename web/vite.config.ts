@@ -3,7 +3,6 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
-import { mockPlayApi } from "./src/mock/play-plugin.ts";
 import { mockApi } from "./src/mock/vite-plugin.ts";
 
 // OUTPACE_DASH_MOCK=1 serves synthetic /api/engines and /healthz (dev and preview only).
@@ -12,7 +11,7 @@ const mock = process.env.OUTPACE_DASH_MOCK === "1";
 const backend = "http://127.0.0.1:8080";
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), ...(mock ? [mockApi(), mockPlayApi()] : [])],
+  plugins: [react(), tailwindcss(), ...(mock ? [mockApi()] : [])],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),

@@ -1,13 +1,13 @@
 /**
- * Synthetic engine answers for the Play page: `GET /engine` feature flags, `GET /search`,
- * `POST /streams/{network}/{id}`, its status, and the HLS manifest. Served by the Vite dev and
- * preview servers when `OUTPACE_DASH_MOCK=1`; never bundled into the app. Only the placeholder id
- * appears here (see identifier hygiene in AGENTS.md).
+ * Synthetic engine answers for the Play page: the feature flags it reads from `GET /engine`,
+ * `GET /search`, `POST /streams/{network}/{id}`, a started stream's status, and the HLS manifest.
+ * Dispatched by `answer.ts`; never bundled into the app. Only the placeholder id appears here (see
+ * identifier hygiene in AGENTS.md).
  *
  * - `home`: search on; a started stream walks resolving, connecting, buffering, playing over a few
  *   seconds; its manifest answers 503 (HLS not ready), so the player stays in its loading state.
  * - `nas`: search off; every stream is an external HLS origin (409 on start, 502 on the manifest).
- * - `office`: unreachable (502 `engine_unreachable`).
+ * - `office` (unreachable) and the rest are left to the other mocks.
  */
 
 export const PLACEHOLDER_ID = "0123456789abcdef0123456789abcdef01234567";
@@ -22,15 +22,14 @@ export interface MockAnswer {
 
 const started = new Map<string, number>();
 
-function features(search: boolean) {
+/** The `features` fields the Play page reads, merged into each engine's `GET /engine` summary. */
+export function playFeatures(engineId: string): Record<string, unknown> | null {
+  if (engineId !== "home" && engineId !== "nas") return null;
   return {
-    version: "1.5.0",
-    features: {
-      search,
-      cast: false,
-      managed_hls: false,
-      audio_normalization: { enabled: false, hls: false, live: false },
-    },
+    search: engineId === "home",
+    cast: false,
+    managed_hls: false,
+    audio_normalization: { enabled: false, hls: false, live: false },
   };
 }
 
@@ -84,19 +83,15 @@ function error(status: number, code: string, message: string): MockAnswer {
   return { status, body: { error: { code, message } } };
 }
 
-/** The answer for one request, or null when this mock does not handle it. */
+/** The answer for one request, or null when this mock does not handle it (`/engine` included). */
 export function mockPlayAnswer(method: string, url: string): MockAnswer | null {
   const [path = "", search = ""] = url.split("?");
   const match = /^\/e\/([a-z0-9-]+)\/(.+)$/.exec(path);
   if (!match) return null;
   const [, engine = "", route = ""] = match;
-  if (engine === "office") {
-    return error(502, "engine_unreachable", "the engine could not be reached");
-  }
   if (engine !== "home" && engine !== "nas") return null;
   const origin = engine === "nas";
 
-  if (route === "engine" && method === "GET") return { status: 200, body: features(!origin) };
   if (route === "search" && method === "GET") {
     if (origin) return { status: 404, body: "not found", contentType: "text/plain" };
     const query = new URLSearchParams(search).get("query") ?? "";
@@ -112,9 +107,8 @@ export function mockPlayAnswer(method: string, url: string): MockAnswer | null {
 
   if (suffix === "/status" && method === "GET") {
     const at = started.get(key);
-    return at === undefined
-      ? { status: 404, body: "not found", contentType: "text/plain" }
-      : { status: 200, body: statusBody(canonical, at) };
+    // Streams this page never started are the Streams monitor mock's.
+    return at === undefined ? null : { status: 200, body: statusBody(canonical, at) };
   }
   if (suffix === ".m3u8" && method === "GET") {
     if (origin) {
