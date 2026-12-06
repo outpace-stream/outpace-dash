@@ -17,7 +17,10 @@ interface Shape {
   ahead: number;
   /** Held pieces right after `pos`. */
   held: number;
-  /** Evicted pieces at the start of the played span (a peer window moved on). */
+  /**
+   * Evicted pieces right after the held run: pieces at or after `pos` that no connected peer
+   * holds any more (everything behind `pos` is played).
+   */
   evicted: number;
 }
 
@@ -26,7 +29,7 @@ const SHAPES: Record<string, Shape> = {
     played: 16,
     ahead: 96,
     held: 18,
-    evicted: 0,
+    evicted: 2,
   },
   "home ace ih:0123456789abcdef0123456789abcdef01234567": {
     played: 16,
@@ -48,8 +51,9 @@ function windowJson(shape: Shape, nowMs: number, index: number) {
   for (let piece = from; piece <= to; piece++) {
     const offset = piece - pos;
     let state: string;
-    if (offset < 0) state = piece - from < shape.evicted ? "e" : "p";
+    if (offset < 0) state = "p";
     else if (offset < shape.held) state = "h";
+    else if (offset < shape.held + shape.evicted) state = "e";
     else {
       // Requests run ahead of the held run, thinning out toward the edge; the pattern shifts
       // with the clock so the strip visibly moves.

@@ -606,10 +606,24 @@ describe("Streams monitor", () => {
       const detail = await screen.findByRole("region", { name: "Stream detail" });
       openTab(detail, /Pieces/);
       const strip = await within(detail).findByTestId("piece-strip");
-      expect(strip).toHaveAttribute("role", "img");
-      expect(strip.getAttribute("aria-label")).toMatch(/^Pieces \d+ to \d+: 16 played, /);
+      expect(strip).toHaveAccessibleDescription(/^Pieces \d+ to \d+: 16 played, /);
       expect(strip.querySelectorAll("[data-state]")).toHaveLength(112);
-      expect(strip.querySelectorAll("[data-pos]")).toHaveLength(1);
+      expect(strip.querySelectorAll('[data-state="evicted"]')).toHaveLength(2);
+      // One tab stop, on the playback position; arrows move it and the readout follows.
+      const pos = strip.querySelector("[data-pos]") as HTMLElement;
+      expect(
+        within(strip)
+          .getAllByRole("button")
+          .filter((b) => b.tabIndex === 0),
+      ).toEqual([pos]);
+      expect(pos).toHaveAccessibleName(/^Piece \d+: held \(playback position\)$/);
+      act(() => pos.focus());
+      fireEvent.keyDown(pos, { key: "ArrowLeft" });
+      const readout = within(detail).getByTestId("piece-readout");
+      expect(readout).toHaveTextContent(/^Piece \d+: played$/);
+      expect(document.activeElement).toHaveAttribute("data-state", "played");
+      fireEvent.click(within(strip).getAllByRole("button").at(-1) as HTMLElement);
+      expect(readout).toHaveTextContent(/: (missing|requested|held)/);
       const legend = within(detail).getByRole("list", { name: "Piece states" });
       expect(legend).toHaveTextContent("played16");
       expect(within(detail).getByText("Playback position")).toBeInTheDocument();

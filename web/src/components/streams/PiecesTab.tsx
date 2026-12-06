@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useRef } from "react";
+import { type CSSProperties, type ReactNode, useId, useRef, useState } from "react";
 import { Message, Unsupported } from "@/components/streams/detail-parts";
 import { formatMs, NONE } from "@/lib/format";
 import { LIST_INTERVAL_MS, SELECTED_INTERVAL_MS, type StreamRow } from "@/lib/monitor";
@@ -37,59 +37,137 @@ export async function fetchPieces(
 }
 
 /**
- * Cell styles per state. Missing is a hollow box, so it reads without color; the others are
- * palette fills with at least 3:1 contrast against the card in both themes.
+ * Cell looks per state. Hue is never the only cue: played is a smaller square, held a solid
+ * square, requested a ring, missing a thin hollow box, and evicted a solid square crossed by an
+ * X. Fills use palette tokens with at least 3:1 contrast against the card in both themes.
  */
 const CELL: Record<PieceState, string> = {
-  played: "bg-muted-foreground",
+  played: "bg-muted-foreground scale-[0.6]",
   have: "bg-success",
-  requested: "bg-primary",
+  requested: "border-2 border-primary",
   missing: "border border-muted-foreground",
   evicted: "bg-destructive",
 };
 
-function Swatch({ className }: { className?: string }) {
+/** The X drawn over evicted cells, in the card color so it reads on the red fill. */
+const CROSS: CSSProperties = {
+  backgroundImage:
+    "linear-gradient(45deg, transparent 38%, var(--card) 38% 62%, transparent 62%), linear-gradient(-45deg, transparent 38%, var(--card) 38% 62%, transparent 62%)",
+};
+
+const cellStyle = (state: PieceState) => (state === "evicted" ? CROSS : undefined);
+
+function Swatch({ className, style }: { className?: string; style?: CSSProperties }) {
   return (
-    <span aria-hidden className={cn("inline-block size-2.5 shrink-0 rounded-[2px]", className)} />
+    <span
+      aria-hidden
+      style={style}
+      className={cn("inline-block size-2.5 shrink-0 rounded-[2px]", className)}
+    />
   );
 }
 
+/** One piece in words, for the cell's label and the readout. */
+function pieceText(window: PieceWindow, index: number): string {
+  const piece = window.from + index;
+  const state = window.states[index] ?? "missing";
+  const peers = window.inFlight.get(piece);
+  const marks = [
+    index === markerIndex(window, window.pos) && "playback position",
+    index === markerIndex(window, window.head) && "live head",
+  ]
+    .filter(Boolean)
+    .join(", ");
+  return `Piece ${piece}: ${PIECE_STATE_LABELS[state]}${
+    peers !== undefined ? `, requested from ${peers} peer${peers === 1 ? "" : "s"}` : ""
+  }${marks ? ` (${marks})` : ""}`;
+}
+
+const STEP: Record<string, number> = {
+  ArrowLeft: -1,
+  ArrowUp: -1,
+  ArrowRight: 1,
+  ArrowDown: 1,
+  PageUp: -32,
+  PageDown: 32,
+};
+
+/**
+ * The strip: one button per piece with a roving tab stop, so the whole strip is one Tab stop and
+ * the arrow keys (Page Up/Down by 32, Home, End) move between pieces. Focusing or tapping a piece
+ * selects it, and the readout below shows its details for touch and keyboard users alike.
+ */
 function Strip({ window }: { window: PieceWindow }) {
   const pos = markerIndex(window, window.pos);
   const head = markerIndex(window, window.head);
+  const summaryId = useId();
+  const [selected, setSelected] = useState<number | null>(null);
+  const strip = useRef<HTMLFieldSetElement>(null);
+  const index = selected === null ? null : markerIndex(window, selected);
+  const current = index ?? pos ?? 0;
+  const select = (next: number) => {
+    const clamped = Math.max(0, Math.min(window.states.length - 1, next));
+    setSelected(window.from + clamped);
+    strip.current?.querySelector<HTMLButtonElement>(`[data-index="${clamped}"]`)?.focus();
+  };
   return (
-    <div
-      role="img"
-      aria-label={describeWindow(window)}
-      data-testid="piece-strip"
-      className="flex min-w-0 flex-wrap gap-0.5 rounded-lg border p-2 sm:gap-[3px]"
-    >
-      {window.states.map((state, index) => {
-        const piece = window.from + index;
-        const peers = window.inFlight.get(piece);
-        const marks = [index === pos && "playback position", index === head && "live head"]
-          .filter(Boolean)
-          .join(", ");
-        return (
-          <span
-            // Cells are positions in a fixed-size window; the piece number is their identity.
-            key={piece}
-            data-state={state}
-            data-pos={index === pos ? "" : undefined}
-            title={`Piece ${piece}: ${PIECE_STATE_LABELS[state]}${
-              peers !== undefined ? `, ${peers} peer${peers === 1 ? "" : "s"}` : ""
-            }${marks ? ` (${marks})` : ""}`}
-            className={cn(
-              "size-2 shrink-0 rounded-[2px] sm:size-2.5",
-              CELL[state],
-              index === pos && "outline-2 outline-offset-1 outline-foreground",
-              index === head &&
-                index !== pos &&
-                "outline-1 outline-offset-1 outline-dashed outline-foreground",
-            )}
-          />
-        );
-      })}
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <p id={summaryId} className="sr-only">
+        {describeWindow(window)}
+      </p>
+      <fieldset
+        ref={strip}
+        aria-describedby={summaryId}
+        data-testid="piece-strip"
+        className="flex min-w-0 flex-wrap gap-0.5 rounded-lg border p-2 sm:gap-[3px]"
+        onKeyDown={(event) => {
+          const step = STEP[event.key];
+          if (step !== undefined) select(current + step);
+          else if (event.key === "Home") select(0);
+          else if (event.key === "End") select(window.states.length - 1);
+          else return;
+          event.preventDefault();
+        }}
+      >
+        <legend className="sr-only">Piece window</legend>
+        {window.states.map((state, i) => {
+          const piece = window.from + i;
+          return (
+            <button
+              // Cells are positions in a fixed-size window; the piece number is their identity.
+              key={piece}
+              type="button"
+              data-index={i}
+              data-state={state}
+              data-pos={i === pos ? "" : undefined}
+              tabIndex={i === current ? 0 : -1}
+              aria-label={pieceText(window, i)}
+              aria-pressed={i === index}
+              onClick={() => setSelected(piece)}
+              onFocus={() => setSelected(piece)}
+              style={cellStyle(state)}
+              className={cn(
+                "size-2 shrink-0 rounded-[2px] outline-none focus-visible:ring-2 focus-visible:ring-ring sm:size-2.5",
+                CELL[state],
+                i === pos && "outline-2 outline-offset-1 outline-foreground",
+                i === head &&
+                  i !== pos &&
+                  "outline-1 outline-offset-1 outline-dashed outline-foreground",
+                i === index && i !== pos && "ring-2 ring-ring",
+              )}
+            />
+          );
+        })}
+      </fieldset>
+      <p data-testid="piece-readout" className="min-w-0 text-xs tabular-nums">
+        {index === null ? (
+          <span className="text-muted-foreground">
+            Tap a piece, or focus the strip and use the arrow keys, for its details.
+          </span>
+        ) : (
+          pieceText(window, index)
+        )}
+      </p>
     </div>
   );
 }
@@ -102,7 +180,7 @@ function Legend({ window }: { window: PieceWindow }) {
     >
       {PIECE_STATES.map((state) => (
         <li key={state} className="flex items-center gap-1.5" title={PIECE_STATE_HINTS[state]}>
-          <Swatch className={CELL[state]} />
+          <Swatch className={CELL[state]} style={cellStyle(state)} />
           <span>{PIECE_STATE_LABELS[state]}</span>
           <span className="text-foreground tabular-nums" data-count={state}>
             {window.counts[state]}
@@ -223,7 +301,7 @@ export function PiecesTab({ row }: { row: StreamRow }) {
       ) : null}
       <p className="text-xs text-muted-foreground">
         Oldest piece first, left to right. Up to 16 played pieces are kept before the playback
-        position for context. Hover a piece for its number and in-flight peers.
+        position for context.
       </p>
     </div>
   );

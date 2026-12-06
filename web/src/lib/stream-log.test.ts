@@ -108,9 +108,29 @@ describe("mergeLog", () => {
     expect(logSearch(mergeLog(null, page([]), 0))).toBe("");
   });
 
-  it("starts over when the engine restarted (last_seq below since)", () => {
+  it("appends a restarted engine's log: seqs are seeded from its start time in microseconds", () => {
+    const firstRun = 1_796_515_100_000_000;
+    const before = mergeLog(
+      null,
+      page([entry(firstRun + 1, "stream_started"), entry(firstRun + 2, "stream_stalled")]),
+      0,
+    );
+    expect(logSearch(before)).toBe(`?since=${firstRun + 2}`);
+    // The engine restarted an hour later: its whole new log lies above the old since.
+    const secondRun = firstRun + 3_600_000_000;
+    const after = mergeLog(
+      before,
+      page([entry(secondRun + 1, "stream_started"), entry(secondRun + 2, "stream_phase")]),
+      firstRun + 2,
+    );
+    expect(seqs(after)).toEqual([secondRun + 2, secondRun + 1, firstRun + 2, firstRun + 1]);
+    expect(after.lastSeq).toBe(secondRun + 2);
+    expect(Number.isSafeInteger(after.lastSeq)).toBe(true);
+  });
+
+  it("starts over when the engine clock went back (last_seq below since)", () => {
     const before = mergeLog(null, page([entry(40), entry(41), entry(42)]), 0);
-    // The restarted engine reads since=42 as 0 and sends its whole, shorter log.
+    // The engine reads since=42, above every seq it handed out, as 0 and sends its whole log.
     const after = mergeLog(before, page([entry(1), entry(2)]), 42);
     expect(seqs(after)).toEqual([2, 1]);
     expect(after.lastSeq).toBe(2);
@@ -126,6 +146,12 @@ describe("mergeLog", () => {
     const before = mergeLog(null, page([entry(5), entry(6)]), 0);
     const after = mergeLog(before, page([entry(3), entry(7)]), 6);
     expect(seqs(after)).toEqual([7, 3]);
+  });
+
+  it("keeps the engine's capacity", () => {
+    const state = mergeLog(null, page([entry(1)]), 0);
+    expect(state.capacity).toBe(200);
+    expect(mergeLog(state, page([], { last_seq: 1 }), 1).capacity).toBe(200);
   });
 
   it("marks a gap where the engine dropped entries", () => {

@@ -1,7 +1,8 @@
 /**
  * Synthetic `GET /streams/{network}/{id}/log` answers. A playing stream starts with a short
- * history and gains a peer event every 5 seconds, so `?since=` polling shows new entries. The
- * engine-wide seq is shared by every mock stream of an engine. `nas` runs in private peer mode,
+ * history and gains a peer event every 5 seconds, so `?since=` polling shows new entries. Seqs
+ * start from the mock's start time in Unix microseconds, as the engine seeds them, so a restarted
+ * dev server's entries follow the ones a still-open page already read. `nas` runs in private peer mode,
  * so peer events carry no address. Addresses come from the documentation ranges only.
  */
 
@@ -9,6 +10,8 @@ import type { MockAnswer } from "./streams.ts";
 import { mockStreamsByEngine } from "./streams.ts";
 
 const MOCK_START_MS = Date.now();
+/** The engine's first seq: its start time in Unix microseconds (below 2^53). */
+const SEQ_SEED = MOCK_START_MS * 1000;
 /** Engine log capacity per stream (stream and peer events together). */
 const CAPACITY = 200;
 const PRIVATE_ENGINES = new Set(["nas"]);
@@ -35,7 +38,7 @@ const HISTORY: [number, Record<string, unknown>][] = [
 
 function entriesFor(streamIndex: number, redact: boolean, nowMs: number): Entry[] {
   // Per-stream seq blocks keep each stream's seqs increasing; real engines interleave them.
-  const base = streamIndex * 100_000;
+  const base = SEQ_SEED + streamIndex * 100_000;
   const address = (peer: unknown) => (redact ? null : (PEERS[Number(peer) % PEERS.length] ?? null));
   const entries: Entry[] = HISTORY.map(([ago, event], index) => {
     const { peer, ...rest } = event;

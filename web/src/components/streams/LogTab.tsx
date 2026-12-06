@@ -11,7 +11,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Message, Unsupported } from "@/components/streams/detail-parts";
 import { LIST_INTERVAL_MS, SELECTED_INTERVAL_MS, type StreamRow } from "@/lib/monitor";
@@ -43,8 +43,9 @@ export type LogAnswer =
   | { state: "ended"; log: LogState | null };
 
 /**
- * Reads the entries after the ones already in the cache (`?since=`), and folds them in. The
- * engine answers a `since` it never handed out (it restarted) with its whole log, which
+ * Reads the entries after the ones already in the cache (`?since=`), and folds them in. Seqs
+ * start from the engine's start time in microseconds, so a restarted engine's entries simply
+ * follow the old ones; only an engine whose clock went back answers with its whole log, which
  * `mergeLog` reads as a reset.
  */
 export async function fetchLog(
@@ -202,6 +203,26 @@ function Filters({
   );
 }
 
+/** Relative times advance this often while the tab is open, even when polling has stopped. */
+const TICK_MS = 10_000;
+
+/** The current time, refreshed every `ms` while the page is visible and on becoming visible. */
+function useClock(ms: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = () => {
+      if (document.visibilityState === "visible") setNow(Date.now());
+    };
+    const timer = setInterval(tick, ms);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [ms]);
+  return now;
+}
+
 /**
  * The Log tab: mounted only while selected, so it polls only then, every 2 s with `?since=`,
  * and not while the browser tab is hidden. Failed polls back off. The list lives in the query
@@ -213,6 +234,7 @@ export function LogTab({ row }: { row: StreamRow }) {
   const [hidden, setHidden] = useState<ReadonlySet<LogCategory>>(new Set());
   const ended = row.status === null;
   const failures = useRef(0);
+  const ticked = useClock(TICK_MS);
   const query = useQuery({
     queryKey: logKey(engineId, network, id),
     queryFn: async ({ signal }) => {
@@ -247,7 +269,7 @@ export function LogTab({ row }: { row: StreamRow }) {
 
   const entries = filterLog(log.entries, hidden);
   const gaps = new Set(log.gaps);
-  const now = query.dataUpdatedAt || Date.now();
+  const now = Math.max(ticked, query.dataUpdatedAt);
   const toggle = (category: LogCategory) => {
     const next = new Set(hidden);
     if (next.has(category)) next.delete(category);
@@ -295,7 +317,7 @@ export function LogTab({ row }: { row: StreamRow }) {
                     data-gap
                     className="px-3 py-1.5 text-center text-xs text-muted-foreground"
                   >
-                    Older events were dropped by the engine's log cap
+                    Some earlier events (mostly peer events) were dropped by the engine's log cap
                   </li>,
                 ];
               })}
@@ -305,7 +327,9 @@ export function LogTab({ row }: { row: StreamRow }) {
       )}
       <p className="text-xs text-muted-foreground">
         Newest first. {log.trimmed ? `Only the newest ${LOG_LIMIT} events are kept here. ` : ""}
-        The engine keeps up to 150 stream events and 50 peer events per stream.
+        {log.capacity !== null
+          ? `The engine keeps up to ${log.capacity} events per stream, with peer events capped separately so they never push out stream events.`
+          : ""}
       </p>
     </div>
   );

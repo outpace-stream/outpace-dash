@@ -48,6 +48,8 @@ export interface LogEntry {
 
 export interface LogPage {
   running: boolean;
+  /** Entries one stream's log keeps on the engine (stream and peer events together). */
+  capacity: number | null;
   lastSeq: number;
   truncated: boolean;
   /** Oldest first, as the engine sends them. */
@@ -60,6 +62,8 @@ export interface LogState {
   /** Pass as `since` next time. */
   lastSeq: number;
   running: boolean;
+  /** The engine's per-stream capacity, from the latest page that reported one. */
+  capacity: number | null;
   /** Seqs of entries before which the engine had already dropped some. */
   gaps: number[];
   /** Entries were dropped from the bottom of the list to keep it bounded. */
@@ -135,6 +139,7 @@ export function parseLogPage(body: unknown): LogPage {
   const newest = entries.reduce((max, entry) => Math.max(max, entry.seq), 0);
   return {
     running: page?.running === true,
+    capacity: int(page?.capacity),
     lastSeq: Math.max(int(page?.last_seq) ?? 0, newest),
     truncated: page?.truncated === true,
     entries,
@@ -147,10 +152,12 @@ export function logSearch(state: LogState | null | undefined): string {
 }
 
 /**
- * Folds one page, read with `since` (0 for a full read), into the list. The engine reads a
- * `since` above every seq it has handed out, as after it restarts, as 0 and sends its whole log:
- * a `last_seq` below `since`, or an entry at or below it, means the list starts over.
- * An empty page keeps the list.
+ * Folds one page, read with `since` (0 for a full read), into the list. Engines seed seqs from
+ * their start time in Unix microseconds, so after an engine restart every new seq is above an
+ * old `since`: the new run's log is simply appended to what was read. Only when the engine's
+ * clock was set back can a `since` lie above every seq it has handed out; the engine reads that
+ * as 0 and sends its whole log, and a `last_seq` below `since`, or an entry at or below it,
+ * means the list starts over. An empty page keeps the list.
  */
 export function mergeLog(
   prev: LogState | null | undefined,
@@ -158,9 +165,10 @@ export function mergeLog(
   since: number,
 ): LogState {
   // An empty page carries no seq to compare. The log and the status record expire separately,
-  // so a freed log must not wipe what was read (a stop reason); a restarted engine's next entry
-  // resets the list instead.
-  if (prev && page.entries.length === 0) return { ...prev, running: page.running };
+  // so a freed log must not wipe what was read (a stop reason).
+  if (prev && page.entries.length === 0) {
+    return { ...prev, running: page.running, capacity: page.capacity ?? prev.capacity };
+  }
   const reset =
     !prev ||
     since === 0 ||
@@ -181,6 +189,7 @@ export function mergeLog(
     entries,
     lastSeq: reset ? page.lastSeq : Math.max(prev.lastSeq, page.lastSeq),
     running: page.running,
+    capacity: page.capacity ?? prev?.capacity ?? null,
     gaps: gaps.filter((seq) => seq >= oldestKept && entries.some((entry) => entry.seq === seq)),
     trimmed: merged.length > LOG_LIMIT || (!reset && prev.trimmed),
   };
