@@ -98,7 +98,11 @@ for (const viewport of viewports) {
         "href",
         `vlc://${url}`,
       );
-      await expect(fallback.getByRole("button", { name: /Cast/ })).toBeDisabled();
+      await expectNoHorizontalOverflow(page);
+      // Cast hands the engine the stream id; the picker lists the engine's renderers.
+      await fallback.getByRole("button", { name: "Cast" }).click();
+      const picker = page.getByRole("dialog", { name: `Cast cid:${ID}` });
+      await expect(picker.getByRole("button", { name: /^Cast to / })).toHaveCount(3);
       await expectNoHorizontalOverflow(page);
     });
 

@@ -106,6 +106,8 @@ export interface EngineSummary {
   maxSessions: number | null;
   /** jemalloc resident bytes; null under the system allocator. */
   memoryResident: number | null;
+  /** `features.cast`: whether casting is on; null when the engine does not say. */
+  cast: boolean | null;
 }
 
 type Json = Record<string, unknown>;
@@ -294,6 +296,7 @@ export function parseEngineSummary(body: unknown): EngineSummary {
   if (!item) throw new Error("unexpected engine summary response");
   const sessions = obj(item.sessions);
   const memory = obj(item.memory);
+  const features = obj(item.features);
   return {
     version: str(item.version),
     uptimeSeconds: num(item.uptime_seconds),
@@ -302,6 +305,7 @@ export function parseEngineSummary(body: unknown): EngineSummary {
     occupiedSessions: num(sessions?.occupied_sessions),
     maxSessions: num(sessions?.max_sessions),
     memoryResident: num(memory?.resident),
+    cast: typeof features?.cast === "boolean" ? features.cast : null,
   };
 }
 

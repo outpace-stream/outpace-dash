@@ -209,4 +209,42 @@ describe("Play page", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByTestId("player")).toBeInTheDocument();
   });
+
+  it("opens the player from a link and drops the stream from the URL", async () => {
+    stubApi({
+      engine: (method, url) => (method === "GET" && url === STATUS ? status("playing") : undefined),
+    });
+    const { router } = renderApp(`/play?engine=home&network=ace&id=cid:${ID}`);
+    expect(await screen.findByRole("region", { name: "Player" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Stream" })).toHaveValue(`cid:${ID}`);
+    await waitFor(() => expect(router.state.location.search).toEqual({ engine: "home" }));
+    // Still open after the URL changed.
+    expect(screen.getByRole("region", { name: "Player" })).toBeInTheDocument();
+  });
+
+  it("ignores a malformed linked stream", async () => {
+    stubApi();
+    renderApp("/play?engine=home&id=has%20space");
+    expect(await screen.findByRole("textbox", { name: "Stream" })).toHaveValue("");
+    expect(screen.queryByRole("region", { name: "Player" })).toBeNull();
+  });
+
+  it("explains and clears a link to an engine that is not configured", async () => {
+    stubApi();
+    const { router } = renderApp(`/play?engine=gone&id=cid:${ID}`);
+    expect(await screen.findByText(/engine "gone" is not configured/)).toBeInTheDocument();
+    // The shell also drops the unknown scope; the stream params must go either way.
+    await waitFor(() => expect(router.state.location.search).not.toHaveProperty("id"));
+    expect(router.state.location.search).not.toHaveProperty("network");
+    expect(screen.queryByRole("region", { name: "Player" })).toBeNull();
+  });
+
+  it("explains and clears a link with an invalid network", async () => {
+    stubApi();
+    const { router } = renderApp(`/play?engine=home&network=ACE..x&id=cid:${ID}`);
+    expect(await screen.findByText(/invalid provider network/)).toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.search).toEqual({ engine: "home" }));
+    expect(screen.queryByRole("region", { name: "Player" })).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Stream" })).toHaveValue("");
+  });
 });

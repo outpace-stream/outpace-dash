@@ -8,12 +8,13 @@ import { StreamsTable } from "@/components/streams/StreamsTable";
 import { type Total, TotalsStrip } from "@/components/TotalsStrip";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { CastDialog, type CastSubject } from "@/features/cast/CastDialog";
 import { type Engine, useEngines } from "@/lib/engines";
 import { formatBytes, formatCount, formatRate } from "@/lib/format";
 import { emptyHistory, pushSample, type TotalsHistory } from "@/lib/history";
 import { type EngineState, type StreamRow, useMonitor } from "@/lib/monitor";
 import { useEngineScope } from "@/lib/scope";
-import type { MonitorTotals } from "@/lib/streams";
+import { type MonitorTotals, streamName } from "@/lib/streams";
 import { PageHeader, sectionFor } from "@/pages/SectionPage";
 
 export function monitorTotals(totals: MonitorTotals, history?: TotalsHistory): Total[] {
@@ -120,7 +121,24 @@ function Monitor({
   const [selected, setSelected] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [killTarget, setKillTarget] = useState<StreamRow | null>(null);
+  const [castSubject, setCastSubject] = useState<CastSubject | null>(null);
   const monitor = useMonitor(engines, selected);
+  // Engines that report casting off get no Cast action; unknown (older engines) keeps it, and
+  // the picker explains if the engine has no cast routes.
+  const castOff = new Set(
+    monitor.engines
+      .filter((state) => state.summary?.cast === false)
+      .map((state) => state.engine.id),
+  );
+  const canCast = (row: StreamRow) => !castOff.has(row.engine.id);
+  const openCast = (row: StreamRow) =>
+    setCastSubject({
+      engineId: row.engine.id,
+      engineName: row.engine.name,
+      network: row.entry.network,
+      id: row.entry.id,
+      name: streamName(row.entry, row.status),
+    });
   const [history, setHistory] = useState<TotalsHistory>(() => store.get(scope) ?? emptyHistory());
   const { download, upload } = monitor.totals;
   const { updatedAt } = monitor;
@@ -182,6 +200,8 @@ function Monitor({
             selectedKey={selectedKey}
             onSelect={setSelected}
             onKill={setKillTarget}
+            onCast={openCast}
+            canCast={canCast}
           />
           {selectedRow ? (
             <section aria-label="Stream detail" className="rounded-xl border bg-card p-4">
@@ -189,6 +209,7 @@ function Monitor({
                 row={selectedRow}
                 showEngine={showEngine}
                 onKill={() => setKillTarget(selectedRow)}
+                onCast={canCast(selectedRow) ? () => openCast(selectedRow) : undefined}
               />
             </section>
           ) : null}
@@ -208,6 +229,7 @@ function Monitor({
                   row={sheetRow}
                   showEngine={showEngine}
                   onKill={() => setKillTarget(sheetRow)}
+                  onCast={canCast(sheetRow) ? () => openCast(sheetRow) : undefined}
                 />
               </div>
             ) : null}
@@ -229,6 +251,7 @@ function Monitor({
           if (row.entry.key === selected) setSheetOpen(false);
         }}
       />
+      <CastDialog subject={castSubject} onClose={() => setCastSubject(null)} />
     </>
   );
 }

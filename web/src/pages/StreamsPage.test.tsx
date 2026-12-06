@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { resetMockCasts } from "@/mock/cast";
 import { mockEngineAnswer } from "@/mock/streams";
 import { renderApp, stubApi } from "@/test/render";
 
@@ -20,6 +21,7 @@ function total(key: string) {
 describe("Streams monitor", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    resetMockCasts();
   });
 
   afterEach(() => {
@@ -157,15 +159,110 @@ describe("Streams monitor", () => {
     expect(await screen.findByText("No streams running")).toBeInTheDocument();
   });
 
-  it("marks Play and Cast as coming soon", async () => {
+  it("links Play to the player for that stream on its engine", async () => {
+    stubApi();
+    renderApp("/streams");
+    const plays = await within(await screen.findByRole("table", { name: "Streams" })).findAllByRole(
+      "link",
+      { name: "Play Synthetic channel A" },
+    );
+    const hrefs = plays.map((link) => link.getAttribute("href"));
+    expect(hrefs).toContain(`/play?engine=home&network=ace&id=${ENCODED}`);
+    expect(hrefs).toContain(`/play?engine=nas&network=ace&id=${ENCODED}`);
+  });
+
+  it("hides Cast on an engine with casting off", async () => {
     stubApi();
     renderApp("/streams?engine=nas");
-    const play = await within(await screen.findByRole("table", { name: "Streams" })).findByRole(
-      "button",
-      { name: "Play Synthetic channel A (coming soon)" },
+    await within(await screen.findByRole("table", { name: "Streams" })).findByRole("link", {
+      name: "Play Synthetic channel A",
+    });
+    // The summary arrives with the first poll; Cast disappears once it says casting is off.
+    await waitFor(() =>
+      expect(
+        within(table()).queryByRole("button", { name: "Cast Synthetic channel A" }),
+      ).toBeNull(),
     );
-    expect(play).toHaveAttribute("aria-disabled", "true");
-    expect(play).toHaveAttribute("title", "Coming soon");
+  });
+
+  it("casts a stream to a renderer on its engine", async () => {
+    const posts: { url: string; body?: string }[] = [];
+    stubApi({
+      engine: (method, url, body) => {
+        if (method === "POST" && url.includes("/cast/")) posts.push({ url, body });
+        return undefined;
+      },
+    });
+    renderApp("/streams?engine=home");
+    fireEvent.click(
+      await within(await screen.findByRole("table", { name: "Streams" })).findByRole("button", {
+        name: "Cast Synthetic channel A",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Cast Synthetic channel A" });
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Cast to Living room TV" }));
+    expect(await within(dialog).findByRole("status")).toHaveTextContent(
+      "Casting to Living room TV.",
+    );
+    // Only the stream's network and id go to the engine, never a URL.
+    expect(posts).toEqual([
+      {
+        url: "/e/home/cast/targets/a1b2c3d4e5f60718/play",
+        body: JSON.stringify({ network: "ace", id: ID }),
+      },
+    ]);
+    expect(within(dialog).getByRole("link", { name: "Open Cast devices" })).toHaveAttribute(
+      "href",
+      "/cast?engine=home",
+    );
+  });
+
+  it("shows a renderer's refusal in the picker", async () => {
+    stubApi();
+    renderApp("/streams?engine=home");
+    fireEvent.click(
+      await within(await screen.findByRole("table", { name: "Streams" })).findByRole("button", {
+        name: "Cast Synthetic channel A",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Cast to Kitchen speaker" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "The renderer refused the command.",
+    );
+  });
+
+  it("keeps the picker open while a cast is pending, then shows the result", async () => {
+    let release: (response: Response) => void = () => {};
+    stubApi({
+      engine: (method, url) =>
+        method === "POST" && url.endsWith("/play")
+          ? (new Promise<Response>((resolve) => {
+              release = resolve;
+            }) as unknown as Response)
+          : undefined,
+    });
+    renderApp("/streams?engine=home");
+    fireEvent.click(
+      await within(await screen.findByRole("table", { name: "Streams" })).findByRole("button", {
+        name: "Cast Synthetic channel A",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Cast to Living room TV" }));
+    const busy = await within(dialog).findByRole("button", { name: "Casting to Living room TV…" });
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    expect(within(dialog).queryByRole("button", { name: "Close" })).toBeNull();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await act(async () => {
+      release(Response.json({ error: "renderer_fault", message: "UPnP 714" }, { status: 502 }));
+    });
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "The renderer refused the command. UPnP 714",
+    );
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("opens the stream sheet from a card", async () => {
@@ -175,6 +272,10 @@ describe("Streams monitor", () => {
     fireEvent.click(within(cards).getByRole("button", { name: /^Synthetic channel A/ }));
     const sheet = await screen.findByRole("dialog", { name: "Stream detail" });
     expect(within(sheet).getByRole("button", { name: "Kill" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("link", { name: "Play" })).toHaveAttribute(
+      "href",
+      `/play?engine=nas&network=ace&id=${ENCODED}`,
+    );
     expect(within(sheet).getByText(ID, { exact: false })).toBeInTheDocument();
   });
 

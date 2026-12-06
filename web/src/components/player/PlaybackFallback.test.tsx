@@ -52,4 +52,20 @@ describe("PlaybackFallback", () => {
     await screen.findByText(/Play it in VLC or another player\.$/);
     expect(screen.queryByText(/audio normalization/)).toBeNull();
   });
+
+  it("keeps Cast when the engine does not report the cast feature", async () => {
+    renderWith({ audio_normalization: { enabled: true } }, AUDIO);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    await screen.findByText(/Play it in VLC or another player\.$/);
+    expect(screen.getByRole("button", { name: "Cast" })).toBeEnabled();
+  });
+
+  it("disables Cast only when the engine reports casting off", async () => {
+    renderWith({ cast: false }, AUDIO);
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Cast" })).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Cast" })).toHaveAttribute(
+      "title",
+      "Casting is off on this engine",
+    );
+  });
 });

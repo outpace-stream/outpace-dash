@@ -116,7 +116,7 @@ describe("parseEngineFeatures", () => {
     ).toEqual({ search: true, cast: false, managedHls: true, audioNormalization: true });
     expect(parseEngineFeatures({})).toEqual({
       search: false,
-      cast: false,
+      cast: null,
       managedHls: false,
       audioNormalization: false,
     });

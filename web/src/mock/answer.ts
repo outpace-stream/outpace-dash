@@ -1,4 +1,5 @@
 import { mockBroadcastAnswer } from "./broadcasts.ts";
+import { mockCastAnswer } from "./cast.ts";
 import { type MockResponse, opsMockResponse } from "./ops.ts";
 import { mockPeersAnswer } from "./peers.ts";
 import { mockPlayAnswer } from "./play.ts";
@@ -20,11 +21,11 @@ function deepMerge(target: Record<string, unknown>, source: Record<string, unkno
 
 /**
  * Answers one proxied engine request from the synthetic engines: broadcast routes from
- * `broadcasts.ts`, operations routes from `ops.ts`, per-stream peers from `peers.ts`, stream
- * routes from `streams.ts` (which win for
+ * `broadcasts.ts`, cast routes from `cast.ts`, operations routes from `ops.ts`, per-stream peers
+ * from `peers.ts`, stream routes from `streams.ts` (which win for
  * the streams they list), and the Play page's routes (search, starts, manifests and the status of
  * streams it started) from `play.ts`. `GET /engine`
- * merges all three summaries into one, so session totals, features, network status and the
+ * merges every summary into one, so session totals, features, network status and the
  * configuration come back together, as a real engine reports them.
  */
 export function mockAnswer(method: string, url: string, body?: string): MockResponse | null {
@@ -37,9 +38,10 @@ export function mockAnswer(method: string, url: string, body?: string): MockResp
   const broadcast = mockBroadcastAnswer(method, url, body);
   const ops = opsMockResponse(method, engineId, route);
   const streams = mockEngineAnswer(method, url);
+  const cast = mockCastAnswer(method, url, body);
 
   if (method === "GET" && route === "/engine") {
-    const parts = [ops, streams, broadcast];
+    const parts = [ops, streams, broadcast, cast];
     const failure = parts.find((part) => part && part.status >= 500);
     if (failure) return failure;
     const bodies = parts.filter(
@@ -49,7 +51,7 @@ export function mockAnswer(method: string, url: string, body?: string): MockResp
     if (bodies.length === 0) return broadcast ?? ops ?? streams;
     return { status: 200, body: bodies.reduce((acc, part) => deepMerge(acc, part.body), {}) };
   }
-  const answer = broadcast ?? ops;
+  const answer = broadcast ?? cast ?? ops;
   if (answer) return answer;
   if (streams && streams.status !== 404) return streams;
   return mockPlayAnswer(method, url) ?? streams;
