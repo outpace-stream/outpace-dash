@@ -161,6 +161,10 @@ pub struct Engine {
     pub public_url: Option<EngineUrl>,
     /// Accepted for future engine auth; unused today.
     pub token: Option<Token>,
+    /// The browser loads this engine's HLS straight from `public_url` instead of through the
+    /// proxy. Needs `public_url`, and the engine must list the dashboard's origin in
+    /// `OUTPACE_MEDIA_CORS_ORIGINS`.
+    pub direct_video: bool,
 }
 
 /// Where the active engine list came from.
@@ -245,6 +249,8 @@ struct RawEngine {
     name: Option<String>,
     url: String,
     public_url: Option<String>,
+    #[serde(default)]
+    direct_video: bool,
     // Any TOML type, checked by hand: serde's type-mismatch errors quote the value.
     token: Option<toml::Value>,
 }
@@ -319,6 +325,11 @@ fn validate_engine(raw: RawEngine) -> Result<Engine, String> {
         .map(|value| EngineUrl::parse(&value))
         .transpose()
         .map_err(|err| format!("engine '{id}': public_url {err}"))?;
+    if raw.direct_video && public_url.is_none() {
+        return Err(format!(
+            "engine '{id}': direct_video needs public_url, the address the browser loads video from"
+        ));
+    }
     let token = match raw.token {
         None => None,
         Some(toml::Value::String(token)) if !token.is_empty() => Some(Token(token)),
@@ -333,6 +344,7 @@ fn validate_engine(raw: RawEngine) -> Result<Engine, String> {
         url,
         public_url,
         token,
+        direct_video: raw.direct_video,
     })
 }
 
@@ -386,6 +398,7 @@ pub fn shortcut_engine(raw: &str) -> Result<Engine, String> {
         url,
         public_url: None,
         token: None,
+        direct_video: false,
     })
 }
 
@@ -468,6 +481,38 @@ url = "https://engine.example.test/prefix"
         assert_eq!(second.url.as_str(), "https://engine.example.test/prefix");
         assert!(second.url.is_https());
         assert!(config.engine("missing").is_none());
+    }
+
+    #[test]
+    fn direct_video_is_opt_in_and_needs_public_url() {
+        let config = parse_file(GOOD).unwrap();
+        assert!(config.engines.iter().all(|engine| !engine.direct_video));
+
+        let on = parse_file(&engine_file(
+            "id = \"a\"\nurl = \"http://x\"\npublic_url = \"http://192.168.1.10:6878\"\ndirect_video = true",
+        ))
+        .unwrap();
+        assert!(on.engine("a").unwrap().direct_video);
+
+        let off = parse_file(&engine_file(
+            "id = \"a\"\nurl = \"http://x\"\ndirect_video = false",
+        ))
+        .unwrap();
+        assert!(!off.engine("a").unwrap().direct_video);
+
+        let err = error_of(&engine_file(
+            "id = \"a\"\nurl = \"http://x\"\ndirect_video = true",
+        ));
+        assert!(
+            err.contains("direct_video") && err.contains("public_url"),
+            "{err}"
+        );
+        assert!(err.contains("engine 'a'"), "{err}");
+
+        let err = error_of(&engine_file(
+            "id = \"a\"\nurl = \"http://x\"\npublic_url = \"http://y\"\ndirect_video = \"yes\"",
+        ));
+        assert!(err.contains("line 5") && err.contains("boolean"), "{err}");
     }
 
     #[test]
@@ -628,6 +673,7 @@ url = "http://two:2""#
         assert_eq!(engine.name, "outpace:6878");
         assert_eq!(engine.url.as_str(), "http://outpace:6878");
         assert!(engine.public_url.is_none() && engine.token.is_none());
+        assert!(!engine.direct_video);
 
         let err = shortcut_engine("http://u:p@outpace").unwrap_err();
         assert!(err.contains(ENGINE_ENV) && !err.contains("u:p"), "{err}");

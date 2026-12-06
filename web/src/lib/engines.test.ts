@@ -10,6 +10,7 @@ describe("parseEngines", () => {
           id: "home",
           name: "Home server",
           public_url: "http://192.168.1.10:6878",
+          direct_video: true,
           reachable: true,
           version: "1.5.0",
           dashboard_address: "172.18.0.3",
@@ -25,6 +26,7 @@ describe("parseEngines", () => {
           id: "home",
           name: "Home server",
           publicUrl: "http://192.168.1.10:6878",
+          directVideo: true,
           reachable: true,
           version: "1.5.0",
           dashboardAddress: "172.18.0.3",
@@ -33,12 +35,24 @@ describe("parseEngines", () => {
           id: "nas",
           name: "nas",
           publicUrl: null,
+          directVideo: false,
           reachable: false,
           version: null,
           dashboardAddress: null,
         },
       ],
     });
+  });
+
+  it("reads direct video only alongside a public URL", () => {
+    const list = parseEngines({
+      engines: [
+        { id: "a", direct_video: true },
+        { id: "b", direct_video: "true", public_url: "http://b:6878" },
+        { id: "c", direct_video: true, public_url: "https://c.example.com" },
+      ],
+    });
+    expect(list.engines.map((engine) => engine.directVideo)).toEqual([false, false, true]);
   });
 
   it("drops entries without a valid id", () => {

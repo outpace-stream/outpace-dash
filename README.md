@@ -84,6 +84,7 @@ id = "home"                              # a-z, 0-9 and '-', unique; used in das
 name = "Home server"                     # optional, defaults to the id
 url = "http://outpace:6878"              # what the dashboard connects to; Docker names are fine
 public_url = "http://192.168.1.10:6878"  # optional, for Copy URL and Open in VLC
+# direct_video = false                   # optional, see Direct video below; needs public_url
 # token = "..."                          # optional, reserved for engine auth, unused for now
 ```
 
@@ -93,6 +94,9 @@ public_url = "http://192.168.1.10:6878"  # optional, for Copy URL and Open in VL
   the binary; the image has no CA bundle). Self-signed certificates are refused.
 - `token` is never returned by the API or written to the logs, and the proxy does not send it
   yet: it is reserved for when engines support authentication.
+- `direct_video` (default `false`) makes the browser load this engine's video from `public_url`
+  instead of through the dashboard; it is an error without `public_url`. See
+  [Direct video](#direct-video).
 - Unknown keys are errors, so typos do not go unnoticed. At most 64 engines.
 - When both the file and `OUTPACE_DASH_ENGINE` exist, the file wins and the variable is ignored
   (logged at startup). An invalid `OUTPACE_DASH_ENGINE` stops startup only when there is no
@@ -144,6 +148,7 @@ Other methods return 405. Unknown `/api/*` paths return 404. Every route answers
       "id": "home",
       "name": "Home server",
       "public_url": "http://192.168.1.10:6878",
+      "direct_video": false,
       "reachable": true,
       "version": "1.6.0",
       "error": null,
@@ -316,7 +321,7 @@ names on a private network.
 - **Play / Search:** paste a content id, `acestream://` link, magnet link, infohash (`ih:<hash>`,
   or a bare hash with "Treat as an infohash") or key name, and pick the engine when the scope is
   All engines. **Play** watches the engine's native HLS (`/streams/ace/<id>.m3u8`) in the browser
-  through the proxy; **Start** warms the stream up with no viewer (`POST /streams/ace/<id>`, kept
+  through the proxy (or straight from the engine, see [Direct video](#direct-video)); **Start** warms the stream up with no viewer (`POST /streams/ace/<id>`, kept
   about a minute by the engine) and follows its phase. Engines with search enabled
   (`OUTPACE_COMPAT_ACESTREAM_SERVICES=1`, reported by `GET /engine`) also get a search box whose
   results can be played, started or copied.
@@ -329,6 +334,37 @@ names on a private network.
   engine's `public_url`; without one
   the player explains that there is no address to hand out. Audio normalization on the engine,
   or managed HLS for origins (`OUTPACE_MANAGED_HLS=1`), makes those streams play in the browser.
+
+### Direct video
+
+By default every byte of video goes through the dashboard: the browser asks the dashboard, the
+dashboard asks the engine. For an engine far from the dashboard host, for example on another
+site, that costs a round trip and the dashboard host's bandwidth. Setting `direct_video = true`
+on its `[[engine]]` makes the browser load the HLS manifest and segments straight from the
+engine's `public_url` (`<public_url>/streams/ace/<id>.m3u8`). Warm start, status polling and
+every other API call still go through the dashboard.
+
+The engine has to allow the dashboard's origin to read its media, with the exact address you
+open the dashboard at (scheme, host and port, no path):
+
+```dotenv
+OUTPACE_MEDIA_CORS_ORIGINS=https://dash.example.com
+```
+
+- This needs an engine with media CORS (`OUTPACE_MEDIA_CORS_ORIGINS`). The Engine page shows a
+  Direct video card for these engines and warns when the engine reports no allowed origin, or
+  does not report the setting at all.
+- The viewer's browser must reach `public_url` itself, so the engine cannot stay on a private
+  Docker network for these viewers. A public host name also needs `OUTPACE_ALLOWED_HOSTS` on the
+  engine.
+- If the browser cannot load the manifest directly (the engine does not list the origin, or the
+  address is unreachable), the player says so, shows the origin to copy, and offers **Play
+  through the dashboard instead**, which uses the proxy for that engine until the browser tab
+  session ends.
+- A dashboard on `https://` cannot load video from an `http://` engine (browsers block mixed
+  content), so the player uses the proxy automatically and says why. Put the engine behind
+  `https://` to use direct video there.
+- The engine then sees each viewer's own address instead of the dashboard's.
 
 ## Security
 

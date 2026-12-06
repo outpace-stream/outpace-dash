@@ -205,13 +205,58 @@ function ConfigCard({ summary }: { summary: EngineSummary }) {
   );
 }
 
+/**
+ * Direct video is set per engine in the dashboard's config file, and only works when the engine
+ * also allows the dashboard's origin. Shown for engines with `direct_video`; warns when the engine
+ * reports no allowed origin, or does not report the setting at all (an older engine).
+ */
+function DirectVideoCard({ count }: { count: number | null }) {
+  const origin = window.location.origin;
+  return (
+    <SectionCard
+      testId="engine-direct-video"
+      title="Direct video"
+      action={
+        count !== null && count > 0 ? (
+          <StatusPill tone="ok">
+            engine allows {count === 1 ? "1 origin" : `${count} origins`}
+          </StatusPill>
+        ) : (
+          <StatusPill tone="warn">not set on the engine</StatusPill>
+        )
+      }
+    >
+      {count !== null && count > 0 ? (
+        <Notice>
+          The browser loads this engine's video from its public URL. The engine's
+          OUTPACE_MEDIA_CORS_ORIGINS must include{" "}
+          <span className="break-all font-mono">{origin}</span>.
+        </Notice>
+      ) : (
+        <Notice tone="warn">
+          Direct video is on in the dashboard config, but{" "}
+          {count === null
+            ? "this engine does not report media CORS, so it may predate it."
+            : "the engine allows no origin."}{" "}
+          Set OUTPACE_MEDIA_CORS_ORIGINS=<span className="break-all font-mono">{origin}</span> on
+          the engine, or playback will offer to go through the dashboard instead.
+        </Notice>
+      )}
+    </SectionCard>
+  );
+}
+
 function EngineDetails({ engineId }: { engineId: string }) {
   const engines = useEngines();
   const summary = useEngineSummary(engineId);
-  const fallbackVersion =
-    engines.data?.engines.find((item) => item.id === engineId)?.version ?? null;
+  const engine = engines.data?.engines.find((item) => item.id === engineId);
+  const fallbackVersion = engine?.version ?? null;
   const unsupported =
     summary.isError && (summary.error as EngineRequestError).kind === "unsupported";
+  const directVideo =
+    engine?.directVideo === true && (summary.isSuccess || unsupported) ? (
+      <DirectVideoCard count={summary.data?.mediaCorsOriginCount ?? null} />
+    ) : null;
 
   return (
     <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
@@ -235,7 +280,9 @@ function EngineDetails({ engineId }: { engineId: string }) {
             <RequestError error={summary.error} />
           )}
         </SectionCard>
-      ) : (
+      ) : null}
+      {directVideo}
+      {summary.isPending || summary.isError ? null : (
         <>
           <MemoryCard memory={summary.data.memory} />
           <FeaturesCard features={summary.data.features} />

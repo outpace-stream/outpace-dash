@@ -9,6 +9,8 @@ type Call = { method: string; url: string };
 
 /** Engine routes a test answers itself before the shared mocks, keyed by `METHOD url`. */
 let overrides: Map<string, Response>;
+/** The dashboard's `/api/engines` body. */
+let enginesBody: unknown;
 
 /** Routes `fetch` through the same mock responses the dev server uses. */
 function stubOpsApi() {
@@ -18,7 +20,7 @@ function stubOpsApi() {
     const method = init?.method ?? "GET";
     calls.push({ method, url });
     if (url.startsWith("/healthz")) return Response.json({ status: "ok", version: "0.1.0" });
-    if (url.startsWith("/api/engines")) return Response.json(mockEngines);
+    if (url.startsWith("/api/engines")) return Response.json(enginesBody);
     const override = overrides.get(`${method} ${url}`);
     if (override) return override.clone();
     const reply = mockAnswer(method, url);
@@ -39,6 +41,7 @@ let calls: Call[];
 beforeEach(() => {
   localStorage.clear();
   overrides = new Map();
+  enginesBody = mockEngines;
   calls = stubOpsApi();
 });
 
@@ -203,6 +206,40 @@ describe("Engine", () => {
     expect(screen.getByText("Seed store bytes").nextSibling?.textContent).toBe("128.0 MiB");
   });
 
+  it("hints when direct video is configured but the engine allows no origin", async () => {
+    enginesBody = withDirectVideo();
+    renderApp("/engine?engine=home");
+    const card = await screen.findByTestId("engine-direct-video");
+    expect(within(card).getByText("not set on the engine")).toBeInTheDocument();
+    expect(card).toHaveTextContent(`OUTPACE_MEDIA_CORS_ORIGINS=${window.location.origin}`);
+  });
+
+  it("confirms direct video when the engine allows origins", async () => {
+    enginesBody = withDirectVideo();
+    const summary = mockAnswer("GET", "/e/home/engine")?.body as {
+      config: { http: Record<string, unknown> };
+    };
+    summary.config.http.media_cors_origin_count = 1;
+    overrides.set("GET /e/home/engine", Response.json(summary));
+    renderApp("/engine?engine=home");
+    const card = await screen.findByTestId("engine-direct-video");
+    expect(within(card).getByText("engine allows 1 origin")).toBeInTheDocument();
+  });
+
+  it("hints on an older engine that does not report media CORS", async () => {
+    enginesBody = withDirectVideo();
+    overrides.set("GET /e/home/engine", new Response("Not Found", { status: 404 }));
+    renderApp("/engine?engine=home");
+    const card = await screen.findByTestId("engine-direct-video");
+    expect(card).toHaveTextContent(/does not report media CORS/);
+  });
+
+  it("shows no direct video card for engines without it", async () => {
+    renderApp("/engine?engine=home");
+    await screen.findByTestId("engine-features");
+    expect(screen.queryByTestId("engine-direct-video")).toBeNull();
+  });
+
   it("falls back to the dashboard's version for older engines", async () => {
     overrides.set("GET /e/nas/engine", new Response("Not Found", { status: 404 }));
     renderApp("/engine?engine=nas");
@@ -210,3 +247,13 @@ describe("Engine", () => {
     expect(screen.getByText("1.4.2")).toBeInTheDocument();
   });
 });
+
+/** The mock engine list with direct video on for `home`. */
+function withDirectVideo() {
+  return {
+    ...mockEngines,
+    engines: mockEngines.engines.map((engine) =>
+      engine.id === "home" ? { ...engine, direct_video: true } : engine,
+    ),
+  };
+}

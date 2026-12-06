@@ -180,25 +180,43 @@ export const MISSING_AUDIO: FallbackReason = {
 
 export type ManifestFailure =
   | { kind: "fallback"; reason: FallbackReason }
+  /** A direct manifest load from the engine's public URL was blocked (CORS or unreachable). */
+  | { kind: "direct-blocked" }
   | { kind: "error"; status: number | null; code: string | null; message: string };
 
 /**
  * Classifies a failed manifest request from its status and body. The proxy answers a redirect
- * to an external HLS origin with 502 `external_redirect`.
+ * to an external HLS origin with 502 `external_redirect`. A `direct` load (straight from the
+ * engine's public URL) that fails with no status was blocked: the browser reports a CORS refusal
+ * and an unreachable host the same way.
  */
 export function classifyManifestFailure(
   status: number | null,
   error: { code: string | null; message: string },
+  direct = false,
 ): ManifestFailure {
+  if (direct && (status === 0 || status === null)) return { kind: "direct-blocked" };
   if (status === 502 && error.code === "external_redirect") {
     return { kind: "fallback", reason: { kind: "origin" } };
   }
   return { kind: "error", status, code: error.code, message: error.message };
 }
 
-/** Which manifest load failures hls.js should retry: the engine's 503 while HLS warms up. */
-export function shouldRetryManifest(status: number | undefined, isTimeout: boolean): boolean {
-  return isTimeout || status === 503 || status === 0 || status === undefined;
+/**
+ * Which manifest load failures hls.js should retry: the engine's 503 while HLS warms up. On a
+ * direct load, a request with no status (CORS refusal or unreachable host) is retried only once:
+ * each retry is a real request that starts or joins a session on the engine, and the viewer
+ * should learn quickly that the engine needs the dashboard's origin.
+ */
+export function shouldRetryManifest(
+  status: number | undefined,
+  isTimeout: boolean,
+  direct = false,
+  retries = 0,
+): boolean {
+  if (isTimeout || status === 503) return true;
+  if (status === 0 || status === undefined) return !direct || retries < 1;
+  return false;
 }
 
 /** Path suffix to hand to an outside player: TS for a swarm, the HLS URL for an origin. */

@@ -1,8 +1,9 @@
 import type Hls from "hls.js";
 import type { BufferCodecsData, ErrorData, HlsConfig } from "hls.js";
-import { LoaderCircle, RotateCcw, X } from "lucide-react";
+import { LoaderCircle, RotateCcw, Router, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { CopyButton } from "@/components/player/CopyButton";
 import { PlaybackFallback } from "@/components/player/PlaybackFallback";
 import { Button } from "@/components/ui/button";
 import type { Engine } from "@/lib/engines";
@@ -11,10 +12,14 @@ import {
   isTerminal,
   type Phase,
   parseErrorBody,
-  proxyUrl,
-  streamPath,
   usePlayStatus,
 } from "@/lib/play/api";
+import {
+  chooseManifestSource,
+  dashboardOrigin,
+  forceProxy,
+  isProxyForced,
+} from "@/lib/play/direct";
 import {
   choosePlaybackPath,
   classifyManifestFailure,
@@ -54,7 +59,9 @@ type View =
   | { state: "playing" }
   | { state: "buffering" }
   | { state: "error"; message: string; code: string | null }
-  | { state: "fallback"; reason: FallbackReason };
+  | { state: "fallback"; reason: FallbackReason }
+  /** Direct video from the engine's public URL was blocked; the proxy is offered instead. */
+  | { state: "direct-blocked" };
 
 const PHASE_TEXT: Partial<Record<Phase, string>> = {
   resolving: "Resolving the stream",
@@ -67,23 +74,29 @@ function endedView(reason: string | null): View {
   return { state: "error", message: endedMessage(reason), code: null };
 }
 
-/** The engine's manifest request blocks while a stream starts and answers 503 until HLS is ready. */
-const MANIFEST_POLICY: Partial<HlsConfig> = {
-  manifestLoadPolicy: {
-    default: {
-      maxTimeToFirstByteMs: Number.POSITIVE_INFINITY,
-      maxLoadTimeMs: 90_000,
-      timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 },
-      errorRetry: {
-        maxNumRetry: 30,
-        retryDelayMs: 1_000,
-        maxRetryDelayMs: 2_000,
-        shouldRetry: (config, count, isTimeout, response) =>
-          count < (config?.maxNumRetry ?? 0) && shouldRetryManifest(response?.code, isTimeout),
+/**
+ * The engine's manifest request blocks while a stream starts and answers 503 until HLS is ready.
+ * A direct load gives up on a blocked (status 0) request after one retry.
+ */
+function manifestPolicy(direct: boolean): Partial<HlsConfig> {
+  return {
+    manifestLoadPolicy: {
+      default: {
+        maxTimeToFirstByteMs: Number.POSITIVE_INFINITY,
+        maxLoadTimeMs: 90_000,
+        timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 },
+        errorRetry: {
+          maxNumRetry: 30,
+          retryDelayMs: 1_000,
+          maxRetryDelayMs: 2_000,
+          shouldRetry: (config, count, isTimeout, response) =>
+            count < (config?.maxNumRetry ?? 0) &&
+            shouldRetryManifest(response?.code, isTimeout, direct, count),
+        },
       },
     },
-  },
-};
+  };
+}
 
 function supportedType(type: string): boolean {
   const scope = globalThis as unknown as {
@@ -169,6 +182,18 @@ export function Player({
   const codecReasonRef = useRef<FallbackReason | null>(null);
   /** Video plays but hls.js dropped the audio track as unplayable. */
   const [silent, setSilent] = useState(false);
+  /** The viewer chose to play this engine through the dashboard for this session. */
+  const [proxyChosen, setProxyChosen] = useState(() => isProxyForced(engine.id));
+  // Only the manifest moves: warm start and status polling always use the proxy.
+  const source = chooseManifestSource({
+    engine,
+    network,
+    selector,
+    pageProtocol: window.location.protocol,
+    forceProxy: proxyChosen,
+  });
+  const sourceUrl = source.url;
+  const direct = source.kind === "direct";
   const polling =
     view.state === "loading" || view.state === "buffering" || view.state === "playing";
   // Scoped to this player and attempt: never seeded from the Start panel's or a previous
@@ -197,7 +222,8 @@ export function Player({
     setSilent(false);
     setView({ state: "loading" });
 
-    const src = proxyUrl(engine.id, streamPath(network, selector, ".m3u8"));
+    const src = sourceUrl;
+    let played = false;
     const env = currentEnvironment(video);
     const path = nativeRetry ? "native" : choosePlaybackPath(env);
 
@@ -230,12 +256,20 @@ export function Player({
         video.play().catch(() => {});
       });
     };
-    const onPlaying = () => !cancelled && setView({ state: "playing" });
+    const onPlaying = () => {
+      played = true;
+      if (!cancelled) setView({ state: "playing" });
+    };
     const onWaiting = () =>
       !cancelled &&
       setView((current) => (current.state === "playing" ? { state: "buffering" } : current));
     const onMediaError = () => {
       if (cancelled || hls) return; // hls.js reports its own media errors.
+      // Native HLS reports an unreachable direct manifest as a media error too.
+      if (direct && !played && !codecReasonRef.current) {
+        finish({ state: "direct-blocked" });
+        return;
+      }
       const reason = codecFallbackForMediaError(video.error?.code) ?? {
         kind: "error" as const,
         detail: "The browser could not open the stream.",
@@ -270,7 +304,7 @@ export function Player({
             finish({ state: "fallback", reason: { kind: "browser" } });
             return;
           }
-          const instance = new HlsClass({ ...MANIFEST_POLICY, backBufferLength: 30 });
+          const instance = new HlsClass({ ...manifestPolicy(direct), backBufferLength: 30 });
           hls = instance;
           instance.on(HlsClass.Events.BUFFER_CODECS, (_event, data) => {
             const tracks = tracksOf(data);
@@ -304,11 +338,14 @@ export function Player({
               const failure = classifyManifestFailure(
                 code,
                 parseErrorBody(code, responseBody(data.networkDetails)),
+                direct,
               );
               finish(
                 failure.kind === "fallback"
                   ? { state: "fallback", reason: failure.reason }
-                  : { state: "error", message: failure.message, code: failure.code },
+                  : failure.kind === "direct-blocked"
+                    ? { state: "direct-blocked" }
+                    : { state: "error", message: failure.message, code: failure.code },
               );
               return;
             }
@@ -338,7 +375,7 @@ export function Player({
       disposed = true;
       stop();
     };
-  }, [engine.id, network, selector, attempt, nativeRetry, finish]);
+  }, [engine.id, network, selector, sourceUrl, direct, attempt, nativeRetry, finish]);
 
   // A start that fails or ends shows the engine's typed reason instead of a spinner.
   const phase = status.data?.phase ?? null;
@@ -407,6 +444,15 @@ export function Player({
           {heading}
         </p>
         <span className="shrink-0 text-xs text-muted-foreground">{engine.name}</span>
+        {direct ? (
+          <span
+            data-testid="direct-video"
+            title="Video comes straight from the engine's public URL"
+            className="shrink-0 rounded border px-1.5 text-xs text-muted-foreground"
+          >
+            direct
+          </span>
+        ) : null}
         {onClose ? (
           <Button
             type="button"
@@ -423,7 +469,7 @@ export function Player({
       <div
         className={cn(
           "relative min-h-0 bg-black",
-          view.state === "fallback"
+          view.state === "fallback" || view.state === "direct-blocked"
             ? "hidden"
             : phoneFullscreen
               ? "flex-1 sm:aspect-video sm:max-h-[70dvh] sm:flex-none"
@@ -493,6 +539,28 @@ export function Player({
           </Button>
         </div>
       ) : null}
+      {source.kind === "proxy" && source.skipped === "mixed-content" ? (
+        <p
+          data-testid="direct-mixed-content"
+          className="border-t px-3 py-2 text-xs text-muted-foreground"
+        >
+          Playing through the dashboard: this page is on https and {engine.name}'s public URL is on
+          http, which browsers block. Put the engine behind https to use direct video.
+        </p>
+      ) : null}
+      {view.state === "direct-blocked" ? (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <DirectBlocked
+            engine={engine}
+            onProxy={() => {
+              forceProxy(engine.id);
+              setProxyChosen(true);
+              setAttempt((n) => n + 1);
+            }}
+            onRetry={() => setAttempt((n) => n + 1)}
+          />
+        </div>
+      ) : null}
       {view.state === "fallback" ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
           <PlaybackFallback
@@ -504,5 +572,53 @@ export function Player({
         </div>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * Shown when the browser could not load the manifest from the engine's public URL: usually the
+ * engine does not list this dashboard's origin in `OUTPACE_MEDIA_CORS_ORIGINS`.
+ */
+function DirectBlocked({
+  engine,
+  onProxy,
+  onRetry,
+}: {
+  engine: Engine;
+  onProxy: () => void;
+  onRetry: () => void;
+}) {
+  const origin = dashboardOrigin();
+  return (
+    <div role="alert" data-testid="direct-blocked" className="flex min-w-0 flex-col gap-3 p-4">
+      <div className="min-w-0">
+        <p className="font-medium">Direct video from {engine.name} was blocked</p>
+        <p className="text-sm text-muted-foreground">
+          This engine is set to direct video, so the browser loads its HLS from{" "}
+          <span className="break-all font-mono text-xs">{engine.publicUrl}</span>. The engine must
+          allow this dashboard's origin: add it to OUTPACE_MEDIA_CORS_ORIGINS on the engine and
+          restart it. A public host name also needs OUTPACE_ALLOWED_HOSTS, and this browser must be
+          able to reach that address.
+        </p>
+      </div>
+      <input
+        readOnly
+        aria-label="Dashboard origin"
+        value={origin}
+        onFocus={(event) => event.currentTarget.select()}
+        className="w-full min-w-0 rounded-md border bg-background px-3 py-2 font-mono text-xs"
+      />
+      <div className="flex flex-wrap gap-2">
+        <CopyButton text={origin} label="Copy origin" />
+        <Button type="button" size="sm" onClick={onProxy}>
+          <Router aria-hidden />
+          Play through the dashboard instead
+        </Button>
+        <Button type="button" size="sm" variant="outline" onClick={onRetry}>
+          <RotateCcw aria-hidden />
+          Try again
+        </Button>
+      </div>
+    </div>
   );
 }
