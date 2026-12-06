@@ -250,10 +250,13 @@ names on a private network.
   are a table and the selected stream's detail sits below it; on a phone and tablet they are
   cards that open the detail in a bottom sheet. The detail has an Overview tab (every status
   field, including the typed failure code) and a Viewers tab (each viewer's address and when it
-  joined; viewers playing through the dashboard show the dashboard server's address). Kill
+  joined; viewers playing through the dashboard are marked "this dashboard", see
+  `dashboard_address` below). Kill
   force-stops a stream on its engine after a confirmation; Play and Cast are not wired yet. Lists
   refresh every 3 seconds and the selected stream every 2, only while the tab is visible. An
-  engine that does not answer gets a banner and the others keep updating.
+  engine that does not answer gets a banner and is retried every 15 seconds; its streams stay
+  dimmed after one failed check and disappear after two, while the others keep updating. The
+  download and upload tiles draw the last few minutes of totals.
   The download rate is the engine's measured rate; the upload rate is computed from the change in
   each stream's uploaded bytes between refreshes, so it appears after the second refresh.
 - **Engine scope:** the switcher at the top of the sidebar (top bar on a phone) shows "All
