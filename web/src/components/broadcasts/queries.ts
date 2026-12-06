@@ -18,12 +18,18 @@ export const broadcastsKey = (engineId: string) => ["engine", engineId, "broadca
 export const broadcastInfoKey = (engineId: string) =>
   ["engine", engineId, "broadcast-info"] as const;
 
-/** One engine's broadcasts, refreshed every 5 seconds while the page is open. */
+/**
+ * One engine's broadcasts, refreshed every 5 seconds while the page is open. An engine with
+ * broadcasting off or without the route is not polled again.
+ */
 export function useBroadcasts(engineId: string, enabled = true) {
   return useQuery({
     queryKey: broadcastsKey(engineId),
     queryFn: ({ signal }) => fetchBroadcasts(engineId, signal),
-    refetchInterval: 5_000,
+    refetchInterval: (query) =>
+      query.state.data?.kind === "disabled" || query.state.data?.kind === "unsupported"
+        ? false
+        : 5_000,
     retry: false,
     enabled,
   });

@@ -57,10 +57,13 @@ export function IngestUrls({
 }: {
   name: string;
   engine: Pick<Engine, "publicUrl">;
-  /** `GET /engine`, or null for an engine that doesn't report its listeners. */
+  /** `GET /engine`, null for an engine that doesn't report its listeners, undefined while loading. */
   info: BroadcastEngineInfo | null | undefined;
 }) {
-  const known = info !== null && info !== undefined;
+  if (info === undefined) {
+    return <p className="text-sm text-muted-foreground">Loading listen addresses…</p>;
+  }
+  const known = info !== null;
   const rtmpListen = known ? info.listen.rtmp : RTMP_DEFAULT_LISTEN;
   const rtmp = rtmpListen ? ingestEndpoint(rtmpListen, engine.publicUrl) : null;
   const srtListen = known ? info.listen.srt : null;
