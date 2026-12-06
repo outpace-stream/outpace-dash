@@ -3,7 +3,8 @@
  * served under `/e/{engine}/…` by the mock plugin (`OUTPACE_DASH_MOCK=1`). Never bundled.
  *
  * - `home` (and any other id): a current engine with every operations feature on.
- * - `nas`: an older engine without `GET /engine`, in private peer mode, relay off.
+ * - `nas`: an engine whose `GET /engine` summary (from the stream and broadcast mocks) carries
+ *   no network status, in private peer mode, relay off.
  * - `office` and `2`: unreachable, as the dashboard proxy reports it.
  *
  * Names and addresses are synthetic (TEST-NET and documentation ranges); no content ids.
@@ -43,7 +44,7 @@ function supportList() {
 
 function engineSummary(now: number) {
   return {
-    version: "1.6.0",
+    version: "1.5.0",
     build: {
       os: "linux",
       arch: "x86_64",
@@ -61,7 +62,7 @@ function engineSummary(now: number) {
       mapped: 83_886_080,
     },
     networks: ["ace"],
-    sessions: { active_sessions: 2, viewers: 3, occupied_sessions: 3, max_sessions: 4 },
+    sessions: { active_sessions: 2, viewers: 3, occupied_sessions: 3, max_sessions: 8 },
     features: {
       compat: true,
       hls_as_ts: false,
@@ -91,7 +92,7 @@ function engineSummary(now: number) {
         resolver_relay: null,
       },
       http: { host_check: "default", allowed_hosts_any: false },
-      sessions: { max_sessions: 4 },
+      sessions: { max_sessions: 8 },
       peers: {
         mode: "public",
         allowed_peer_count: null,
@@ -168,7 +169,7 @@ function engineSummary(now: number) {
 const unreachable: MockResponse = {
   status: 502,
   body: {
-    error: { code: "engine_unreachable", message: "the engine could not be reached" },
+    error: { code: "engine_unreachable", message: "connection refused" },
   },
 };
 
@@ -224,8 +225,6 @@ function homeEngine(method: string, route: string, now: number): MockResponse | 
 function olderEngine(method: string, route: string): MockResponse | null {
   if (method !== "GET") return null;
   switch (route) {
-    case "/engine":
-      return notFound;
     case "/support":
       return { status: 200, body: [] };
     case "/origin-hls/status":

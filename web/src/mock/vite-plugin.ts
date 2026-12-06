@@ -1,47 +1,43 @@
 import type { Plugin } from "vite";
 
+import { mockAnswer } from "./answer.ts";
 import { mockEngines } from "./engines.ts";
-import { opsMockResponse } from "./ops.ts";
+
+interface MockRequest {
+  url?: string;
+  method?: string;
+}
+
+interface MockResponse {
+  statusCode: number;
+  setHeader: (k: string, v: string) => void;
+  end: (body?: string) => void;
+}
 
 /**
- * Serves the synthetic engine list on `/api/engines` (and `/healthz`) from the Vite dev and preview servers, so
- * the shell can be developed and screenshotted without a dashboard server. Enabled by
+ * Serves the synthetic engine list on `/api/engines`, `/healthz`, and engine answers behind the
+ * proxy prefix `/e/{engine}/...` from the Vite dev and preview servers, so the app can be
+ * developed and screenshotted without a dashboard server or engines. Enabled by
  * `OUTPACE_DASH_MOCK=1`; it never ends up in the built app.
  */
 export function mockApi(): Plugin {
-  const handler = (
-    req: { url?: string; method?: string },
-    res: {
-      statusCode: number;
-      setHeader: (k: string, v: string) => void;
-      end: (body?: string) => void;
-    },
-    next: () => void,
-  ) => {
-    const path = req.url?.split("?")[0];
-    const engineRoute = path?.match(/^\/e\/([a-z0-9-]+)(\/.*)$/);
-    if (engineRoute) {
-      const reply = opsMockResponse(
-        req.method ?? "GET",
-        engineRoute[1] ?? "",
-        engineRoute[2] ?? "",
-      );
-      if (reply === null) return next();
-      res.statusCode = reply.status;
-      if (reply.body === undefined) return res.end();
-      const text = typeof reply.body === "string" ? reply.body : JSON.stringify(reply.body);
-      res.setHeader("Content-Type", reply.contentType ?? "application/json");
-      return res.end(text);
-    }
-    const body =
-      path === "/api/engines"
-        ? mockEngines
+  const handler = (req: MockRequest, res: MockResponse, next: () => void) => {
+    const url = req.url ?? "";
+    const path = url.split("?")[0];
+    const engine = mockAnswer(req.method ?? "GET", url);
+    const answer =
+      engine ??
+      (path === "/api/engines"
+        ? { status: 200, body: mockEngines }
         : path === "/healthz"
-          ? { status: "ok", version: "mock" }
-          : null;
-    if (body === null) return next();
-    res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify(body));
+          ? { status: 200, body: { status: "ok", version: "mock" } }
+          : null);
+    if (answer === null) return next();
+    res.statusCode = answer.status;
+    if (answer.body === undefined) return res.end();
+    const contentType = "contentType" in answer ? answer.contentType : undefined;
+    res.setHeader("Content-Type", contentType ?? "application/json");
+    res.end(typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body));
   };
   return {
     name: "outpace-dash-mock-api",

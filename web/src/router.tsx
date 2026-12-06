@@ -2,12 +2,12 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   type RouterHistory,
   redirect,
   retainSearchParams,
 } from "@tanstack/react-router";
 import { AppShell } from "@/components/shell/AppShell";
-import { TotalsStrip } from "@/components/TotalsStrip";
 import { EngineView } from "@/features/ops/EnginePage";
 import { NetworkView } from "@/features/ops/NetworkPage";
 import { OpsPage } from "@/features/ops/OpsPage";
@@ -15,6 +15,7 @@ import { OriginHlsView } from "@/features/ops/OriginHlsPage";
 import { SupportSourcesView } from "@/features/ops/SupportPage";
 import { type ScopeSearch, validateScopeSearch } from "@/lib/scope";
 import { NotFoundPage, SectionPage } from "@/pages/SectionPage";
+import { StreamsPage } from "@/pages/StreamsPage";
 
 const rootRoute = createRootRoute({
   validateSearch: (search: Record<string, unknown>): ScopeSearch => validateScopeSearch(search),
@@ -35,11 +36,7 @@ const indexRoute = createRoute({
 const streamsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/streams",
-  component: () => (
-    <SectionPage path="/streams">
-      <TotalsStrip />
-    </SectionPage>
-  ),
+  component: StreamsPage,
 });
 
 const playRoute = createRoute({
@@ -51,7 +48,8 @@ const playRoute = createRoute({
 const broadcastsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/broadcasts",
-  component: () => <SectionPage path="/broadcasts" />,
+  // Split out: its dialogs and forms load only when the section is opened.
+  component: lazyRouteComponent(() => import("@/pages/BroadcastsPage"), "BroadcastsPage"),
 });
 
 const supportRoute = createRoute({

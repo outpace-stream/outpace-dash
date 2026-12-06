@@ -1,11 +1,14 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
+import { mockAnswer } from "@/mock/answer";
 import { mockEngines } from "@/mock/engines";
-import { MOCK_RELAY_TOKEN, opsMockResponse } from "@/mock/ops";
+import { MOCK_RELAY_TOKEN } from "@/mock/ops";
 import { renderApp } from "@/test/render";
 
 type Call = { method: string; url: string };
+
+/** Engine routes a test answers itself before the shared mocks, keyed by `METHOD url`. */
+let overrides: Map<string, Response>;
 
 /** Routes `fetch` through the same mock responses the dev server uses. */
 function stubOpsApi() {
@@ -16,8 +19,9 @@ function stubOpsApi() {
     calls.push({ method, url });
     if (url.startsWith("/healthz")) return Response.json({ status: "ok", version: "0.1.0" });
     if (url.startsWith("/api/engines")) return Response.json(mockEngines);
-    const match = url.match(/^\/e\/([a-z0-9-]+)(\/.*)$/);
-    const reply = match ? opsMockResponse(method, match[1] ?? "", match[2] ?? "") : null;
+    const override = overrides.get(`${method} ${url}`);
+    if (override) return override.clone();
+    const reply = mockAnswer(method, url);
     if (!reply) return new Response("not found", { status: 404 });
     if (reply.body === undefined) return new Response(null, { status: reply.status });
     const text = typeof reply.body === "string" ? reply.body : JSON.stringify(reply.body);
@@ -34,6 +38,7 @@ let calls: Call[];
 
 beforeEach(() => {
   localStorage.clear();
+  overrides = new Map();
   calls = stubOpsApi();
 });
 
@@ -115,7 +120,7 @@ describe("Network", () => {
     expect(screen.getByRole("button", { name: "Copy peer address" })).toBeInTheDocument();
   });
 
-  it("degrades on an engine without /engine", async () => {
+  it("degrades on an engine without network status", async () => {
     renderApp("/network?engine=nas");
     const policy = await screen.findByTestId("policy-card");
     await within(policy).findByText("Allowlisted peers");
@@ -128,8 +133,8 @@ describe("Network", () => {
 describe("Engine", () => {
   it("shows version, sessions, features and config", async () => {
     renderApp("/engine?engine=home");
-    await screen.findByText("1.6.0");
-    expect(screen.getByText("of 4")).toBeInTheDocument();
+    await screen.findAllByText("1.5.0");
+    expect(screen.getByText("of 8")).toBeInTheDocument();
     await screen.findByText("healthy");
     const features = screen.getByTestId("engine-features");
     expect(within(features).getByText("support sources")).toBeInTheDocument();
@@ -137,6 +142,7 @@ describe("Engine", () => {
   });
 
   it("falls back to the dashboard's version for older engines", async () => {
+    overrides.set("GET /e/nas/engine", new Response("Not Found", { status: 404 }));
     renderApp("/engine?engine=nas");
     await screen.findByText(/does not report a summary/);
     expect(screen.getByText("1.4.2")).toBeInTheDocument();

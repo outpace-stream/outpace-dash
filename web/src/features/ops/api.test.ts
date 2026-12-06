@@ -145,12 +145,12 @@ describe("parseNetworkPolicy and parseNetworks", () => {
 describe("parseEngineSummary", () => {
   it("maps the full summary", () => {
     const summary = parseEngineSummary(mockBody("home", "/engine"));
-    expect(summary.version).toBe("1.6.0");
+    expect(summary.version).toBe("1.5.0");
     expect(summary.sessions).toEqual({
       activeSessions: 2,
       viewers: 3,
       occupiedSessions: 3,
-      maxSessions: 4,
+      maxSessions: 8,
     });
     expect(summary.features?.support_sources).toBe(true);
     expect(summary.features?.["audio_normalization.hls"]).toBe(false);

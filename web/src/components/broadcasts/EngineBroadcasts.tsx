@@ -1,0 +1,198 @@
+import { PlusIcon, RadioIcon } from "lucide-react";
+import { useState } from "react";
+
+import {
+  type BroadcastAction,
+  BroadcastCards,
+  BroadcastTable,
+} from "@/components/broadcasts/BroadcastList";
+import {
+  CreateDialog,
+  DeleteDialog,
+  ErrorText,
+  KeyNameDialog,
+  RegisterDialog,
+  SourceDialog,
+  StopSourceDialog,
+} from "@/components/broadcasts/dialogs";
+import { IngestUrls } from "@/components/broadcasts/IngestUrls";
+import {
+  useBroadcastActions,
+  useBroadcastEngineInfo,
+  useBroadcasts,
+} from "@/components/broadcasts/queries";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { type Broadcast, describeError } from "@/lib/broadcasts";
+import type { Engine } from "@/lib/engines";
+
+type Open =
+  | { kind: "create" }
+  | { kind: "ingest"; name: string }
+  | { kind: Exclude<BroadcastAction, "ingest">; broadcast: Broadcast }
+  | null;
+
+export function Notice({
+  title,
+  children,
+  testId,
+}: {
+  title: string;
+  children?: React.ReactNode;
+  testId?: string;
+}) {
+  return (
+    <div data-testid={testId} className="rounded-lg border bg-card p-4">
+      <p className="font-medium">{title}</p>
+      {children ? <div className="mt-1 text-sm text-muted-foreground">{children}</div> : null}
+    </div>
+  );
+}
+
+/** Broadcasts of one engine: list, actions and dialogs. */
+export function EngineBroadcasts({ engine }: { engine: Engine }) {
+  const list = useBroadcasts(engine.id, engine.reachable);
+  const info = useBroadcastEngineInfo(engine.id, engine.reachable);
+  const actions = useBroadcastActions(engine.id);
+  const [open, setOpen] = useState<Open>(null);
+  const close = () => setOpen(null);
+
+  if (!engine.reachable) {
+    return (
+      <Notice title="Engine unreachable" testId="broadcasts-unreachable">
+        The dashboard can't reach {engine.name}, so its broadcasts are unknown.
+      </Notice>
+    );
+  }
+  if (info.data?.broadcasts === false || list.data?.kind === "disabled") {
+    return (
+      <Notice title="Broadcasting is turned off on this engine" testId="broadcasts-disabled">
+        {engine.name} runs without broadcasting, so there is nothing to show or create here.
+      </Notice>
+    );
+  }
+  if (list.data?.kind === "unsupported") {
+    return (
+      <Notice title="This engine can't list broadcasts" testId="broadcasts-unsupported">
+        {engine.name}
+        {engine.version ? ` (${engine.version})` : ""} predates GET /broadcasts. Update the engine
+        to manage its broadcasts here.
+      </Notice>
+    );
+  }
+  if (list.isPending) {
+    return <p className="text-sm text-muted-foreground">Loading broadcasts…</p>;
+  }
+  if (list.error) {
+    return (
+      <div className="flex flex-col items-start gap-2 rounded-lg border bg-card p-4">
+        <ErrorText>Couldn't load broadcasts: {describeError(list.error)}</ErrorText>
+        <Button variant="outline" size="sm" onClick={() => void list.refetch()}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
+
+  const broadcasts = list.data?.kind === "ok" ? list.data.broadcasts : [];
+  const onAction = (action: BroadcastAction, broadcast: Broadcast) =>
+    setOpen(
+      action === "ingest" ? { kind: "ingest", name: broadcast.name } : { kind: action, broadcast },
+    );
+
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">
+          {broadcasts.length === 1 ? "1 broadcast" : `${broadcasts.length} broadcasts`}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setOpen({ kind: "ingest", name: "<name>" })}
+          >
+            <RadioIcon />
+            Ingest URLs
+          </Button>
+          <Button size="sm" onClick={() => setOpen({ kind: "create" })}>
+            <PlusIcon />
+            New broadcast
+          </Button>
+        </div>
+      </div>
+
+      {broadcasts.length === 0 ? (
+        <Notice title="No broadcasts yet" testId="broadcasts-empty">
+          Create one, or start publishing to a name over RTMP, SRT or HTTP: the first producer
+          creates the broadcast.
+        </Notice>
+      ) : (
+        <>
+          <BroadcastTable broadcasts={broadcasts} onAction={onAction} />
+          <BroadcastCards broadcasts={broadcasts} onAction={onAction} />
+        </>
+      )}
+
+      <CreateDialog
+        open={open?.kind === "create"}
+        onOpenChange={(next) => setOpen(next ? { kind: "create" } : null)}
+        actions={actions}
+        existing={broadcasts.map((item) => item.name)}
+        engineLabel={engine.name}
+        catalogRegister={info.data?.catalogRegister}
+        onCreated={(name) => setOpen({ kind: "ingest", name })}
+      />
+      {open?.kind === "ingest" ? (
+        <Dialog open onOpenChange={(next) => !next && close()}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>
+                {open.name === "<name>" ? "Ingest URLs" : `Ingest URLs: ${open.name}`}
+              </DialogTitle>
+              <DialogDescription>
+                {open.name === "<name>"
+                  ? "Publish MPEG-TS (or RTMP) to a broadcast name; the first producer creates it. One producer at a time per name."
+                  : "Publish to this broadcast with one producer at a time."}
+              </DialogDescription>
+            </DialogHeader>
+            <IngestUrls name={open.name} engine={engine} info={info.data} />
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button>Close</Button>
+              </DialogClose>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+      {open?.kind === "set-source" || open?.kind === "replace-source" ? (
+        <SourceDialog
+          broadcast={open.broadcast}
+          replace={open.kind === "replace-source"}
+          onClose={close}
+          actions={actions}
+        />
+      ) : null}
+      {open?.kind === "stop-source" ? (
+        <StopSourceDialog broadcast={open.broadcast} onClose={close} actions={actions} />
+      ) : null}
+      {open?.kind === "register" ? (
+        <RegisterDialog broadcast={open.broadcast} onClose={close} actions={actions} />
+      ) : null}
+      {open?.kind === "delete" ? (
+        <DeleteDialog broadcast={open.broadcast} onClose={close} actions={actions} />
+      ) : null}
+      {open?.kind === "key-name" ? (
+        <KeyNameDialog engineId={engine.id} broadcast={open.broadcast} onClose={close} />
+      ) : null}
+    </div>
+  );
+}
