@@ -4,8 +4,13 @@
 //! Entries are checked with the engine's own syntax rules (a `<network>:<id>` pair, ids at most
 //! 512 bytes, `cid:` and `ih:` followed by 40 hex digits on `ace`), so one browser's typo can
 //! never make an engine refuse the shared subscription with `400` and break the feed for every
-//! other browser. Ids are kept exactly as given: the engine normalizes them, and its `hello`
-//! echo maps them back (see `worker.rs`).
+//! other browser. An entry that fails is ignored (and reported back in `feed_hello`), never a
+//! reason to refuse the whole feed.
+//!
+//! Each accepted entry is also normalized exactly like the engine's `native_stream_id` (a bare
+//! 40 hex content id becomes `cid:<lowercase hex>`, `ih:` hex is lowercased, `key:` names become
+//! `key:<lowercase hex>[~<label>]`), so two spellings of one stream share one upstream entry and
+//! the engine's echo always matches the list asked for. Browsers still see their own spelling.
 
 use std::sync::Arc;
 
@@ -14,47 +19,97 @@ pub const MAX_PER_BROWSER: usize = 32;
 /// Longest stream id the engine accepts.
 const MAX_ID_LEN: usize = 512;
 const MAX_NETWORK_LEN: usize = 32;
+/// Ignored entries reported back in `feed_hello`, and the longest one echoed.
+const MAX_IGNORED: usize = 32;
+const MAX_IGNORED_LEN: usize = 128;
 
-/// One requested stream: the engine id and the `<network>:<id>` key as the browser spelled it.
+/// One requested stream.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Interest {
     pub engine: Arc<str>,
+    /// The `<network>:<id>` key as the browser spelled it.
     pub key: Arc<str>,
+    /// The same key as the engine spells it (see [`normalize`]).
+    pub normalized: Arc<str>,
 }
 
-/// Why a `streams` list was refused.
+/// Why an entry was ignored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StreamsError {
+pub enum Ignored {
+    /// Not `<engine>:<network>:<id>`, or an id the engine would refuse.
     Invalid,
+    /// Past [`MAX_PER_BROWSER`].
     TooMany,
 }
 
+impl Ignored {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Invalid => "invalid",
+            Self::TooMany => "too_many",
+        }
+    }
+}
+
+/// A parsed `streams` list.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Parsed {
+    pub interests: Vec<Interest>,
+    /// Entries left out, as given (truncated), with why. At most [`MAX_IGNORED`].
+    pub ignored: Vec<(String, Ignored)>,
+}
+
+impl Parsed {
+    fn ignore(&mut self, entry: &str, why: Ignored) {
+        if self.ignored.len() < MAX_IGNORED {
+            let mut end = entry.len().min(MAX_IGNORED_LEN);
+            while !entry.is_char_boundary(end) {
+                end -= 1;
+            }
+            self.ignored.push((entry[..end].to_owned(), why));
+        }
+    }
+}
+
 /// Parses the raw query string of `/api/events`. Only `streams` is read; other parameters are
-/// ignored. Duplicates count once and first-seen order is kept.
-pub fn parse_query(query: Option<&str>) -> Result<Vec<Interest>, StreamsError> {
-    let mut out: Vec<Interest> = Vec::new();
+/// ignored. Entries naming one stream (after normalization) count once, first spelling and
+/// first-seen order kept. Invalid entries are skipped and listed in [`Parsed::ignored`].
+pub fn parse_query(query: Option<&str>) -> Parsed {
+    let mut out = Parsed::default();
     let Some(query) = query else {
-        return Ok(out);
+        return out;
     };
     for pair in query.split('&') {
-        let Some(value) = pair.strip_prefix("streams=") else {
+        let Some(raw) = pair.strip_prefix("streams=") else {
             continue;
         };
-        let value = percent_decode(value).ok_or(StreamsError::Invalid)?;
+        let Some(value) = percent_decode(raw) else {
+            out.ignore(raw, Ignored::Invalid);
+            continue;
+        };
         for item in value.split(',').map(str::trim) {
             if item.is_empty() {
                 continue;
             }
-            let interest = parse_entry(item).ok_or(StreamsError::Invalid)?;
-            if !out.contains(&interest) {
-                if out.len() == MAX_PER_BROWSER {
-                    return Err(StreamsError::TooMany);
-                }
-                out.push(interest);
+            let Some(interest) = parse_entry(item) else {
+                out.ignore(item, Ignored::Invalid);
+                continue;
+            };
+            let seen = out
+                .interests
+                .iter()
+                .any(|i| i.engine == interest.engine && i.normalized == interest.normalized);
+            if seen {
+                continue;
             }
+            if out.interests.len() == MAX_PER_BROWSER {
+                out.ignore(item, Ignored::TooMany);
+                continue;
+            }
+            out.interests.push(interest);
         }
     }
-    Ok(out)
+    out
 }
 
 fn parse_entry(item: &str) -> Option<Interest> {
@@ -70,38 +125,56 @@ fn parse_entry(item: &str) -> Option<Interest> {
         && network
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-    let id_ok = !id.is_empty()
-        && id.len() <= MAX_ID_LEN
-        && !id.chars().any(|c| c.is_control() || c == ',')
-        && valid_ace_prefix(network, id);
-    (engine_ok && network_ok && id_ok).then(|| Interest {
+    let id_ok =
+        !id.is_empty() && id.len() <= MAX_ID_LEN && !id.chars().any(|c| c.is_control() || c == ',');
+    if !(engine_ok && network_ok && id_ok) {
+        return None;
+    }
+    let normalized = normalize(network, id)?;
+    Some(Interest {
         engine: Arc::from(engine),
         key: Arc::from(key),
+        normalized: Arc::from(format!("{network}:{normalized}")),
     })
 }
 
-/// The engine refuses malformed `cid:`, `ih:` and `key:` ids on `ace` with `400`; other ids
-/// are checked only when used.
-fn valid_ace_prefix(network: &str, id: &str) -> bool {
+/// The engine's spelling of a stream id (its `native_stream_id`), or `None` for an id the
+/// engine refuses with `400`. Ids outside `ace` are kept as they are.
+pub fn normalize(network: &str, id: &str) -> Option<String> {
     if network != "ace" {
-        return true;
+        return Some(id.to_owned());
     }
-    if let Some(hex) = id.strip_prefix("cid:").or_else(|| id.strip_prefix("ih:")) {
-        return is_hex(hex, 40);
+    if id.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("key:")) {
+        return normalize_key(&id[4..]);
     }
-    match id.get(..4) {
-        Some(prefix) if prefix.eq_ignore_ascii_case("key:") => valid_key_body(&id[4..]),
-        _ => true,
+    if let Some(hex) = id.strip_prefix("ih:") {
+        return is_hex(hex, 40).then(|| format!("ih:{}", hex.to_ascii_lowercase()));
     }
+    if let Some(hex) = id.strip_prefix("cid:") {
+        return is_hex(hex, 40).then(|| format!("cid:{}", hex.to_ascii_lowercase()));
+    }
+    if is_hex(id, 40) {
+        return Some(format!("cid:{}", id.to_ascii_lowercase()));
+    }
+    Some(id.to_owned())
 }
 
-/// `<64 hex>`, optionally followed by `/<label>` or `~<label>` (the engine's `key:` names).
-fn valid_key_body(body: &str) -> bool {
+/// `<64 hex>`, optionally followed by `/<label>` or `~<label>`, as `key:<lowercase hex>` plus
+/// `~<label>` (the engine's route form).
+fn normalize_key(body: &str) -> Option<String> {
     let (key, label) = match body.find(['/', '~']) {
         Some(at) => (&body[..at], Some(&body[at + 1..])),
         None => (body, None),
     };
-    is_hex(key, 64) && label.is_none_or(valid_label)
+    if !is_hex(key, 64) || !label.is_none_or(valid_label) {
+        return None;
+    }
+    let mut out = format!("key:{}", key.to_ascii_lowercase());
+    if let Some(label) = label {
+        out.push('~');
+        out.push_str(label);
+    }
+    Some(out)
 }
 
 /// 1 to 64 bytes: a lowercase letter or digit, then lowercase letters, digits, `.`, `_`, `-`.
@@ -180,66 +253,131 @@ mod tests {
 
     const HEX: &str = "0123456789abcdef0123456789abcdef01234567";
 
-    fn keys(list: &[Interest]) -> Vec<String> {
-        list.iter()
-            .map(|i| format!("{}|{}", i.engine, i.key))
+    fn keys(parsed: &Parsed) -> Vec<String> {
+        parsed
+            .interests
+            .iter()
+            .map(|i| format!("{}|{}|{}", i.engine, i.key, i.normalized))
+            .collect()
+    }
+
+    fn ignored(parsed: &Parsed) -> Vec<(&str, &str)> {
+        parsed
+            .ignored
+            .iter()
+            .map(|(entry, why)| (entry.as_str(), why.as_str()))
             .collect()
     }
 
     #[test]
-    fn parses_and_dedups() {
-        let query = format!("x=1&streams=home:ace:{HEX},lab:ace:cid:{HEX}, home:ace:{HEX},");
-        let parsed = parse_query(Some(&query)).unwrap();
+    fn parses_normalizes_and_dedups() {
+        let upper = HEX.to_ascii_uppercase();
+        let query = format!(
+            "x=1&streams=home:ace:{HEX},lab:ace:cid:{HEX}, home:ace:cid:{upper},home:ace:{HEX},"
+        );
+        let parsed = parse_query(Some(&query));
+        // Three spellings of one stream on `home` count once; the first spelling is kept.
         assert_eq!(
             keys(&parsed),
-            vec![format!("home|ace:{HEX}"), format!("lab|ace:cid:{HEX}")]
+            vec![
+                format!("home|ace:{HEX}|ace:cid:{HEX}"),
+                format!("lab|ace:cid:{HEX}|ace:cid:{HEX}"),
+            ]
         );
-        assert_eq!(parse_query(None).unwrap(), vec![]);
-        assert_eq!(parse_query(Some("streams=")).unwrap(), vec![]);
-        // Encoded separators and key ids with a label.
+        assert!(parsed.ignored.is_empty());
+        assert_eq!(parse_query(None), Parsed::default());
+        assert_eq!(parse_query(Some("streams=")), Parsed::default());
+        // Encoded separators and key ids with a label, in both spellings.
         let key = "0123456789abcdef".repeat(4);
         let query = format!("streams=home%3Aace%3Akey%3A{key}%2Fmy-label.1");
-        let parsed = parse_query(Some(&query)).unwrap();
         assert_eq!(
-            keys(&parsed),
-            vec![format!("home|ace:key:{key}/my-label.1")]
+            keys(&parse_query(Some(&query))),
+            vec![format!(
+                "home|ace:key:{key}/my-label.1|ace:key:{key}~my-label.1"
+            )]
         );
-        let query = format!("streams=home:ace:KEY:{key}~x");
-        assert!(parse_query(Some(&query)).is_ok());
+        let query = format!("streams=home:ace:KEY:{}~x", key.to_ascii_uppercase());
+        assert_eq!(
+            keys(&parse_query(Some(&query))),
+            vec![format!(
+                "home|ace:KEY:{}~x|ace:key:{key}~x",
+                key.to_ascii_uppercase()
+            )]
+        );
     }
 
     #[test]
-    fn refuses_what_the_engine_would_refuse() {
-        for bad in [
-            "streams=home",
-            "streams=home:ace",
-            "streams=home:ace:",
-            "streams=:ace:x",
-            "streams=Home:ace:x",
-            "streams=home::x",
-            "streams=home:ace:cid:0123",
-            "streams=home:ace:ih:zz23456789abcdef0123456789abcdef01234567",
-            "streams=home:ace:%0a",
-            "streams=home:ace:%zz",
-            "streams=home:ace:%ff",
-            "streams=home:ace:key:abc",
+    fn normalizes_like_the_engine() {
+        let upper = HEX.to_ascii_uppercase();
+        let key = "0123456789abcdef".repeat(4);
+        for (id, want) in [
+            (HEX.to_owned(), format!("cid:{HEX}")),
+            (upper.clone(), format!("cid:{HEX}")),
+            (format!("cid:{upper}"), format!("cid:{HEX}")),
+            (format!("ih:{upper}"), format!("ih:{HEX}")),
+            (format!("key:{key}"), format!("key:{key}")),
+            (
+                format!("Key:{}/a-1", key.to_ascii_uppercase()),
+                format!("key:{key}~a-1"),
+            ),
+            ("plain-name".to_owned(), "plain-name".to_owned()),
         ] {
-            assert_eq!(parse_query(Some(bad)), Err(StreamsError::Invalid), "{bad}");
+            assert_eq!(
+                normalize("ace", &id).as_deref(),
+                Some(want.as_str()),
+                "{id}"
+            );
         }
+        assert_eq!(normalize("other", &upper).as_deref(), Some(upper.as_str()));
+        assert_eq!(normalize("ace", "cid:12"), None);
+        assert_eq!(normalize("ace", &format!("key:{key}/Up")), None);
+    }
+
+    #[test]
+    fn ignores_what_the_engine_would_refuse() {
+        for bad in [
+            "home",
+            "home:ace",
+            "home:ace:",
+            ":ace:x",
+            "Home:ace:x",
+            "home::x",
+            "home:ace:cid:0123",
+            "home:ace:ih:zz23456789abcdef0123456789abcdef01234567",
+            "home:ace:%0a",
+            "home:ace:key:abc",
+        ] {
+            let parsed = parse_query(Some(&format!("streams={bad},home:ace:ok")));
+            assert_eq!(keys(&parsed), vec!["home|ace:ok|ace:ok"], "{bad}");
+            assert_eq!(parsed.ignored.len(), 1, "{bad}");
+            assert_eq!(parsed.ignored[0].1, Ignored::Invalid, "{bad}");
+        }
+        // A broken escape spoils its whole parameter, not the others.
+        let parsed = parse_query(Some("streams=home:ace:%zz&streams=home:ace:ok"));
+        assert_eq!(keys(&parsed), vec!["home|ace:ok|ace:ok"]);
+        assert_eq!(ignored(&parsed), vec![("home:ace:%zz", "invalid")]);
+        assert_eq!(parse_query(Some("streams=home:ace:%ff")).ignored.len(), 1);
         let key = "0123456789abcdef".repeat(4);
         for label in ["/Up", "/", "~.x", "/a/b"] {
             let bad = format!("streams=home:ace:key:{key}{label}");
-            assert_eq!(parse_query(Some(&bad)), Err(StreamsError::Invalid), "{bad}");
+            assert_eq!(parse_query(Some(&bad)).ignored.len(), 1, "{bad}");
         }
         let long = format!("streams=home:ace:{}", "a".repeat(513));
-        assert_eq!(parse_query(Some(&long)), Err(StreamsError::Invalid));
+        let parsed = parse_query(Some(&long));
+        assert!(parsed.interests.is_empty());
+        assert_eq!(parsed.ignored[0].0.len(), MAX_IGNORED_LEN);
         let other = "streams=home:other:anything goes";
-        assert!(parse_query(Some(other)).is_ok());
+        assert_eq!(parse_query(Some(other)).interests.len(), 1);
         let many: Vec<String> = (0..=MAX_PER_BROWSER)
             .map(|i| format!("e:ace:{i}"))
             .collect();
-        let many = format!("streams={}", many.join(","));
-        assert_eq!(parse_query(Some(&many)), Err(StreamsError::TooMany));
+        let parsed = parse_query(Some(&format!("streams={}", many.join(","))));
+        assert_eq!(parsed.interests.len(), MAX_PER_BROWSER);
+        assert_eq!(ignored(&parsed), vec![("e:ace:32", "too_many")]);
+        // The ignored list is bounded too.
+        let bad: Vec<String> = (0..100).map(|i| format!("bad{i}")).collect();
+        let parsed = parse_query(Some(&format!("streams={}", bad.join(","))));
+        assert_eq!(parsed.ignored.len(), MAX_IGNORED);
     }
 
     #[test]

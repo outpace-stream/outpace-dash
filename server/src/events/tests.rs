@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use super::sse::{Event, Parser};
-use super::streams::Interest;
+use super::streams::{Interest, Parsed};
 use super::*;
 use crate::app::{self, Services};
 use crate::assets::MemoryAssets;
@@ -44,6 +44,8 @@ fn fast() -> Settings {
     Settings {
         heartbeat: Duration::from_secs(5),
         debounce: Duration::from_millis(50),
+        settle_max: Duration::from_millis(200),
+        stable_after: Duration::from_secs(2),
         backoff_base: Duration::from_millis(20),
         backoff_max: Duration::from_millis(200),
         unreachable_after: 2,
@@ -157,11 +159,11 @@ impl FakeEngine {
                 get(|| async { json_body(json!({"version": "1.5.0", "sessions": {"active_sessions": 1, "viewers": 1}})) }),
             )
             .route(
-                &format!("/streams/ace/{HEX}/status"),
+                &format!("/streams/ace/cid:{HEX}/status"),
                 get(move || async move { json_body(serde_json::from_str(&stream_status).unwrap()) }),
             )
             .route(
-                &format!("/streams/ace/{HEX}/peers"),
+                &format!("/streams/ace/cid:{HEX}/peers"),
                 get(move || async move { json_body(serde_json::from_str(&peers).unwrap()) }),
             )
             .with_state(state);
@@ -418,12 +420,19 @@ async fn stream_detail_reaches_only_interested_browsers() {
         hello["streams"],
         json!([{"engine": "home", "stream": format!("ace:{HEX}"), "followed": true}])
     );
+    // The engine is asked for the id as it spells it.
     let sub = engine.sub().await;
-    assert_eq!(sub.streams(), format!("ace:{HEX}"));
+    assert_eq!(sub.streams(), format!("ace:cid:{HEX}"));
     let mut other = Browser::open(&dash, "").await;
     other.next_of("feed_hello").await;
+    // Another spelling of the same stream shares the upstream entry: no re-subscription.
+    let upper = format!("ace:cid:{}", HEX.to_ascii_uppercase());
+    let mut shouting = Browser::open(&dash, &format!("?streams=home:{upper}")).await;
+    let (_, hello) = shouting.next_of("feed_hello").await;
+    assert_eq!(hello["streams"][0]["followed"], true);
+    engine.no_sub(Duration::from_millis(150)).await;
 
-    // The engine normalizes the id; the echo maps it back to the browser's spelling.
+    // Each browser gets the detail under its own spelling.
     sub.hello(1, &[("ace", &format!("cid:{HEX}"))]);
     let normalized = format!("cid:{HEX}");
     sub.send(
@@ -444,6 +453,11 @@ async fn stream_detail_reaches_only_interested_browsers() {
     let (_, value) = watcher.next_of("peer_joined").await;
     assert_eq!(value["stream"], format!("ace:{HEX}"));
     watcher.next_of("snapshot").await;
+    let (_, value) = shouting.next_of("stream").await;
+    assert_eq!(value["stream"], upper);
+    assert_eq!(value["data"]["id"], normalized);
+    let (_, value) = shouting.next_of("peer_joined").await;
+    assert_eq!(value["stream"], upper);
 
     // The other browser gets the snapshot but none of the stream detail before it.
     loop {
@@ -550,9 +564,10 @@ async fn reconnects_with_backoff_and_reports_state() {
     sub.hello(2, &[]);
     browser.status("home", "connected").await;
 
-    // A lagged notice from the engine also means reconnect, and is not passed on.
+    // A lagged notice from the engine also means reconnect, and is not passed on. The feed
+    // did not stay up for `stable_after`, so this is the second failure in a row.
     sub.send(3, "lagged", r#"{"reason":"slow_consumer"}"#);
-    browser.status("home", "reconnecting").await;
+    browser.status("home", "unreachable").await;
     engine.sub().await;
 }
 
@@ -634,7 +649,7 @@ async fn slow_browsers_are_dropped_with_lagged() {
     let mut engine = FakeEngine::start().await;
     let dash = dash_fixed(&[("home", engine.url())], fast()).await;
     // A browser whose body is never read: its queue fills up.
-    let mut feed = dash.hub.join(Vec::new()).unwrap();
+    let mut feed = dash.hub.join(Parsed::default()).unwrap();
     let mut reader = Browser::open(&dash, "").await;
     let sub = engine.sub().await;
     sub.hello(1, &[]);
@@ -757,16 +772,19 @@ async fn route_checks() {
         );
         assert_eq!(response.headers()[header::ALLOW], "GET");
     }
-    for (query, code) in [
-        ("?streams=nope", "invalid_stream"),
-        ("?streams=home:ace:cid:12", "invalid_stream"),
-    ] {
-        let response = request(dash.addr, Method::GET, &format!("/api/events{query}")).await;
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-        let body = response.into_body().collect().await.unwrap().to_bytes();
-        let value: Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(value["error"]["code"], code);
-    }
+    // Invalid entries are ignored and reported, never a reason to refuse the feed.
+    let mut browser = Browser::open(&dash, "?streams=nope,home:ace:cid:12,home:ace:fine").await;
+    let (_, hello) = browser.next_of("feed_hello").await;
+    assert_eq!(
+        hello["ignored"],
+        json!([
+            {"entry": "nope", "reason": "invalid"},
+            {"entry": "home:ace:cid:12", "reason": "invalid"},
+        ])
+    );
+    assert_eq!(hello["streams"][0]["stream"], "ace:fine");
+    drop(browser);
+    eventually("the slot to free", || dash.hub.browsers() == 0).await;
 
     let browser = Browser::open(&dash, "").await;
     let response = request(dash.addr, Method::GET, "/api/events").await;
@@ -815,5 +833,224 @@ async fn heartbeats_keep_quiet_feeds_alive() {
     let _ = Interest {
         engine: Arc::from("x"),
         key: Arc::from("y"),
+        normalized: Arc::from("y"),
     };
+}
+
+#[tokio::test]
+async fn backoff_survives_feeds_that_fail_right_after_hello() {
+    let mut engine = FakeEngine::start().await;
+    let dash = dash_fixed(&[("home", engine.url())], fast()).await;
+    let mut browser = Browser::open(&dash, "").await;
+    // Each feed says hello and then drops the dashboard with `lagged`: the delay keeps growing
+    // (backoff 20 ms doubling: drawn from [10, 20], [20, 40], [40, 80]).
+    let mut retries = Vec::new();
+    for i in 0..3 {
+        let sub = engine.sub().await;
+        sub.hello(10 * i + 1, &[]);
+        browser.status("home", "connected").await;
+        sub.send(10 * i + 2, "lagged", r#"{"reason":"slow_consumer"}"#);
+        let status = loop {
+            let (_, value) = browser.next_of("engine_status").await;
+            if value["engine"] == "home" && value["data"]["state"] != "connected" {
+                break value;
+            }
+        };
+        retries.push(status["data"]["retry_ms"].as_u64().unwrap());
+    }
+    assert!(retries[0] <= 20, "{retries:?}");
+    assert!(retries[2] >= 40, "{retries:?}");
+    engine.sub().await;
+}
+
+#[tokio::test]
+async fn churning_stream_lists_still_resubscribe() {
+    let mut engine = FakeEngine::start().await;
+    let dash = dash_fixed(&[("home", engine.url())], fast()).await;
+    let mut first = Browser::open(&dash, "?streams=home:ace:one").await;
+    let old = engine.sub().await;
+    old.hello(10, &[("ace", "one")]);
+    first.status("home", "connected").await;
+    let _second = Browser::open(&dash, "?streams=home:ace:two").await;
+
+    // A third browser comes and goes faster than the debounce, for much longer than settle_max.
+    let churn = {
+        let addr = dash.addr;
+        tokio::spawn(async move {
+            loop {
+                let response =
+                    request(addr, Method::GET, "/api/events?streams=home:ace:three").await;
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                drop(response);
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+    };
+    // Re-subscribed within settle_max (200 ms) plus slack, although the list never settles.
+    let new = tokio::time::timeout(Duration::from_millis(1500), engine.sub())
+        .await
+        .expect("the re-subscription starved");
+    assert!(
+        new.streams().starts_with("ace:one,ace:two"),
+        "{}",
+        new.streams()
+    );
+    // The open under way is not cancelled by later changes: its hello completes the switch.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let keys = new.streams();
+    let ids: Vec<(&str, &str)> = keys
+        .split(',')
+        .map(|k| k.split_once(':').unwrap())
+        .collect();
+    new.hello(100, &ids);
+    old.closed().await;
+    churn.abort();
+}
+
+#[tokio::test]
+async fn stale_snapshots_are_not_replayed() {
+    let mut engine = FakeEngine::start().await;
+    let dash = dash_fixed(&[("home", engine.url())], fast()).await;
+    let mut browser = Browser::open(&dash, "").await;
+    let sub = engine.sub().await;
+    sub.hello(1, &[]);
+    sub.send(2, "snapshot", r#"{"engine":{},"streams":[]}"#);
+    browser.next_of("snapshot").await;
+    let mut late = Browser::open(&dash, "").await;
+    late.next_of("feed_hello").await;
+    assert_eq!(
+        late.next().await.kind,
+        "snapshot",
+        "replayed while connected"
+    );
+
+    // The engine goes away: a browser joining now gets no snapshot from before.
+    engine.status.store(503, Ordering::SeqCst);
+    drop(sub);
+    browser.status("home", "reconnecting").await;
+    let mut later = Browser::open(&dash, "").await;
+    later.next_of("feed_hello").await;
+    if let Some(event) = later.try_next(Duration::from_millis(100)).await {
+        assert_ne!(event.kind, "snapshot");
+    }
+}
+
+#[tokio::test]
+async fn browser_queues_are_bounded_in_bytes() {
+    let mut engine = FakeEngine::start().await;
+    let settings = Settings {
+        queue_bytes: 64 * 1024,
+        ..fast()
+    };
+    let dash = dash_fixed(&[("home", engine.url())], settings).await;
+    let mut feed = dash.hub.join(Parsed::default()).unwrap();
+    let sub = engine.sub().await;
+    sub.hello(1, &[]);
+    // Far fewer messages than the queue's length, but more bytes than its byte bound.
+    let big = format!(r#"{{"network":"ace","id":"{}"}}"#, "x".repeat(16 * 1024));
+    for i in 0..8 {
+        sub.send(2 + i, "stream_started", &big);
+    }
+    eventually("the browser to be dropped", || dash.hub.browsers() == 0).await;
+    let mut last = String::new();
+    let mut bytes = 0;
+    while let Some(frame) = feed.frame().await {
+        let data = frame.unwrap().into_data().unwrap();
+        bytes += data.len();
+        last = String::from_utf8(data.to_vec()).unwrap();
+    }
+    assert!(last.contains("event: lagged\n"), "{last}");
+    assert!(bytes <= 64 * 1024 + 1024, "{bytes}");
+}
+
+#[tokio::test]
+async fn token_changes_restart_the_engine_task() {
+    let mut engine = FakeEngine::start().await;
+    let url = engine.url();
+    let (tx, config) = ConfigHandle::for_test(config_for(&[("home", url.clone())]));
+    let dash = dash(config.clone(), fast()).await;
+    let mut browser = Browser::open(&dash, "").await;
+    let sub = engine.sub().await;
+    sub.hello(1, &[]);
+    browser.status("home", "connected").await;
+
+    let current = config.snapshot();
+    let text = format!("[[engine]]\nid = \"home\"\nurl = \"{url}\"\ntoken = \"t0ken-value\"\n");
+    tx.send_replace(Arc::new(crate::config::store::Snapshot {
+        generation: 2,
+        config: Arc::new(parse_file(&text).unwrap()),
+        path: current.path.clone(),
+        loaded_at_ms: current.loaded_at_ms,
+        error: None,
+    }));
+    browser.status("home", "connecting").await;
+    sub.closed().await;
+    engine.sub().await;
+}
+
+#[tokio::test]
+async fn feeds_end_at_once_at_shutdown() {
+    let dash = dash_fixed(&[], fast()).await;
+    let mut feed = dash.hub.join(Parsed::default()).unwrap();
+    // `feed_hello` is still queued, but the feed ends without it.
+    dash.hub.shutdown();
+    assert!(feed.frame().await.is_none());
+}
+
+#[tokio::test]
+async fn shutdown_does_not_wait_for_a_browser_that_stopped_reading() {
+    use tokio::io::AsyncWriteExt;
+
+    let mut engine = FakeEngine::start().await;
+    let config = ConfigHandle::fixed(config_for(&[("home", engine.url())]));
+    let tls = crate::upstream::default_tls();
+    let hub = Hub::new(config.clone(), &tls, fast());
+    let router = app::router(Services {
+        assets: Arc::new(MemoryAssets::default()),
+        engines: Arc::new(EnginesApi::new(config.clone(), &tls)),
+        proxy: Proxy::new(config, &tls, proxy::Settings::default()),
+        events: hub.clone(),
+        host_guard: HostGuard::from_env(None, None).unwrap(),
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let stop_hub = hub.clone();
+    let server = tokio::spawn(crate::serve::serve(
+        listener,
+        router,
+        crate::serve::HEADER_READ_TIMEOUT,
+        Duration::from_millis(300),
+        async move {
+            let _ = stop_rx.await;
+            stop_hub.shutdown();
+        },
+    ));
+
+    // A browser that opens the feed and never reads it, while the engine is busy.
+    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    stream
+        .write_all(b"GET /api/events HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .await
+        .unwrap();
+    let sub = engine.sub().await;
+    sub.hello(1, &[]);
+    let big = format!(
+        r#"{{"engine":{{}},"streams":[],"pad":"{}"}}"#,
+        "x".repeat(256 * 1024)
+    );
+    for i in 0..64 {
+        sub.send(2 + i, "snapshot", &big);
+    }
+    eventually("the browser to fall behind", || hub.browsers() == 0).await;
+
+    // The response can never finish (the socket is full); the drain deadline closes it.
+    stop_tx.send(()).unwrap();
+    tokio::time::timeout(WAIT, server)
+        .await
+        .expect("shutdown waited on the unread feed")
+        .unwrap()
+        .unwrap();
+    assert_eq!(hub.engine_tasks(), 0);
+    drop(stream);
 }

@@ -26,14 +26,19 @@ use tokio::sync::watch;
 /// connection or, on a kept-alive connection, from the end of the previous response.
 pub const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How long the graceful shutdown waits for open connections to finish before closing them. A
+/// client that stopped reading would otherwise hold a response (and the exit) forever.
+pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// Serves `router` on `listener` until `shutdown` resolves, then stops accepting, lets every open
 /// connection finish its in-flight requests, and returns once they have closed (as
-/// `axum::serve(...).with_graceful_shutdown(...)` does). Handlers see the client address as
-/// `ConnectInfo<SocketAddr>`.
+/// `axum::serve(...).with_graceful_shutdown(...)` does), or after `drain_timeout`, closing the
+/// connections still open. Handlers see the client address as `ConnectInfo<SocketAddr>`.
 pub async fn serve(
     listener: TcpListener,
     router: Router,
     header_read_timeout: Duration,
+    drain_timeout: Duration,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
     // HTTP/1 only, as before (the HTTP/2 features are not built). Pinning the version, and using
@@ -51,6 +56,8 @@ pub async fn serve(
     // so `close_tx.closed()` resolves once the last one has finished.
     let (signal_tx, signal_rx) = watch::channel(());
     let (close_tx, close_rx) = watch::channel(());
+    // Past the drain deadline, sending on this drops every connection still open.
+    let (force_tx, force_rx) = watch::channel(false);
     let mut shutdown = pin!(shutdown);
 
     loop {
@@ -71,6 +78,7 @@ pub async fn serve(
         };
         let mut signal_rx = signal_rx.clone();
         let close_rx = close_rx.clone();
+        let mut force_rx = force_rx.clone();
         tokio::spawn(async move {
             let mut conn = pin!(builder.serve_connection(TokioIo::new(tcp), service));
             let mut shutting_down = false;
@@ -83,6 +91,7 @@ pub async fn serve(
                         shutting_down = true;
                         conn.as_mut().graceful_shutdown();
                     }
+                    _ = force_rx.wait_for(|force| *force) => break,
                 }
             }
             drop(close_rx);
@@ -94,7 +103,14 @@ pub async fn serve(
     drop(signal_tx);
     drop(signal_rx);
     drop(close_rx);
-    close_tx.closed().await;
+    drop(force_rx);
+    if tokio::time::timeout(drain_timeout, close_tx.closed())
+        .await
+        .is_err()
+    {
+        let _ = force_tx.send(true);
+        close_tx.closed().await;
+    }
     Ok(())
 }
 
@@ -198,7 +214,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let (stop_tx, stop_rx) = oneshot::channel::<()>();
         let task = tokio::spawn(async move {
-            serve(listener, router(), TIMEOUT, async {
+            serve(listener, router(), TIMEOUT, DRAIN_TIMEOUT, async {
                 let _ = stop_rx.await;
             })
             .await
@@ -266,6 +282,52 @@ mod tests {
         assert!(started.elapsed() >= TIMEOUT * 4);
         assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
         assert_eq!(response.matches("tick\n").count(), 4, "{response}");
+    }
+
+    /// A body that never ends, in 64 KiB chunks.
+    struct Endless;
+
+    impl hyper::body::Body for Endless {
+        type Data = Bytes;
+        type Error = Infallible;
+
+        fn poll_frame(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+        ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+            Poll::Ready(Some(Ok(Frame::data(Bytes::from(vec![b'x'; 64 * 1024])))))
+        }
+    }
+
+    #[tokio::test]
+    async fn drain_deadline_closes_a_client_that_stopped_reading() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (stop_tx, stop_rx) = oneshot::channel::<()>();
+        let router = Router::new().route("/endless", get(|| async { Body::new(Endless) }));
+        let drain = Duration::from_millis(300);
+        let task = tokio::spawn(async move {
+            serve(listener, router, TIMEOUT, drain, async {
+                let _ = stop_rx.await;
+            })
+            .await
+            .unwrap();
+        });
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+        stream
+            .write_all(b"GET /endless HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .await
+            .unwrap();
+        // Never read: the socket buffers fill and the response can never finish.
+        tokio::time::sleep(TIMEOUT).await;
+        let started = Instant::now();
+        stop_tx.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), task)
+            .await
+            .expect("the server waited on a client that stopped reading")
+            .unwrap();
+        assert!(started.elapsed() >= drain, "{:?}", started.elapsed());
+        drop(stream);
     }
 
     #[tokio::test]

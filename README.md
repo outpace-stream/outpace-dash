@@ -261,8 +261,9 @@ curl -N 'http://127.0.0.1:8080/api/events?streams=home:ace:0123456789abcdef01234
   `{"engine":"home","data":{...the engine's data...}}`. Stream detail (`stream` and the peer
   events) also has `"stream":"<network>:<id>"`, spelled as the browser asked for it. Messages the
   polling fallback built have `"source":"poll"`.
-- **The dashboard's own messages.** `feed_hello` comes first, once: every engine's link state and
-  which of your streams are followed. `engine_status` reports each engine's link:
+- **The dashboard's own messages.** `feed_hello` comes first, once: every engine's link state,
+  which of your streams are followed, and which `streams` entries were ignored (`ignored`: each
+  `{"entry":...,"reason":"invalid"|"too_many"}`). `engine_status` reports each engine's link:
   `{"engine":"home","data":{"state":"connected","mode":"sse","error":null,"retry_ms":null}}`,
   with `state` one of `connecting`, `connected`, `reconnecting`, `unreachable` (several attempts
   in a row failed) or `unsupported` (an older engine without `/events`), and `mode` `sse` or
@@ -271,34 +272,61 @@ curl -N 'http://127.0.0.1:8080/api/events?streams=home:ace:0123456789abcdef01234
   message of a feed that fell behind. A joining browser also gets each engine's latest `snapshot`
   at once. After 15 seconds without a message the feed sends a `: keep-alive` comment.
 - **Stream detail.** `streams` names up to 32 streams as comma-separated
-  `<engine>:<network>:<id>` entries, checked with the engine's rules (`400 invalid_stream`, or
-  `400 too_many_streams`). The dashboard subscribes each engine to the union of the streams the
-  open browsers asked for, at most the engine's own per-subscriber limit (8), in the order they
-  were first asked for; a stream beyond that limit gets no detail (`feed_hello` says which are
-  followed). When the union changes, the engine subscription is replaced after a short settle
-  (300 ms), reading the old one until the new one starts, so no event is lost. Each browser only
-  receives detail for the streams it named; everything else goes to every browser.
+  `<engine>:<network>:<id>` entries, checked with the engine's rules (`cid:` and `ih:` take 40
+  hex digits on `ace`, `key:` 64 hex digits and an optional lowercase label, ids up to 512
+  bytes). An entry that fails, or one past the 32nd, is ignored and listed in `feed_hello`; it
+  never refuses the feed. Ids are normalized as the engine does it (a bare content id becomes
+  `cid:<lowercase hex>`, hex is lowercased, `key:<hex>/<label>` becomes `key:<hex>~<label>`), so
+  two spellings of one stream share one engine entry; each browser still sees its own spelling
+  in `stream`, and `engine_streams` lists the normalized ids. The dashboard subscribes each
+  engine to the union of the streams the open browsers asked for, at most the engine's own
+  per-subscriber limit (8), in the order they were first asked for; a stream beyond that limit
+  gets no detail (`feed_hello` says which are followed). When the union changes, the engine
+  subscription is replaced after a short settle (300 ms of quiet, never more than 2 seconds
+  after the first change however often it keeps changing), reading the old one until the new
+  one starts, so no event is lost. Each browser only receives detail for the streams it named;
+  everything else goes to every browser.
 - **Reconnects.** A lost engine subscription is retried with exponential backoff and jitter
   (0.5 seconds doubling up to 30 seconds, honouring `Retry-After`), reported as `reconnecting`,
-  then `unreachable`. Other engines are unaffected. An engine feed silent for 35 seconds is
-  reconnected.
+  then `unreachable`. The backoff starts over only after a subscription stayed up for 10
+  seconds, so an engine that keeps dropping the dashboard right after `hello` (an upstream
+  `lagged`, for example) is retried less and less often. Other engines are unaffected. An engine
+  feed silent for 35 seconds is reconnected. A joining browser gets an engine's last `snapshot`
+  only while that engine is `connected` or polled.
 - **Older engines.** An engine that answers `/events` with `404` is marked `unsupported`, and
   the dashboard polls its `/streams`, `/engine` and the requested streams' `/status` and `/peers`
   every 3 seconds instead, publishing `snapshot` and `stream` messages of the same shape. It tries
   `/events` again every 5 minutes, in case the engine was upgraded.
 - **Bounds.** At most `OUTPACE_DASH_MAX_EVENT_SUBSCRIBERS` feeds (default 64; more get
-  `503 capacity` with `Retry-After: 5`). Each browser has a queue of 256 messages; a browser that
-  lets it fill is dropped with a final `lagged` (`{"reason":"slow_consumer"}`), and `EventSource`
-  reconnects by itself. Engine messages larger than 4 MiB break that engine's subscription (it is
+  `503 capacity` with `Retry-After: 5`). Each browser has a queue of 256 messages and 8 MiB (the
+  frames are shared between browsers, so the byte bound limits what one stalled browser pins); a
+  browser that lets either fill is dropped with a final `lagged` (`{"reason":"slow_consumer"}`),
+  and `EventSource` reconnects by itself. Engine messages larger than 4 MiB break that engine's subscription (it is
   reconnected). Nothing runs while no browser is connected: the first feed starts the engine
   subscriptions, and they close 30 seconds after the last one ends.
-- **Config reloads** add and remove engine subscriptions live; an engine whose URL changed is
-  resubscribed.
-- **Shutdown.** Open feeds end when the dashboard stops, so they never hold the graceful shutdown;
-  new feeds get `503 shutting_down`.
+- **Config reloads** add and remove engine subscriptions live; an engine whose URL or `token`
+  changed is resubscribed. Engine requests go through the same credential hook as the proxy (no
+  credential is sent yet).
+- **Shutdown.** Open feeds end at once when the dashboard stops, queued messages or not, and new
+  feeds get `503 shutting_down`. The graceful drain waits at most 10 seconds for open connections
+  (for example a browser that stopped reading), then closes them.
+- **Privacy.** Until the dashboard has authentication, `feed_hello` and `engine_streams` show any
+  viewer which streams the other open browsers asked to follow (the union per engine). Anyone who
+  can reach the dashboard can already use every engine through the proxy, so this is accepted
+  until authentication arrives.
 
 The feed answers `GET` only (other methods get 405) and sits behind the same `Host` guard as every
-route. The app uses it for the "Live updates" indicator in the sidebar (how many engines are
+route.
+
+**Connections per browser.** The dashboard server speaks HTTP/1.1, where browsers allow about six
+connections per host, shared by every tab. A feed held open by each tab would soon leave none for
+the app's other requests, which would then hang. So the app keeps it to one: the visible tabs of
+one origin elect a leader over a `BroadcastChannel`, and only that tab holds `/api/events`, asking
+for the union of every tab's streams and relaying each message to the others (a tab that joins
+gets the current link states and the last snapshots at once). When the leader closes, is hidden
+or crashes, another tab takes over (at once, or after three missed one-second heartbeats). A tab
+hidden for 5 seconds gives up its share and takes it back when shown; when every tab is hidden
+there is no feed at all. Browsers without `BroadcastChannel` get one feed per visible tab. The app uses it for the "Live updates" indicator in the sidebar (how many engines are
 followed, and how many are polled); pages still poll their data until they move to the feed.
 
 ## Using the dashboard
@@ -470,7 +498,8 @@ docker build -t outpace-dash:local .
 
 For frontend work, run the server and `pnpm dev` side by side; the Vite dev server proxies
 `/healthz`, `/api` and `/e` to `127.0.0.1:8080`. Without a server, `OUTPACE_DASH_MOCK=1 pnpm dev`
-(or `pnpm preview`) answers `/api/engines`, `/healthz`, a greeting on `/api/events` and engine
+(or `pnpm preview`) answers `/api/engines`, `/healthz`, the start of a feed on `/api/events` (greeting, link states
+and snapshots) and engine
 routes under `/e/` with
 synthetic engines, streams, broadcasts and operations data instead (`web/src/mock/`; the
 `office` engine always fails, to show the error banner). To run the server against a real engine

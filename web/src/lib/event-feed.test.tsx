@@ -1,15 +1,20 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  type ChannelLike,
   EventFeed,
   EventFeedContext,
+  type EventFeedOptions,
   type EventSourceLike,
   type FeedMessage,
+  isValidStreamKey,
+  MAX_FEED_STREAMS,
   parseEngineLink,
   parseFeedMessage,
   streamsQuery,
   useEventFeed,
+  type VisibilityLike,
 } from "@/lib/event-feed";
 
 const HEX = "0123456789abcdef0123456789abcdef01234567";
@@ -52,8 +57,7 @@ class FakeSource implements EventSourceLike {
   }
 }
 
-function setup() {
-  const sources: FakeSource[] = [];
+function setup(options: Partial<EventFeedOptions> = {}, sources: FakeSource[] = []) {
   const feed = new EventFeed({
     create: (url) => {
       const source = new FakeSource(url);
@@ -61,9 +65,65 @@ function setup() {
       return source;
     },
     debounceMs: 100,
+    ...options,
   });
   return { feed, sources };
 }
+
+/** BroadcastChannel stand-in: delivers a copy to every other open channel, asynchronously. */
+class FakeBus {
+  channels = new Set<FakeChannel>();
+  /** Every channel opened, in order. */
+  opened: FakeChannel[] = [];
+  open = (_name: string): ChannelLike => {
+    const channel = new FakeChannel(this);
+    this.opened.push(channel);
+    return channel;
+  };
+}
+
+class FakeChannel implements ChannelLike {
+  onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
+  /** A crashed tab: neither sends nor receives. */
+  dead = false;
+  private readonly bus: FakeBus;
+
+  constructor(bus: FakeBus) {
+    this.bus = bus;
+    bus.channels.add(this);
+  }
+
+  postMessage(message: unknown) {
+    if (this.dead) return;
+    const copy = JSON.parse(JSON.stringify(message)) as unknown;
+    for (const other of this.bus.channels) {
+      if (other === this || other.dead) continue;
+      setTimeout(() => other.onmessage?.(new MessageEvent("message", { data: copy })), 0);
+    }
+  }
+
+  close() {
+    this.bus.channels.delete(this);
+  }
+}
+
+class FakeVisibility implements VisibilityLike {
+  isHidden = false;
+  private listeners = new Set<() => void>();
+  hidden = () => this.isHidden;
+  subscribe = (onChange: () => void) => {
+    this.listeners.add(onChange);
+    return () => {
+      this.listeners.delete(onChange);
+    };
+  };
+  set(hidden: boolean) {
+    this.isHidden = hidden;
+    for (const listener of this.listeners) listener();
+  }
+}
+
+const live = (sources: FakeSource[]) => sources.filter((source) => !source.closed);
 
 describe("parsing", () => {
   it("unwraps engine messages and keeps server messages whole", () => {
@@ -102,11 +162,49 @@ describe("parsing", () => {
     expect(parseEngineLink(null)).toBeNull();
   });
 
-  it("builds a sorted, deduplicated stream query", () => {
+  it("builds a deduplicated stream query in first-requested order", () => {
     expect(streamsQuery([])).toBe("");
     expect(streamsQuery([`lab:ace:${HEX}`, `home:ace:${HEX}`, `lab:ace:${HEX}`])).toBe(
-      `?streams=home%3Aace%3A${HEX},lab%3Aace%3A${HEX}`,
+      `?streams=lab%3Aace%3A${HEX},home%3Aace%3A${HEX}`,
     );
+    // The cap leaves out the latest requests, not the alphabetically last.
+    const keys = Array.from({ length: MAX_FEED_STREAMS }, (_, i) => `home:ace:s${i}`);
+    expect(streamsQuery([...keys, "aaa:ace:first"])).not.toContain("aaa");
+    expect(streamsQuery([...keys, "aaa:ace:first"])).toContain("home%3Aace%3As0,");
+  });
+
+  it("validates stream keys with the server's rules", () => {
+    const key = "0123456789abcdef".repeat(4);
+    for (const good of [
+      `home:ace:${HEX}`,
+      `home:ace:cid:${HEX.toUpperCase()}`,
+      `home:ace:ih:${HEX}`,
+      `home:ace:key:${key}`,
+      `home:ace:KEY:${key}~my-label.1`,
+      `home:ace:key:${key}/x`,
+      "home:ace:plain-name",
+      "home:other:anything goes",
+    ]) {
+      expect(isValidStreamKey(good), good).toBe(true);
+    }
+    for (const bad of [
+      "home",
+      "home:ace",
+      "home:ace:",
+      ":ace:x",
+      "Home:ace:x",
+      "home::x",
+      "home:ace:cid:0123",
+      `home:ace:ih:zz${HEX.slice(2)}`,
+      "home:ace:a\nb",
+      "home:ace:a,b",
+      "home:ace:key:abc",
+      `home:ace:key:${key}/Up`,
+      `home:ace:key:${key}/`,
+      `home:ace:${"a".repeat(513)}`,
+    ]) {
+      expect(isValidStreamKey(bad), bad).toBe(false);
+    }
   });
 });
 
@@ -194,15 +292,89 @@ describe("EventFeed", () => {
     expect(sources[2]?.closed).toBe(true);
   });
 
-  it("retries after the server refuses the connection", () => {
+  it("retries after the server refuses the connection, and only then", () => {
     const { feed, sources } = setup();
     feed.retain([]);
     const source = sources[0] as FakeSource;
     source.readyState = 2;
     source.onerror?.(new Event("error"));
     expect(feed.getState().connection).toBe("connecting");
-    vi.advanceTimersByTime(5_000);
+    // A new holder during the wait does not open early; the retry uses the list as it is then.
+    feed.retain([`home:ace:${HEX}`]);
+    vi.advanceTimersByTime(4_900);
+    expect(sources).toHaveLength(1);
+    vi.advanceTimersByTime(100);
     expect(sources).toHaveLength(2);
+    expect(sources[1]?.url).toContain("streams=");
+  });
+
+  it("an error while a reopen is pending does not open twice", () => {
+    const { feed, sources } = setup();
+    feed.retain([]);
+    const first = sources[0] as FakeSource;
+    // A change schedules a debounced reopen; the server refuses the connection meanwhile.
+    feed.retain([`home:ace:${HEX}`]);
+    first.readyState = 2;
+    first.onerror?.(new Event("error"));
+    vi.advanceTimersByTime(4_999);
+    expect(sources).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(sources).toHaveLength(2);
+    vi.advanceTimersByTime(10_000);
+    expect(sources).toHaveLength(2);
+  });
+
+  it("drops invalid stream keys", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { feed, sources } = setup();
+    feed.retain(["nope", `home:ace:${HEX}`, "home:ace:cid:12"]);
+    expect(sources[0]?.url).toBe(`/api/events?streams=home%3Aace%3A${HEX}`);
+    expect(warn).toHaveBeenCalledWith("event feed: ignoring invalid stream keys", [
+      "nope",
+      "home:ace:cid:12",
+    ]);
+    warn.mockRestore();
+  });
+
+  it("caps the stream list by first request", () => {
+    const { feed, sources } = setup();
+    feed.retain(Array.from({ length: MAX_FEED_STREAMS }, (_, i) => `home:ace:s${i}`));
+    feed.retain(["aaa:ace:late"]);
+    vi.advanceTimersByTime(200);
+    expect(sources).toHaveLength(1);
+    expect(sources[0]?.url).not.toContain("aaa");
+  });
+
+  it("releases the connection while the tab stays hidden", () => {
+    const visibility = new FakeVisibility();
+    const { feed, sources } = setup({ visibility, hiddenMs: 1_000 });
+    feed.retain([]);
+    expect(live(sources)).toHaveLength(1);
+    // A short switch away keeps it.
+    visibility.set(true);
+    vi.advanceTimersByTime(900);
+    visibility.set(false);
+    vi.advanceTimersByTime(2_000);
+    expect(sources).toHaveLength(1);
+    expect(live(sources)).toHaveLength(1);
+    // A longer one releases it, and showing the tab reopens it.
+    visibility.set(true);
+    vi.advanceTimersByTime(1_000);
+    expect(live(sources)).toHaveLength(0);
+    expect(feed.connected).toBe(false);
+    visibility.set(false);
+    expect(live(sources)).toHaveLength(1);
+    expect(sources).toHaveLength(2);
+  });
+
+  it("does not connect while hidden from the start", () => {
+    const visibility = new FakeVisibility();
+    visibility.isHidden = true;
+    const { feed, sources } = setup({ visibility, hiddenMs: 1_000 });
+    feed.retain([]);
+    expect(sources).toHaveLength(1);
+    vi.advanceTimersByTime(1_000);
+    expect(live(sources)).toHaveLength(0);
   });
 
   it("is inert without EventSource", () => {
@@ -210,6 +382,136 @@ describe("EventFeed", () => {
     const release = feed.retain([]);
     release();
     expect(feed.getState().connection).toBe("unavailable");
+  });
+});
+
+describe("EventFeed across tabs", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const tabOptions = { heartbeatMs: 1_000, claimMs: 100, hiddenMs: 1_000 };
+
+  function tabs(count: number, bus = new FakeBus(), sources: FakeSource[] = []) {
+    const list = Array.from({ length: count }, () => {
+      const visibility = new FakeVisibility();
+      const { feed } = setup({ ...tabOptions, channel: bus.open, visibility }, sources);
+      return { feed, visibility };
+    });
+    return { list, bus, sources };
+  }
+
+  const leaderOf = <T extends { feed: EventFeed }>(list: T[]) =>
+    list.filter((tab) => tab.feed.connected);
+
+  it("visible tabs share one connection for the union of their streams", async () => {
+    const { list, sources } = tabs(3);
+    for (const [i, tab] of list.entries()) tab.feed.retain([`home:ace:s${i}`]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(live(sources)).toHaveLength(1);
+    expect(leaderOf(list)).toHaveLength(1);
+    const source = live(sources)[0] as FakeSource;
+    for (const i of [0, 1, 2]) expect(source.url).toContain(`home%3Aace%3As${i}`);
+
+    // Every tab gets the messages and the link state.
+    const seen = list.map(() => [] as FeedMessage[]);
+    for (const [i, tab] of list.entries()) {
+      tab.feed.on("snapshot", (message) => {
+        seen[i]?.push(message);
+      });
+    }
+    source.open();
+    source.emit("engine_status", { engine: "home", data: { state: "connected", mode: "sse" } });
+    source.emit("snapshot", { engine: "home", data: { streams: [] } }, "9");
+    await vi.advanceTimersByTimeAsync(10);
+    for (const [i, tab] of list.entries()) {
+      expect(tab.feed.getState().connection).toBe("open");
+      expect(tab.feed.getState().engines.home?.state).toBe("connected");
+      expect(seen[i]?.map((message) => message.id)).toEqual([9]);
+    }
+  });
+
+  it("a tab that joins later gets the current state and the last snapshot", async () => {
+    const bus = new FakeBus();
+    const sources: FakeSource[] = [];
+    const first = tabs(1, bus, sources).list[0];
+    first?.feed.retain([]);
+    await vi.advanceTimersByTimeAsync(500);
+    const source = live(sources)[0] as FakeSource;
+    source.open();
+    source.emit("engine_status", { engine: "home", data: { state: "connected", mode: "sse" } });
+    source.emit("snapshot", { engine: "home", data: { streams: [1] } }, "4");
+
+    const late = tabs(1, bus, sources).list[0];
+    const seen: FeedMessage[] = [];
+    late?.feed.on("snapshot", (message) => seen.push(message));
+    late?.feed.retain([]);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(live(sources)).toHaveLength(1);
+    expect(late?.feed.getState().engines.home?.state).toBe("connected");
+    expect(seen.map((message) => message.id)).toEqual([4]);
+  });
+
+  it("another tab takes over when the leader leaves", async () => {
+    const { list, sources } = tabs(3);
+    const releases = list.map((tab) => tab.feed.retain([]));
+    await vi.advanceTimersByTimeAsync(1_000);
+    const leader = leaderOf(list)[0];
+    const index = leader ? list.indexOf(leader) : -1;
+    releases[index]?.();
+    expect(live(sources)).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(live(sources)).toHaveLength(1);
+    expect(leaderOf(list)).toHaveLength(1);
+    expect(leaderOf(list)[0]).not.toBe(leader);
+  });
+
+  it("another tab takes over when the leader vanishes without a word", async () => {
+    const bus = new FakeBus();
+    const { list } = tabs(2, bus);
+    for (const tab of list) tab.feed.retain([]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const index = list.findIndex((tab) => tab.feed.connected);
+    const survivor = list[1 - index];
+    // The leader's tab crashed: its channel goes silent.
+    const channel = bus.opened[index];
+    if (channel) channel.dead = true;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(survivor?.feed.connected).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(survivor?.feed.connected).toBe(true);
+  });
+
+  it("hidden tabs give up their share; a hidden leader hands over", async () => {
+    const { list, sources } = tabs(2);
+    for (const tab of list) tab.feed.retain([]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const leader = leaderOf(list)[0];
+    const other = list.find((tab) => tab !== leader);
+    leader?.visibility.set(true);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(leader?.feed.connected).toBe(false);
+    expect(other?.feed.connected).toBe(true);
+    expect(live(sources)).toHaveLength(1);
+    // All hidden: no connection at all.
+    other?.visibility.set(true);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(live(sources)).toHaveLength(0);
+    // Shown again: one connection.
+    leader?.visibility.set(false);
+    other?.visibility.set(false);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(live(sources)).toHaveLength(1);
+  });
+
+  it("falls back to a connection per tab without BroadcastChannel", () => {
+    const sources: FakeSource[] = [];
+    setup({ channel: null }, sources).feed.retain([]);
+    setup({ channel: null }, sources).feed.retain([]);
+    expect(live(sources)).toHaveLength(2);
   });
 });
 
@@ -236,5 +538,19 @@ describe("useEventFeed", () => {
     });
     expect(screen.getByText("open connected")).toBeInTheDocument();
     view.unmount();
+  });
+
+  it("keeps `on` stable across state changes", () => {
+    const { feed, sources } = setup();
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <EventFeedContext.Provider value={feed}>{children}</EventFeedContext.Provider>
+    );
+    const { result } = renderHook(() => useEventFeed(), { wrapper });
+    const first = result.current.on;
+    act(() => {
+      (sources[0] as FakeSource).open();
+    });
+    expect(result.current.connection).toBe("open");
+    expect(result.current.on).toBe(first);
   });
 });

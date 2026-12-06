@@ -6,6 +6,7 @@ use std::convert::Infallible;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -63,8 +64,14 @@ impl Body for Feed {
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
         let this = &mut *self;
+        // At shutdown the feed ends at once, even with frames still queued, so a browser that
+        // stopped reading cannot hold the graceful drain.
+        if this.hub.closing() {
+            return Poll::Ready(None);
+        }
         match this.rx.poll_recv(cx) {
             Poll::Ready(Some(bytes)) => {
+                this.shared.queued.fetch_sub(bytes.len(), Ordering::Relaxed);
                 let next = Instant::now() + this.heartbeat;
                 this.sleep.as_mut().reset(next);
                 Poll::Ready(Some(Ok(Frame::data(bytes))))

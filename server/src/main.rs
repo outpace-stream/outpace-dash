@@ -136,7 +136,14 @@ async fn serve(options: Options) -> std::io::Result<()> {
         shutdown_signal().await;
         hub.shutdown();
     };
-    let result = serve::serve(listener, router, serve::HEADER_READ_TIMEOUT, shutdown).await;
+    let result = serve::serve(
+        listener,
+        router,
+        serve::HEADER_READ_TIMEOUT,
+        serve::DRAIN_TIMEOUT,
+        shutdown,
+    )
+    .await;
     watcher.abort();
     result
 }

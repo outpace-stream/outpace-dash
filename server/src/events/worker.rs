@@ -8,13 +8,18 @@
 //!   one engine-wide counter, so the old feed is read on until it reaches the new `hello`'s id
 //!   (bounded by [`super::Settings::switch_drain`]): nothing published in between is lost or
 //!   repeated.
-//! - **Stream ids.** The engine normalizes ids (a bare content id becomes `cid:<hex>`, for
-//!   example) and echoes them in `hello`, in the order they were asked for. That echo maps its
-//!   messages back to the keys browsers asked for. When it cannot be matched one to one (two
-//!   spellings of one stream), stream detail goes to every browser following that engine.
+//! - **Stream ids.** The hub asks for ids already normalized the way the engine does it
+//!   ([`super::streams::normalize`]), deduplicated, so the engine's echo in `hello` matches the
+//!   list one to one. Stream detail is matched to that list (through the echo, or by normalizing
+//!   the event's own id) and the hub delivers it under each browser's own spelling. Detail that
+//!   matches nothing goes to every browser following a stream on that engine.
+//! - **Settling.** A changing stream list is applied once it has been quiet for
+//!   [`super::Settings::debounce`], and never later than [`super::Settings::settle_max`] after
+//!   its first change. An open already under way for the latest list is never cancelled.
 //! - **Failures.** Reconnects use exponential backoff with jitter ([`super::backoff`]); after
 //!   [`super::Settings::unreachable_after`] failures in a row the engine is reported
-//!   `unreachable`. `503` honours `Retry-After`. `404` (or a `200` that is not an event
+//!   `unreachable`. The count starts over only once a feed stayed up for
+//!   [`super::Settings::stable_after`], so a feed that fails right after `hello` backs off too. `503` honours `Retry-After`. `404` (or a `200` that is not an event
 //!   stream) means an engine without `/events`: its JSON routes are polled instead, and
 //!   `/events` is tried again every [`super::Settings::reprobe_interval`].
 
@@ -37,7 +42,7 @@ use tokio::time::Instant;
 use super::backoff::{self, Jitter};
 use super::hub::{Hub, Link, Mode, Scope, Status};
 use super::sse::{Event, Parser};
-use super::streams::{events_route, stream_route};
+use super::streams::{events_route, normalize, stream_route};
 use super::{envelope, valid_kind};
 use crate::config::Engine;
 use crate::upstream::root_cause;
@@ -96,22 +101,26 @@ impl Conn {
     }
 }
 
-/// Maps the engine's spelling of stream ids back to the keys browsers asked for.
+/// Maps the engine's spelling of stream ids back to the (normalized) keys subscribed.
 #[derive(Debug, Default)]
 struct Alias {
+    /// The engine's echo, paired with the keys asked for, when it matched one to one.
     map: Vec<(String, Arc<str>)>,
+    /// The keys asked for.
+    keys: Streams,
 }
 
 impl Alias {
     fn lookup(&self, network: &str, id: &str) -> Option<&Arc<str>> {
-        self.map
-            .iter()
-            .find(|(normalized, _)| {
-                normalized
-                    .split_once(':')
-                    .is_some_and(|(n, i)| n == network && i == id)
-            })
-            .map(|(_, key)| key)
+        let echoed = self.map.iter().find(|(echo, _)| {
+            echo.split_once(':')
+                .is_some_and(|(n, i)| n == network && i == id)
+        });
+        if let Some((_, key)) = echoed {
+            return Some(key);
+        }
+        let normalized = format!("{network}:{}", normalize(network, id)?);
+        self.keys.iter().find(|key| ***key == *normalized)
     }
 }
 
@@ -158,12 +167,17 @@ pub(super) async fn run(
         let (error, retry_after) = match ctx.open(&streams).await {
             Ok(conn) => match ctx.handshake(conn, &streams).await {
                 Ok((conn, hello, alias)) => {
-                    failures = 0;
                     ctx.status(Status::new(Link::Connected, Mode::Sse));
                     ctx.forward(&hello, &alias);
+                    let up = Instant::now();
                     let why = ctx
                         .session(conn, alias, streams, &mut wanted, &mut jitter)
                         .await;
+                    // Only a feed that stayed up resets the backoff: one that fails right
+                    // after `hello` (an upstream `lagged` loop) keeps backing off.
+                    if up.elapsed() >= settings.stable_after {
+                        failures = 0;
+                    }
                     (why, None)
                 }
                 Err(error) => (error, None),
@@ -213,9 +227,9 @@ impl Ctx {
         let uri = self.engine.url.join(route)?;
         let mut request = Request::new(Empty::new());
         *request.uri_mut() = uri;
-        request
-            .headers_mut()
-            .insert(header::ACCEPT, HeaderValue::from_static(accept));
+        let headers = request.headers_mut();
+        headers.insert(header::ACCEPT, HeaderValue::from_static(accept));
+        crate::proxy::authorize(&self.engine, headers);
         Ok(request)
     }
 
@@ -294,7 +308,10 @@ impl Ctx {
         if let Some(max) = data.max_streams {
             self.hub.set_max_streams(&self.engine.id, self.epoch, max);
         }
-        let mut alias = Alias::default();
+        let mut alias = Alias {
+            map: Vec::new(),
+            keys: Streams::from(streams),
+        };
         if data.streams.len() == streams.len() {
             alias.map = data
                 .streams
@@ -320,8 +337,13 @@ impl Ctx {
             Box<dyn Future<Output = Result<(Conn, Event, Alias, Streams), String>> + Send + 'a>,
         >;
         let settings = &self.hub.settings;
+        // When the pending change must be applied (quiet for `debounce`, capped by `settle_max`).
         let mut settle: Option<Instant> = None;
+        // The first change not applied yet.
+        let mut diverged: Option<Instant> = None;
         let mut pending: Option<Pending<'_>> = None;
+        // The list the open in flight subscribes to.
+        let mut pending_for: Option<Streams> = None;
         let mut resubscribe_failures: u32 = 0;
         loop {
             let far = Instant::now() + Duration::from_secs(86_400);
@@ -339,25 +361,49 @@ impl Ctx {
                     if changed.is_err() {
                         return "stopped".to_owned();
                     }
-                    pending = None;
-                    settle = Some(Instant::now() + settings.debounce);
+                    let latest = wanted.borrow().clone();
+                    let now = Instant::now();
+                    if pending_for.as_ref() == Some(&latest) {
+                        // The open in flight already asks for this list.
+                        settle = None;
+                    } else if pending.is_none() && latest == subscribed {
+                        settle = None;
+                        diverged = None;
+                    } else {
+                        let cap = *diverged.get_or_insert(now) + settings.settle_max;
+                        // Past the cap an open in flight is left to finish; the switch checks
+                        // the list again. Otherwise a list that never stops changing could
+                        // starve the re-subscription.
+                        if now < cap {
+                            pending = None;
+                            pending_for = None;
+                        }
+                        settle = Some((now + settings.debounce).min(cap));
+                    }
                 }
                 () = tokio::time::sleep_until(settle.unwrap_or(far)), if settle.is_some() => {
                     settle = None;
-                    let next = wanted.borrow_and_update().clone();
-                    if next != subscribed {
-                        pending = Some(Box::pin(async move {
-                            let conn = self.open(&next).await.map_err(|err| match err {
-                                OpenError::Unsupported => "the engine no longer has /events".to_owned(),
-                                OpenError::Rejected(error) | OpenError::Failed { error, .. } => error,
-                            })?;
-                            let (conn, hello, alias) = self.handshake(conn, &next).await?;
-                            Ok((conn, hello, alias, next))
-                        }));
+                    if pending.is_some() {
+                        continue;
                     }
+                    let next = wanted.borrow_and_update().clone();
+                    if next == subscribed {
+                        diverged = None;
+                        continue;
+                    }
+                    pending_for = Some(next.clone());
+                    pending = Some(Box::pin(async move {
+                        let conn = self.open(&next).await.map_err(|err| match err {
+                            OpenError::Unsupported => "the engine no longer has /events".to_owned(),
+                            OpenError::Rejected(error) | OpenError::Failed { error, .. } => error,
+                        })?;
+                        let (conn, hello, alias) = self.handshake(conn, &next).await?;
+                        Ok((conn, hello, alias, next))
+                    }));
                 }
                 result = async { pending.as_mut().expect("guarded").await }, if pending.is_some() => {
                     pending = None;
+                    pending_for = None;
                     match result {
                         Ok((new_conn, hello, new_alias, streams)) => {
                             resubscribe_failures = 0;
@@ -379,6 +425,13 @@ impl Ctx {
                             alias = new_alias;
                             subscribed = streams;
                             self.forward(&hello, &alias);
+                            // The list may have moved on while this open was under way.
+                            diverged = None;
+                            if *wanted.borrow() != subscribed {
+                                let now = Instant::now();
+                                diverged = Some(now);
+                                settle = Some(now + settings.debounce);
+                            }
                         }
                         Err(_) => {
                             // Keep the current feed and try again later.
@@ -420,9 +473,8 @@ impl Ctx {
         } else {
             (&event.data[..]).into()
         };
-        let mut key: Option<Arc<str>> = None;
-        let scope_any = STREAM_KINDS.contains(&event.kind.as_str());
-        if scope_any {
+        let stream_kind = STREAM_KINDS.contains(&event.kind.as_str());
+        if stream_kind {
             #[derive(Deserialize)]
             struct Ref<'a> {
                 #[serde(borrow)]
@@ -430,15 +482,26 @@ impl Ctx {
                 #[serde(borrow)]
                 id: std::borrow::Cow<'a, str>,
             }
-            if let Ok(r) = serde_json::from_slice::<Ref>(&data) {
-                key = alias.lookup(&r.network, &r.id).cloned();
+            let key = serde_json::from_slice::<Ref>(&data)
+                .ok()
+                .and_then(|r| alias.lookup(&r.network, &r.id).cloned());
+            if let Some(key) = key {
+                self.hub.publish_stream(
+                    &self.engine.id,
+                    self.epoch,
+                    &event.kind,
+                    &data,
+                    &key,
+                    false,
+                );
+                return Forwarded::Ok;
             }
         }
-        let payload = envelope(&self.engine.id, key.as_deref(), false, &data);
-        let scope = match (&key, scope_any) {
-            (Some(key), _) => Scope::Stream(key),
-            (None, true) => Scope::AnyStream,
-            (None, false) => Scope::All,
+        let payload = envelope(&self.engine.id, None, false, &data);
+        let scope = if stream_kind {
+            Scope::AnyStream
+        } else {
+            Scope::All
         };
         self.hub.publish(
             &self.engine.id,
@@ -497,7 +560,7 @@ impl Ctx {
         };
         let list = list.get("streams").cloned().unwrap_or_else(|| json!([]));
         let snapshot = json!({ "engine": sessions, "streams": list }).to_string();
-        self.publish_polled("snapshot", None, snapshot.as_bytes(), Scope::All);
+        self.publish_polled("snapshot", snapshot.as_bytes());
 
         for key in streams {
             let Some((network, id)) = key.split_once(':') else {
@@ -520,19 +583,26 @@ impl Ctx {
                 .unwrap_or_else(|| json!([]));
             let data = json!({ "network": network, "id": id, "status": status, "peers": peers })
                 .to_string();
-            self.publish_polled("stream", Some(key), data.as_bytes(), Scope::Stream(key));
+            self.hub.publish_stream(
+                &self.engine.id,
+                self.epoch,
+                "stream",
+                data.as_bytes(),
+                key,
+                true,
+            );
         }
         Ok(())
     }
 
-    fn publish_polled(&self, kind: &str, key: Option<&str>, data: &[u8], scope: Scope) {
-        let payload = envelope(&self.engine.id, key, true, data);
+    fn publish_polled(&self, kind: &str, data: &[u8]) {
+        let payload = envelope(&self.engine.id, None, true, data);
         self.hub.publish(
             &self.engine.id,
             self.epoch,
             kind,
             Bytes::from(payload),
-            scope,
+            Scope::All,
         );
     }
 

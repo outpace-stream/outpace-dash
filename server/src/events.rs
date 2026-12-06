@@ -57,12 +57,21 @@ pub struct Settings {
     pub max_subscribers: usize,
     /// Messages queued per browser. A browser whose queue is full is dropped with `lagged`.
     pub queue: usize,
+    /// Bytes queued per browser (the frames are shared, so this bounds what one stalled browser
+    /// pins, not a copy). Past it the browser is dropped with `lagged`, like a full queue.
+    pub queue_bytes: usize,
     /// Comment sent to a browser after this long without a message.
     pub heartbeat: Duration,
     /// Engine tasks keep running this long after the last browser leaves.
     pub idle_grace: Duration,
     /// Wait for the stream union to settle before re-subscribing an engine.
     pub debounce: Duration,
+    /// Longest wait from the first change of the stream union to the re-subscription, however
+    /// often it keeps changing.
+    pub settle_max: Duration,
+    /// An engine feed must stay up this long before its reconnect backoff starts over, so a feed
+    /// that fails right after `hello` (for example an upstream `lagged`) still backs off.
+    pub stable_after: Duration,
     /// First reconnect delay; doubles per failed attempt.
     pub backoff_base: Duration,
     /// Longest reconnect delay.
@@ -95,9 +104,12 @@ impl Default for Settings {
         Self {
             max_subscribers: DEFAULT_MAX_SUBSCRIBERS,
             queue: 256,
+            queue_bytes: 8 * 1024 * 1024,
             heartbeat: Duration::from_secs(15),
             idle_grace: Duration::from_secs(30),
             debounce: Duration::from_millis(300),
+            settle_max: Duration::from_secs(2),
+            stable_after: Duration::from_secs(10),
             backoff_base: Duration::from_millis(500),
             backoff_max: Duration::from_secs(30),
             unreachable_after: 3,
@@ -145,24 +157,9 @@ pub async fn handle(hub: Arc<Hub>, request: Request) -> Response {
             .insert(header::ALLOW, HeaderValue::from_static("GET"));
         return response;
     }
-    let interests = match streams::parse_query(request.uri().query()) {
-        Ok(interests) => interests,
-        Err(streams::StreamsError::Invalid) => {
-            return error_response(
-                StatusCode::BAD_REQUEST,
-                "invalid_stream",
-                "streams takes <engine>:<network>:<id> entries separated by commas",
-            );
-        }
-        Err(streams::StreamsError::TooMany) => {
-            return error_response(
-                StatusCode::BAD_REQUEST,
-                "too_many_streams",
-                "at most 32 streams per feed",
-            );
-        }
-    };
-    let feed = match hub.join(interests) {
+    // Invalid entries are skipped (and listed in `feed_hello`), never a reason to refuse.
+    let parsed = streams::parse_query(request.uri().query());
+    let feed = match hub.join(parsed) {
         Ok(feed) => feed,
         Err(hub::JoinError::Capacity) => {
             let mut response = error_response(

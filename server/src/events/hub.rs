@@ -7,6 +7,7 @@
 //! browser whose queue is full is dropped, and its feed ends with a final `lagged`.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use axum::body::Bytes;
@@ -20,7 +21,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use super::body::Feed;
-use super::streams::Interest;
+use super::streams::{Interest, Parsed};
 use super::{Settings, envelope, frame, worker};
 use crate::config::Engine;
 use crate::config::MAX_ENGINES;
@@ -91,8 +92,12 @@ impl Status {
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Scope<'a> {
     All,
-    /// Browsers that named this `<network>:<id>` key on this engine.
-    Stream(&'a str),
+    /// Browsers that named this stream on this engine with this spelling (`key`), its
+    /// normalized form being `normalized`.
+    Stream {
+        normalized: &'a str,
+        key: &'a str,
+    },
     /// Browsers that named any stream on this engine (when the engine's echo of the stream list
     /// cannot be matched to the requested keys).
     AnyStream,
@@ -103,6 +108,8 @@ pub(super) enum Scope<'a> {
 pub(super) struct Shared {
     /// Set when the browser was dropped for falling behind: its final frame.
     pub lagged: OnceLock<Bytes>,
+    /// Bytes in the browser's queue.
+    pub queued: AtomicUsize,
 }
 
 struct Browser {
@@ -137,7 +144,8 @@ struct State {
     next_epoch: u64,
     shutting_down: bool,
     browsers: HashMap<u64, Browser>,
-    /// Per engine: requested keys in first-requested order, with how many browsers want each.
+    /// Per engine: requested streams (normalized) in first-requested order, with how many
+    /// browsers want each.
     interest: HashMap<Arc<str>, Vec<(Arc<str>, usize)>>,
     workers: HashMap<Arc<str>, Worker>,
     supervisor: bool,
@@ -151,6 +159,8 @@ pub struct Hub {
     pub(super) settings: Settings,
     state: Mutex<State>,
     wake: Notify,
+    /// Set by [`Hub::shutdown`]; open feeds end at their next poll, queued frames or not.
+    closing: AtomicBool,
 }
 
 impl Hub {
@@ -169,6 +179,7 @@ impl Hub {
                 ..State::default()
             }),
             wake: Notify::new(),
+            closing: AtomicBool::new(false),
         })
     }
 
@@ -189,6 +200,7 @@ impl Hub {
     /// Ends every browser feed, stops the engine tasks and refuses new feeds, so open feeds do
     /// not hold the server's graceful shutdown.
     pub fn shutdown(&self) {
+        self.closing.store(true, Ordering::SeqCst);
         let mut st = self.lock();
         st.shutting_down = true;
         st.browsers.clear();
@@ -198,8 +210,14 @@ impl Hub {
         self.wake.notify_one();
     }
 
+    /// Whether [`Hub::shutdown`] ran.
+    pub(super) fn closing(&self) -> bool {
+        self.closing.load(Ordering::Relaxed)
+    }
+
     /// Registers a browser and returns its response body.
-    pub(super) fn join(self: &Arc<Self>, interests: Vec<Interest>) -> Result<Feed, JoinError> {
+    pub(super) fn join(self: &Arc<Self>, parsed: Parsed) -> Result<Feed, JoinError> {
+        let Parsed { interests, ignored } = parsed;
         let config = self.config.snapshot();
         let mut st = self.lock();
         if st.shutting_down {
@@ -217,9 +235,9 @@ impl Hub {
 
         for interest in &interests {
             let keys = st.interest.entry(interest.engine.clone()).or_default();
-            match keys.iter_mut().find(|(key, _)| *key == interest.key) {
+            match keys.iter_mut().find(|(key, _)| *key == interest.normalized) {
                 Some((_, count)) => *count += 1,
-                None => keys.push((interest.key.clone(), 1)),
+                None => keys.push((interest.normalized.clone(), 1)),
             }
         }
         let mut engines: Vec<Arc<str>> = interests.iter().map(|i| i.engine.clone()).collect();
@@ -253,7 +271,7 @@ impl Hub {
                 let followed = st
                     .workers
                     .get(&interest.engine)
-                    .is_some_and(|w| w.wanted.borrow().contains(&interest.key));
+                    .is_some_and(|w| w.wanted.borrow().contains(&interest.normalized));
                 json!({
                     "engine": &*interest.engine,
                     "stream": &*interest.key,
@@ -266,6 +284,10 @@ impl Hub {
             "retry_ms": super::RETRY_MS,
             "engines": engines_json,
             "streams": streams_json,
+            "ignored": ignored
+                .iter()
+                .map(|(entry, why)| json!({ "entry": entry, "reason": why.as_str() }))
+                .collect::<Vec<_>>(),
         })
         .to_string();
         let mut initial = vec![("feed_hello", Bytes::from(hello))];
@@ -278,14 +300,17 @@ impl Hub {
                 initial.push(("snapshot", snapshot));
             }
         }
+        let shared = Arc::new(Shared::default());
         for (kind, payload) in initial {
             let id = st.next_id;
             st.next_id += 1;
-            // The queue is fresh and holds at least MAX_ENGINES + 2 frames.
-            let _ = tx.try_send(frame(id, kind, &payload));
+            // The queue is fresh and holds at least MAX_ENGINES + 2 frames. The greeting counts
+            // toward the byte bound but may exceed it on its own.
+            let bytes = frame(id, kind, &payload);
+            shared.queued.fetch_add(bytes.len(), Ordering::Relaxed);
+            let _ = tx.try_send(bytes);
         }
 
-        let shared = Arc::new(Shared::default());
         st.browsers.insert(
             id,
             Browser {
@@ -320,7 +345,7 @@ impl Hub {
         let mut engines: Vec<Arc<str>> = Vec::new();
         for interest in &browser.interests {
             if let Some(keys) = st.interest.get_mut(&interest.engine) {
-                if let Some(pos) = keys.iter().position(|(key, _)| *key == interest.key) {
+                if let Some(pos) = keys.iter().position(|(key, _)| *key == interest.normalized) {
                     keys[pos].1 -= 1;
                     if keys[pos].1 == 0 {
                         keys.remove(pos);
@@ -383,7 +408,10 @@ impl Hub {
         }
         for engine in engines {
             match st.workers.get_mut(engine.id.as_str()) {
-                Some(worker) if worker.engine.url == engine.url => {
+                // A new URL or token restarts the task, so its requests use them.
+                Some(worker)
+                    if worker.engine.url == engine.url && worker.engine.token == engine.token =>
+                {
                     worker.engine = engine.clone();
                     continue;
                 }
@@ -435,16 +463,31 @@ impl Hub {
         for (browser_id, browser) in &st.browsers {
             let wants = match scope {
                 Scope::All => true,
-                Scope::Stream(key) => browser
-                    .interests
-                    .iter()
-                    .any(|i| &*i.engine == engine && &*i.key == key),
+                Scope::Stream { normalized, key } => browser.interests.iter().any(|i| {
+                    &*i.engine == engine && &*i.normalized == normalized && &*i.key == key
+                }),
                 Scope::AnyStream => browser.interests.iter().any(|i| &*i.engine == engine),
             };
             if !wants {
                 continue;
             }
-            match browser.tx.try_send(bytes.clone()) {
+            // Counted before sending, so the reader's decrement can never come first.
+            let queued = browser
+                .shared
+                .queued
+                .fetch_add(bytes.len(), Ordering::Relaxed);
+            let sent = if queued + bytes.len() > self.settings.queue_bytes {
+                Err(mpsc::error::TrySendError::Full(bytes.clone()))
+            } else {
+                browser.tx.try_send(bytes.clone())
+            };
+            if sent.is_err() {
+                browser
+                    .shared
+                    .queued
+                    .fetch_sub(bytes.len(), Ordering::Relaxed);
+            }
+            match sent {
                 Ok(()) => {}
                 Err(mpsc::error::TrySendError::Full(_)) => {
                     let lagged = frame(st.next_id, "lagged", br#"{"reason":"slow_consumer"}"#);
@@ -475,6 +518,11 @@ impl Hub {
         if worker.status == status {
             return;
         }
+        // A snapshot outlives its link only while the engine is still followed: a browser joining
+        // while the engine is down must not take an old snapshot for the current one.
+        if !matches!(status.state, Link::Connected | Link::Unsupported) {
+            worker.snapshot = None;
+        }
         worker.status = status;
         let payload = envelope(engine, None, false, &status_json(&worker.status));
         self.broadcast(&mut st, engine, "engine_status", &payload, Scope::All);
@@ -497,6 +545,42 @@ impl Hub {
             worker.snapshot = Some(payload.clone());
         }
         self.broadcast(&mut st, engine, kind, &payload, scope);
+    }
+
+    /// Publishes detail about one stream (`data` is the engine's, unwrapped) to the browsers that
+    /// named it, each with the `stream` key spelled as it asked. One frame per spelling.
+    pub(super) fn publish_stream(
+        &self,
+        engine: &str,
+        epoch: u64,
+        kind: &str,
+        data: &[u8],
+        normalized: &str,
+        poll: bool,
+    ) {
+        let mut st = self.lock();
+        if Self::worker_mut(&mut st, engine, epoch).is_none() {
+            return;
+        }
+        let mut spellings: Vec<Arc<str>> = Vec::new();
+        for browser in st.browsers.values() {
+            for interest in &browser.interests {
+                if &*interest.engine == engine
+                    && &*interest.normalized == normalized
+                    && !spellings.contains(&interest.key)
+                {
+                    spellings.push(interest.key.clone());
+                }
+            }
+        }
+        for key in spellings {
+            let payload = envelope(engine, Some(&key), poll, data);
+            let scope = Scope::Stream {
+                normalized,
+                key: &key,
+            };
+            self.broadcast(&mut st, engine, kind, &payload, scope);
+        }
     }
 
     /// The engine's `hello` announced its per-subscriber stream limit.
