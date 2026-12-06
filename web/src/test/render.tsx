@@ -6,17 +6,33 @@ import { vi } from "vitest";
 import { App } from "@/App";
 import { withSavedScope } from "@/lib/scope";
 import { mockEngines } from "@/mock/engines";
+import { mockEngineAnswer } from "@/mock/streams";
 import { createAppRouter } from "@/router";
 
 export interface FakeApi {
   health?: () => Response;
   engines?: () => Response;
+  /** Engine routes behind the proxy; return undefined to fall back to the mock engines. */
+  engine?: (method: string, url: string) => Response | undefined;
 }
 
-/** Stubs `fetch` by URL: the dashboard health check and the engine list. */
+/**
+ * Stubs `fetch` by URL: the dashboard health check, the engine list, and engine routes under
+ * `/e/` (answered by the synthetic engines of `src/mock/streams.ts` unless overridden).
+ */
 export function stubApi(api: FakeApi = {}) {
-  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const method = init?.method ?? "GET";
+    if (url.startsWith("/e/")) {
+      const custom = api.engine?.(method, url);
+      if (custom) return custom;
+      const answer = mockEngineAnswer(method, url);
+      if (!answer) return new Response("not found", { status: 404 });
+      return answer.body === undefined
+        ? new Response(null, { status: answer.status })
+        : Response.json(answer.body, { status: answer.status });
+    }
     if (url.startsWith("/healthz")) {
       return api.health?.() ?? Response.json({ status: "ok", version: "0.1.0" });
     }

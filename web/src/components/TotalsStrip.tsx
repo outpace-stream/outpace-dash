@@ -13,7 +13,7 @@ export interface Total {
   phone?: boolean;
 }
 
-/** Placeholder totals until the stream monitor (#6) supplies real numbers. */
+/** Totals with no data yet (loading, or no engine in scope). */
 export const placeholderTotals: Total[] = [
   { key: "download", label: "Download", value: null, sparkline: true, phone: true },
   { key: "upload", label: "Upload", value: null, sparkline: true, phone: true },

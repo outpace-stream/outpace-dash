@@ -135,6 +135,74 @@ test.describe("desktop", () => {
   });
 });
 
+test.describe("streams monitor", () => {
+  for (const viewport of [...viewports, { name: "tablet", width: 1024, height: 768 }]) {
+    test(`fits with live data at ${viewport.width}px`, async ({ page }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.goto("/streams");
+      await expect(page.getByRole("alert").filter({ hasText: "Office laptop" })).toBeVisible();
+      const desktop = viewport.width >= 1280;
+      const list = desktop
+        ? page.getByRole("table", { name: "Streams" })
+        : page.getByRole("list", { name: "Streams" });
+      await expect(list).toBeVisible();
+      await expect(list.getByText("28 (9)")).toBeVisible();
+      await expect(page.locator('[data-total="download"]')).toContainText("MB/s");
+      await expectNoHorizontalOverflow(page);
+    });
+  }
+
+  test("phone: a card opens the stream sheet and the kill dialog fits", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 760 });
+    await page.goto("/streams?engine=home");
+    await page
+      .getByRole("list", { name: "Streams" })
+      .getByRole("button", { name: /^Synthetic channel B/ })
+      .click();
+    const sheet = page.getByRole("dialog", { name: "Stream detail" });
+    await expect(sheet.getByText("Reconnects")).toBeVisible();
+    await page.waitForTimeout(600);
+    await expectNoHorizontalOverflow(page);
+    await sheet.getByRole("tab", { name: /Viewers/ }).click();
+    await expect(sheet.getByRole("list", { name: "Viewers" })).toContainText("192.168.1.44");
+    await sheet.getByRole("button", { name: "Kill" }).click();
+    await expect(page.getByRole("alertdialog")).toContainText("Kill Synthetic channel B");
+    await page.waitForTimeout(300);
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test("desktop: keyboard selects rows and Kill sends DELETE after confirming", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const deletes: string[] = [];
+    // Intercepted so the shared preview mock is never mutated.
+    await page.route("**/e/**", (route) => {
+      if (route.request().method() !== "DELETE") return route.fallback();
+      deletes.push(new URL(route.request().url()).pathname);
+      return route.fulfill({ status: 204 });
+    });
+    await page.goto("/streams?engine=home");
+    const table = page.getByRole("table", { name: "Streams" });
+    const first = table.getByRole("button", { name: /^Synthetic channel A/ });
+    await expect(first).toHaveAttribute("aria-pressed", "true");
+    await first.focus();
+    await page.keyboard.press("ArrowDown");
+    const second = table.getByRole("button", { name: /^Synthetic channel B/ });
+    await expect(second).toBeFocused();
+    await expect(second).toHaveAttribute("aria-pressed", "true");
+    const detail = page.getByRole("region", { name: "Stream detail" });
+    await expect(detail.getByRole("heading", { level: 2 })).toContainText("Synthetic channel B");
+    await expect(detail).toContainText("saved copy");
+
+    await table.getByRole("button", { name: "Kill Synthetic channel B" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByRole("button", { name: "Kill stream" }).click();
+    await expect(dialog).toBeHidden();
+    expect(deletes).toEqual(["/e/home/streams/ace/ih%3A0123456789abcdef0123456789abcdef01234567"]);
+  });
+});
+
 test("screenshots", async ({ page }) => {
   test.skip(!process.env.SCREENSHOTS, "set SCREENSHOTS=1 to capture PR screenshots");
   const dir = "test-results/screenshots";
@@ -143,22 +211,36 @@ test("screenshots", async ({ page }) => {
       localStorage.setItem("outpace-dash:theme", value);
       localStorage.setItem("outpace-dash:engine", "all");
     }, theme);
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/streams");
     await expect(page.getByTestId("scope-chip")).toContainText("All engines (3)");
-    await page.screenshot({ path: `${dir}/desktop-${theme}.png` });
-    await page.getByRole("button", { name: /^Engine scope:/ }).click();
-    await page.waitForTimeout(300);
-    await page.screenshot({ path: `${dir}/desktop-switcher-${theme}.png` });
-    await page.keyboard.press("Escape");
+    await expect(page.getByRole("table", { name: "Streams" }).getByText("28 (9)")).toBeVisible();
+    await page.waitForTimeout(3500);
+    await page.screenshot({ path: `${dir}/streams-desktop-${theme}.png`, fullPage: true });
     await page.setViewportSize({ width: 360, height: 760 });
-    await page.goto("/streams?engine=home");
-    await expect(page.getByTestId("scope-chip")).toContainText("Home server");
-    await page.screenshot({ path: `${dir}/phone-${theme}.png` });
+    await page.goto("/streams");
+    await expect(page.getByRole("list", { name: "Streams" }).getByText("28 (9)")).toBeVisible();
+    await page.screenshot({ path: `${dir}/streams-phone-${theme}.png`, fullPage: true });
   }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/streams?engine=nas");
+  await page
+    .getByRole("region", { name: "Stream detail" })
+    .getByRole("tab", { name: /Viewers/ })
+    .click();
+  await page.screenshot({ path: `${dir}/streams-desktop-viewers.png`, fullPage: true });
   await page.setViewportSize({ width: 360, height: 760 });
-  await page.goto("/streams");
-  await page.getByRole("button", { name: "More" }).click();
-  await page.waitForTimeout(600);
-  await page.screenshot({ path: `${dir}/phone-more.png` });
+  await page.goto("/streams?engine=home");
+  await page
+    .getByRole("list", { name: "Streams" })
+    .getByRole("button", { name: /^Synthetic channel A/ })
+    .click();
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${dir}/streams-phone-sheet.png` });
+  await page
+    .getByRole("dialog", { name: "Stream detail" })
+    .getByRole("button", { name: "Kill" })
+    .click();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${dir}/streams-phone-kill.png` });
 });
