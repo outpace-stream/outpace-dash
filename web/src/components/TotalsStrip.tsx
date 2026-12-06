@@ -9,11 +9,13 @@ export interface Total {
   hint?: string;
   /** Rate tiles reserve room for a sparkline. */
   sparkline?: boolean;
+  /** Recent samples for the sparkline, oldest first; null is a gap. */
+  history?: (number | null)[];
   /** Shown on phones too (the phone grid is 2x2). */
   phone?: boolean;
 }
 
-/** Placeholder totals until the stream monitor (#6) supplies real numbers. */
+/** Totals with no data yet (loading, or no engine in scope). */
 export const placeholderTotals: Total[] = [
   { key: "download", label: "Download", value: null, sparkline: true, phone: true },
   { key: "upload", label: "Upload", value: null, sparkline: true, phone: true },
@@ -22,6 +24,70 @@ export const placeholderTotals: Total[] = [
   { key: "viewers", label: "Viewers", value: null },
   { key: "memory", label: "Memory", value: null },
 ];
+
+/**
+ * A small area chart of recent samples, scaled to its own peak. Until two samples exist it is
+ * an empty band of the same height, so tiles do not jump.
+ */
+export function Sparkline({ values: samples }: { values: (number | null)[] }) {
+  // Samples taken before any rate was known would only push the line to the right.
+  const start = samples.findIndex((v) => v !== null);
+  const values = start < 0 ? [] : samples.slice(start);
+  const known = values.filter((v): v is number => v !== null);
+  if (known.length < 2) {
+    return (
+      <div
+        aria-hidden
+        className="mt-1 h-4 rounded-sm bg-gradient-to-b from-primary/15 to-transparent"
+      />
+    );
+  }
+  const peak = Math.max(...known, 1);
+  const step = 100 / Math.max(values.length - 1, 1);
+  // Gaps (null) split the line into runs; each run is drawn as its own area.
+  const runs: [number, number][][] = [];
+  let run: [number, number][] = [];
+  values.forEach((value, index) => {
+    if (value === null) {
+      if (run.length) runs.push(run);
+      run = [];
+      return;
+    }
+    run.push([index * step, 15 - (value / peak) * 14]);
+  });
+  if (run.length) runs.push(run);
+  return (
+    <svg
+      aria-hidden
+      data-sparkline={known.length}
+      viewBox="0 0 100 16"
+      preserveAspectRatio="none"
+      className="mt-1 block h-4 w-full overflow-visible text-primary"
+    >
+      {runs.map((points) => {
+        const line = points.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
+        const first = points[0]?.[0] ?? 0;
+        const last = points[points.length - 1]?.[0] ?? 0;
+        return (
+          <g key={first}>
+            <polygon
+              points={`${first.toFixed(2)},16 ${line} ${last.toFixed(2)},16`}
+              className="fill-current opacity-15"
+            />
+            <polyline
+              points={line}
+              fill="none"
+              className="stroke-current"
+              strokeWidth={1.5}
+              vectorEffect="non-scaling-stroke"
+              strokeLinejoin="round"
+            />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
 
 /** Engine totals: 2x2 on a phone, three across on tablets, six across on desktop. */
 export function TotalsStrip({ totals = placeholderTotals }: { totals?: Total[] }) {
@@ -53,12 +119,7 @@ export function TotalsStrip({ totals = placeholderTotals }: { totals?: Total[] }
               <span className="truncate text-[11px] text-muted-foreground">{total.hint}</span>
             ) : null}
           </div>
-          {total.sparkline ? (
-            <div
-              aria-hidden
-              className="mt-1 h-4 rounded-sm bg-gradient-to-b from-primary/15 to-transparent"
-            />
-          ) : null}
+          {total.sparkline ? <Sparkline values={total.history ?? []} /> : null}
         </div>
       ))}
     </section>

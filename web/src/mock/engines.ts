@@ -10,6 +10,7 @@ export const mockEngines = {
       public_url: "http://192.168.1.10:6878",
       reachable: true,
       version: "1.5.0",
+      dashboard_address: "172.18.0.3",
     },
     {
       id: "nas",
