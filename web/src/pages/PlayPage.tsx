@@ -1,0 +1,232 @@
+import { Play, Power } from "lucide-react";
+import { type FormEvent, useId, useState } from "react";
+
+import { SearchPanel } from "@/components/play/SearchPanel";
+import { StartPanel } from "@/components/play/StartPanel";
+import { Player } from "@/components/player/Player";
+import { Button } from "@/components/ui/button";
+import { type Engine, useEngines } from "@/lib/engines";
+import { type StartOutcome, startStream, useEngineFeatures } from "@/lib/play/api";
+import { DEFAULT_NETWORK, describeKind, isBareHex, parseSelector } from "@/lib/play/selector";
+import { useEngineScope } from "@/lib/scope";
+import { PageHeader, sectionFor } from "@/pages/SectionPage";
+
+interface Target {
+  engine: Engine;
+  selector: string;
+}
+
+/** Picks the engine in All-engines scope: the viewer's choice, else the first reachable one. */
+function useTargetEngine(): {
+  engine: Engine | null;
+  picker: boolean;
+  engines: Engine[];
+  pick: (id: string) => void;
+} {
+  const { engineId, engine } = useEngineScope();
+  const engines = useEngines().data?.engines ?? [];
+  const [picked, setPicked] = useState<string | null>(null);
+  if (engineId !== null) return { engine, picker: false, engines, pick: setPicked };
+  const chosen =
+    engines.find((item) => item.id === picked) ??
+    engines.find((item) => item.reachable) ??
+    engines[0] ??
+    null;
+  return { engine: chosen, picker: true, engines, pick: setPicked };
+}
+
+function SearchSection({
+  engine,
+  onPick,
+}: {
+  engine: Engine;
+  onPick: (selector: string, action: "play" | "start") => void;
+}) {
+  const features = useEngineFeatures(engine.id);
+  if (features.isPending) return null;
+  if (features.isError) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {engine.name} does not report its features (GET /engine), so search is hidden.
+      </p>
+    );
+  }
+  if (!features.data.search) {
+    return (
+      <p data-testid="search-off" className="text-sm text-muted-foreground">
+        Search is off on {engine.name}. Set OUTPACE_COMPAT_ACESTREAM_SERVICES=1 on the engine to
+        enable it.
+      </p>
+    );
+  }
+  return <SearchPanel key={engine.id} engine={engine} onPick={onPick} />;
+}
+
+export function PlayPage() {
+  const inputId = useId();
+  const messageId = useId();
+  const { engine, picker, engines, pick } = useTargetEngine();
+  const [text, setText] = useState("");
+  const [asInfohash, setAsInfohash] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const [playing, setPlaying] = useState<Target | null>(null);
+  const [started, setStarted] = useState<Target | null>(null);
+  const [outcome, setOutcome] = useState<StartOutcome | null>(null);
+  const [pending, setPending] = useState(false);
+
+  const bare = isBareHex(text);
+  const parsed = parseSelector(text, { asInfohash: bare && asInfohash });
+  const showMessage = touched || text.trim() !== "";
+
+  const play = (target: Target) => {
+    setStarted(null);
+    setPlaying(target);
+  };
+
+  const start = async (target: Target) => {
+    setPlaying(null);
+    setStarted(target);
+    setOutcome(null);
+    setPending(true);
+    const result = await startStream(target.engine.id, DEFAULT_NETWORK, target.selector);
+    setOutcome(result);
+    setPending(false);
+  };
+
+  const submit = (action: "play" | "start") => (event?: FormEvent) => {
+    event?.preventDefault();
+    setTouched(true);
+    if (!parsed.ok || !engine) return;
+    const target = { engine, selector: parsed.selector };
+    if (action === "play") play(target);
+    else void start(target);
+  };
+
+  const pickResult = (selector: string, action: "play" | "start") => {
+    if (!engine) return;
+    setText(selector);
+    setAsInfohash(false);
+    const target = { engine, selector };
+    if (action === "play") play(target);
+    else void start(target);
+  };
+
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <PageHeader section={sectionFor("/play")} />
+
+      <form
+        onSubmit={submit("play")}
+        aria-label="Play a stream"
+        className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4"
+      >
+        {picker ? (
+          <label className="flex min-w-0 flex-col gap-1 text-sm">
+            <span className="font-medium">Engine</span>
+            <select
+              value={engine?.id ?? ""}
+              onChange={(event) => pick(event.target.value)}
+              className="min-w-0 rounded-md border bg-background px-3 py-2 text-sm"
+            >
+              {engines.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                  {item.reachable ? "" : " (unreachable)"}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        {engine && !engine.reachable ? (
+          <p className="text-sm text-warning">{engine.name} is unreachable right now.</p>
+        ) : null}
+
+        <div className="flex min-w-0 flex-col gap-1">
+          <label htmlFor={inputId} className="text-sm font-medium">
+            Stream
+          </label>
+          <input
+            id={inputId}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            onBlur={() => setTouched(true)}
+            placeholder="Content id, acestream:// link, magnet or infohash"
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={showMessage && !parsed.ok}
+            aria-describedby={messageId}
+            className="w-full min-w-0 rounded-md border bg-background px-3 py-2 font-mono text-sm"
+          />
+          <p id={messageId} aria-live="polite" className="min-h-5 text-xs break-all">
+            {!showMessage ? null : parsed.ok ? (
+              <span className="text-muted-foreground">
+                {describeKind(parsed.kind)}: {DEFAULT_NETWORK}/{parsed.selector}
+              </span>
+            ) : (
+              <span className="text-destructive">{parsed.message}</span>
+            )}
+          </p>
+          {bare ? (
+            <label className="flex items-start gap-2 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={asInfohash}
+                onChange={(event) => setAsInfohash(event.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                Treat as an infohash. A bare id is a content id; infohashes can also be written
+                ih:&lt;hash&gt;.
+              </span>
+            </label>
+          ) : null}
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={!engine}>
+            <Play aria-hidden />
+            Play
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!engine || pending}
+            onClick={() => submit("start")()}
+          >
+            <Power aria-hidden />
+            Start
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Play watches it here. Start warms it up on the engine with no viewer, for a player or a
+          cast later.
+        </p>
+      </form>
+
+      {playing ? (
+        <Player
+          key={`${playing.engine.id}/${playing.selector}`}
+          engine={playing.engine}
+          network={DEFAULT_NETWORK}
+          selector={playing.selector}
+          onClose={() => setPlaying(null)}
+        />
+      ) : null}
+
+      {started ? (
+        <StartPanel
+          key={`${started.engine.id}/${started.selector}`}
+          engine={started.engine}
+          network={DEFAULT_NETWORK}
+          selector={started.selector}
+          outcome={outcome}
+          pending={pending}
+          onPlay={() => play(started)}
+          onStartAgain={() => void start(started)}
+        />
+      ) : null}
+
+      {engine ? <SearchSection engine={engine} onPick={pickResult} /> : null}
+    </div>
+  );
+}

@@ -9,6 +9,7 @@ import {
 import { AppShell } from "@/components/shell/AppShell";
 import { TotalsStrip } from "@/components/TotalsStrip";
 import { type ScopeSearch, validateScopeSearch } from "@/lib/scope";
+import { PlayPage } from "@/pages/PlayPage";
 import { NotFoundPage, SectionPage } from "@/pages/SectionPage";
 
 const rootRoute = createRootRoute({
@@ -40,7 +41,7 @@ const streamsRoute = createRoute({
 const playRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/play",
-  component: () => <SectionPage path="/play" />,
+  component: PlayPage,
 });
 
 const broadcastsRoute = createRoute({

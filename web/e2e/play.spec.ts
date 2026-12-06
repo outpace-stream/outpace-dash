@@ -1,0 +1,176 @@
+import { expect, type Page, test } from "@playwright/test";
+
+// Synthetic placeholder id only (see AGENTS.md, identifier hygiene).
+const ID = "0123456789abcdef0123456789abcdef01234567";
+
+const viewports = [
+  { name: "phone", width: 360, height: 760 },
+  { name: "desktop", width: 1280, height: 800 },
+];
+
+async function expectNoHorizontalOverflow(page: Page) {
+  const result = await page.evaluate(() => {
+    document.documentElement.style.overflowX = "visible";
+    document.body.style.overflowX = "visible";
+    const width = window.innerWidth;
+    const offenders = [...document.querySelectorAll("body *")]
+      .filter((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.right > width + 1;
+      })
+      .map((element) => `${element.tagName.toLowerCase()}.${element.className}`.slice(0, 120));
+    const scrollWidth = document.documentElement.scrollWidth;
+    document.documentElement.style.overflowX = "";
+    document.body.style.overflowX = "";
+    return { scrollWidth, width, offenders };
+  });
+  expect(result.offenders).toEqual([]);
+  expect(result.scrollWidth).toBeLessThanOrEqual(result.width);
+}
+
+const streamInput = (page: Page) => page.getByRole("textbox", { name: "Stream" });
+const formButton = (page: Page, name: string) =>
+  page.getByRole("form", { name: "Play a stream" }).getByRole("button", { name, exact: true });
+
+for (const viewport of viewports) {
+  test.describe(`play ${viewport.name} ${viewport.width}px`, () => {
+    test.use({ viewport: { width: viewport.width, height: viewport.height } });
+
+    test("validates and normalizes input", async ({ page }) => {
+      await page.goto("/play?engine=home");
+      await streamInput(page).fill("0123abc");
+      await expect(
+        page.getByText("Ids are 40 hexadecimal characters; this one has 7."),
+      ).toBeVisible();
+      await streamInput(page).fill(`acestream://${ID}`);
+      await expect(page.getByText(`Content id: ace/cid:${ID}`)).toBeVisible();
+      await streamInput(page).fill(ID);
+      await page.getByLabel(/Treat as an infohash/).check();
+      await expect(page.getByText(`Infohash: ace/ih:${ID}`)).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+    });
+
+    test("start shows the phase progression", async ({ page }) => {
+      await page.goto("/play?engine=home");
+      await streamInput(page).fill(`magnet:?xt=urn:btih:${ID}&dn=Synthetic`);
+      await formButton(page, "Start").click();
+      const panel = page.getByTestId("start-panel");
+      await expect(panel.getByRole("list", { name: "Start progress" })).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      await expect(panel.getByText(/Media is flowing/)).toBeVisible({ timeout: 10_000 });
+    });
+
+    test("player loads on the proxied manifest", async ({ page }) => {
+      await page.goto("/play?engine=home");
+      await streamInput(page).fill(ID);
+      const manifest = page.waitForRequest((request) =>
+        request.url().endsWith(`/e/home/streams/ace/cid:${ID}.m3u8`),
+      );
+      await formButton(page, "Play").click();
+      await manifest;
+      const player = page.getByTestId("player");
+      await expect(player.getByRole("status")).toBeVisible();
+      if (viewport.width < 640) {
+        // Full screen on a phone.
+        const box = await player.boundingBox();
+        expect(box).toEqual({ x: 0, y: 0, width: viewport.width, height: viewport.height });
+      }
+      await expectNoHorizontalOverflow(page);
+      await player.getByRole("button", { name: "Close player" }).click();
+      await expect(player).toBeHidden();
+    });
+
+    test("external HLS origin shows the fallback with the engine URL", async ({ page }) => {
+      await page.route("**/e/home/streams/ace/*.m3u8", (route) =>
+        route.fulfill({
+          status: 502,
+          json: { error: { code: "external_redirect", message: "redirected" } },
+        }),
+      );
+      await page.goto("/play?engine=home");
+      await streamInput(page).fill(ID);
+      await formButton(page, "Play").click();
+      const fallback = page.getByTestId("playback-fallback");
+      await expect(fallback.getByText("External HLS source")).toBeVisible();
+      const url = `http://192.168.1.10:6878/streams/ace/cid:${ID}.m3u8`;
+      await expect(fallback.getByRole("textbox", { name: "Engine URL" })).toHaveValue(url);
+      await expect(fallback.getByRole("link", { name: "Open in VLC" })).toHaveAttribute(
+        "href",
+        `vlc://${url}`,
+      );
+      await expect(fallback.getByRole("button", { name: /Cast/ })).toBeDisabled();
+      await expectNoHorizontalOverflow(page);
+    });
+
+    test("origin on start, without a public URL, explains", async ({ page }) => {
+      await page.goto("/play?engine=nas");
+      await expect(page.getByTestId("search-off")).toBeVisible();
+      await streamInput(page).fill(`ih:${ID}`);
+      await formButton(page, "Start").click();
+      const fallback = page.getByTestId("playback-fallback");
+      await expect(fallback.getByText("External HLS source")).toBeVisible();
+      await expect(fallback.getByText(/has no public URL/)).toBeVisible();
+      await expect(fallback.getByRole("button", { name: "Copy URL" })).toBeDisabled();
+      await expectNoHorizontalOverflow(page);
+    });
+
+    test("search lists results with actions", async ({ page }) => {
+      await page.goto("/play?engine=home");
+      await page.getByRole("searchbox", { name: "Search stream names" }).fill("synthetic");
+      await page.getByRole("button", { name: "Search" }).click();
+      const results = page.getByTestId("search-result");
+      await expect(results).toHaveCount(3);
+      await expect(results.nth(2).getByRole("button", { name: "Play" })).toBeDisabled();
+      await expectNoHorizontalOverflow(page);
+      await results.first().getByRole("button", { name: "Play" }).click();
+      await expect(streamInput(page)).toHaveValue(`ih:${ID}`);
+      await expect(page.getByTestId("player")).toBeVisible();
+    });
+
+    test("All engines scope offers an engine picker", async ({ page }) => {
+      await page.addInitScript(() => localStorage.setItem("outpace-dash:engine", "all"));
+      await page.goto("/play");
+      const picker = page.getByRole("combobox", { name: "Engine" });
+      await expect(picker).toHaveValue("home");
+      await picker.selectOption("nas");
+      await expect(page.getByTestId("search-off")).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+    });
+  });
+}
+
+test("play screenshots", async ({ page }) => {
+  test.skip(!process.env.SCREENSHOTS, "set SCREENSHOTS=1 to capture PR screenshots");
+  const dir = "test-results/screenshots";
+  for (const viewport of viewports) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await page.goto("/play?engine=home");
+    await page.getByRole("searchbox", { name: "Search stream names" }).fill("synthetic");
+    await page.getByRole("button", { name: "Search" }).click();
+    await expect(page.getByTestId("search-result")).toHaveCount(3);
+    await streamInput(page).fill(ID);
+    await formButton(page, "Start").click();
+    await page.waitForTimeout(2000);
+    await page.screenshot({ path: `${dir}/play-start-${viewport.name}.png`, fullPage: true });
+
+    await page.getByTestId("start-panel").getByRole("button", { name: "Play" }).click();
+    await expect(page.getByTestId("player").getByRole("status")).toBeVisible();
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${dir}/play-player-${viewport.name}.png` });
+
+    await page.goto("/play?engine=nas");
+    await streamInput(page).fill(ID);
+    await formButton(page, "Play").click();
+    await expect(page.getByTestId("playback-fallback")).toBeVisible();
+    await page.screenshot({ path: `${dir}/play-origin-fallback-${viewport.name}.png` });
+  }
+  await page.route("**/e/home/streams/ace/*.m3u8", (route) =>
+    route.fulfill({ status: 502, json: { error: { code: "external_redirect" } } }),
+  );
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.goto("/play?engine=home");
+  await streamInput(page).fill(ID);
+  await formButton(page, "Play").click();
+  await expect(page.getByTestId("playback-fallback")).toBeVisible();
+  await page.screenshot({ path: `${dir}/play-fallback-public-url-phone.png` });
+});

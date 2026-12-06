@@ -1,0 +1,97 @@
+import { Cast, ExternalLink, TriangleAlert } from "lucide-react";
+
+import { CopyButton } from "@/components/player/CopyButton";
+import { Button } from "@/components/ui/button";
+import type { Engine } from "@/lib/engines";
+import { publicUrl, streamPath, vlcLink } from "@/lib/play/api";
+import { type FallbackReason, outsideSuffix } from "@/lib/play/playback";
+
+function headline(reason: FallbackReason): { title: string; body: string } {
+  switch (reason.kind) {
+    case "codec":
+      return {
+        title: "This browser cannot play this stream",
+        body: `${reason.detail} Play it in VLC or another player, or turn on audio normalization on the engine.`,
+      };
+    case "origin":
+      return {
+        title: "External HLS source",
+        body: "This stream comes from an external HLS origin. The dashboard does not relay other hosts, so it cannot play here. Open it in a player, or enable managed HLS on the engine (OUTPACE_MANAGED_HLS=1) to relay it through the engine.",
+      };
+    case "browser":
+      return {
+        title: "This browser cannot play HLS",
+        body: "It supports neither Media Source Extensions nor native HLS. Open the stream in a player instead.",
+      };
+    case "error":
+      return {
+        title: "Playback failed in the browser",
+        body: `${reason.detail} An outside player may still work.`,
+      };
+  }
+}
+
+/**
+ * Shown instead of the video when the browser cannot play a stream: the engine's own URL to copy,
+ * an Open in VLC link and Cast. These use the engine's public URL, never the proxied one.
+ */
+export function PlaybackFallback({
+  engine,
+  network,
+  selector,
+  reason,
+}: {
+  engine: Engine;
+  network: string;
+  selector: string;
+  reason: FallbackReason;
+}) {
+  const { title, body } = headline(reason);
+  const url = publicUrl(engine.publicUrl, streamPath(network, selector, outsideSuffix(reason)));
+  const noUrl = `${engine.name} has no public URL in the dashboard config, so there is no address an outside player can open. Add public_url to its [[engine]] entry.`;
+
+  return (
+    <div data-testid="playback-fallback" className="flex min-w-0 flex-col gap-3 p-4">
+      <div className="flex items-start gap-2">
+        <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+        <div className="min-w-0">
+          <p className="font-medium">{title}</p>
+          <p className="text-sm text-muted-foreground">{body}</p>
+        </div>
+      </div>
+      {url ? (
+        <input
+          readOnly
+          aria-label="Engine URL"
+          value={url}
+          onFocus={(event) => event.currentTarget.select()}
+          className="w-full min-w-0 rounded-md border bg-background px-3 py-2 font-mono text-xs"
+        />
+      ) : (
+        <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
+          {noUrl}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <CopyButton text={url} disabledReason={noUrl} />
+        {url ? (
+          <Button asChild size="sm" variant="outline">
+            <a href={vlcLink(url)}>
+              <ExternalLink aria-hidden />
+              Open in VLC
+            </a>
+          </Button>
+        ) : (
+          <Button size="sm" variant="outline" disabled title={noUrl}>
+            <ExternalLink aria-hidden />
+            Open in VLC
+          </Button>
+        )}
+        <Button size="sm" variant="outline" disabled title="Casting arrives in a later release">
+          <Cast aria-hidden />
+          Cast (soon)
+        </Button>
+      </div>
+    </div>
+  );
+}

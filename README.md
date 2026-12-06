@@ -4,9 +4,9 @@ A phone-first web dashboard for [Outpace](https://github.com/outpace-stream/outp
 engines.
 
 **Status: early.** This release serves the app shell (navigation, engine switcher, theme), a
-health route, the configured engine list with reachability, and the engine proxy the app talks
-to engines through. The stream monitor and playback arrive in upcoming releases (tracked in
-outpace-stream/outpace-engine#696).
+health route, the configured engine list with reachability, the engine proxy the app talks
+to engines through, and Play / Search with an in-browser player. The stream monitor and the
+other sections arrive in upcoming releases (tracked in outpace-stream/outpace-engine#696).
 
 ## Run with Docker Compose
 
@@ -236,13 +236,28 @@ names on a private network.
 
 - **Sections:** Streams, Play / Search, Broadcasts, Support sources, Cast devices, Origin HLS,
   Network & peers, Engine, and Settings · Engines. On a phone, Streams, Play and Broadcast are in
-  the bottom tab bar and the rest are under More. Most sections are placeholders in this release.
+  the bottom tab bar and the rest are under More. Sections other than Play / Search are placeholders
+  in this release.
 - **Engine scope:** the switcher at the top of the sidebar (top bar on a phone) shows "All
   engines" (the default) or one engine, each with a reachability dot and version. The scope is
   part of the URL (`/streams?engine=home`, using the engine id), so links keep it, and your last
   choice is remembered in this browser.
 - **Theme:** dark by default; light or "follow the system" can be picked from the sidebar footer
   or the More sheet, and is remembered in this browser.
+- **Play / Search:** paste a content id, `acestream://` link, magnet link, infohash (`ih:<hash>`,
+  or a bare hash with "Treat as an infohash") or key name, and pick the engine when the scope is
+  All engines. **Play** watches the engine's native HLS (`/streams/ace/<id>.m3u8`) in the browser
+  through the proxy; **Start** warms the stream up with no viewer (`POST /streams/ace/<id>`, kept
+  about a minute by the engine) and follows its phase. Engines with search enabled
+  (`OUTPACE_COMPAT_ACESTREAM_SERVICES=1`, reported by `GET /engine`) also get a search box whose
+  results can be played, started or copied.
+- **Browser playback limits:** the engine's HLS keeps the source codecs, and most browsers cannot
+  play AC-3, E-AC-3 or MPEG Layer II audio, or HEVC video. When the player detects that (from the
+  codecs in the stream and the browser's answers, or a decode error), or the stream is an
+  external HLS origin the dashboard does not relay, it shows the engine's own URL with Copy URL
+  and Open in VLC (a `vlc://` link) instead. These use the engine's `public_url`; without one
+  the player explains that there is no address to hand out. Audio normalization on the engine,
+  or managed HLS for origins (`OUTPACE_MANAGED_HLS=1`), makes those streams play in the browser.
 
 ## Security
 
