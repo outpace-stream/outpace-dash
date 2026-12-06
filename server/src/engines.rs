@@ -116,7 +116,7 @@ impl EngineStatus {
 }
 
 /// The response body. Flat on purpose: the web app's parser (`web/src/lib/engines.ts`) reads
-/// `engines[].{id,name,public_url,reachable,version}` and `config_error`; the rest is detail.
+/// `engines[].{id,name,public_url,direct_video,reachable,version}` and `config_error`; the rest is detail.
 #[derive(Serialize)]
 struct EnginesResponse<'a> {
     engines: Vec<EngineView<'a>>,
@@ -140,6 +140,8 @@ struct EngineView<'a> {
     id: &'a str,
     name: &'a str,
     public_url: Option<&'a str>,
+    /// The browser loads HLS from `public_url` directly instead of through the proxy.
+    direct_video: bool,
     #[serde(flatten)]
     status: EngineStatus,
 }
@@ -238,6 +240,7 @@ impl EnginesApi {
                     id: &engine.id,
                     name: &engine.name,
                     public_url: engine.public_url.as_ref().map(|url| url.as_str()),
+                    direct_video: engine.direct_video,
                     status: cache
                         .entries
                         .get(&engine.id)
@@ -554,6 +557,7 @@ id = "up"
 name = "Up"
 url = "{up}"
 public_url = "http://192.168.1.10:6878"
+direct_video = true
 token = "s3cret-token-value"
 
 [[engine]]
@@ -589,6 +593,7 @@ url = "https://localhost:{tls_port}"
         let up = &engines[0];
         assert_eq!(up["name"], "Up");
         assert_eq!(up["public_url"], "http://192.168.1.10:6878");
+        assert_eq!(up["direct_video"], true);
         assert_eq!(up["reachable"], true);
         assert_eq!(up["version"], "1.6.0");
         // The stub listens on loopback, so the engine would see the dashboard as 127.0.0.1.
@@ -601,6 +606,7 @@ url = "https://localhost:{tls_port}"
         assert_eq!(old["reachable"], true);
         assert!(old["version"].is_null(), "no /engine route yet");
         assert!(old["public_url"].is_null());
+        assert_eq!(old["direct_video"], false, "off by default");
         assert_eq!(old["name"], "old");
 
         let guarded = &engines[2];

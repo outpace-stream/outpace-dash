@@ -13,6 +13,11 @@ export interface Engine {
   name: string;
   /** Engine URL as viewers reach it, for Copy URL / Open in VLC. */
   publicUrl: string | null;
+  /**
+   * The browser loads this engine's video straight from `publicUrl` instead of through the
+   * dashboard proxy (`direct_video` in the config file; it requires `public_url`).
+   */
+  directVideo: boolean;
   /** Whether the dashboard server reached the engine on its last check. */
   reachable: boolean;
   /** Engine version, when known (an unreachable engine has none). */
@@ -60,6 +65,7 @@ export function parseEngines(body: unknown): EngineList {
       id: item.id,
       name: optionalString(item.name) ?? item.id,
       publicUrl: optionalString(item.public_url),
+      directVideo: item.direct_video === true && optionalString(item.public_url) !== null,
       reachable: item.reachable === true,
       version: optionalString(item.version),
       dashboardAddress: optionalString(item.dashboard_address),

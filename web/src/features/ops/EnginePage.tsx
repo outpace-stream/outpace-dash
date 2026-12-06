@@ -1,4 +1,5 @@
 import { useEngines } from "@/lib/engines";
+import { isMixedContent } from "@/lib/play/mixed";
 
 import {
   type ConfigValue,
@@ -205,13 +206,70 @@ function ConfigCard({ summary }: { summary: EngineSummary }) {
   );
 }
 
+/**
+ * Direct video is set per engine in the dashboard's config file, and only works when the engine
+ * also allows the dashboard's origin. Shown for engines with `direct_video`; warns when the engine
+ * reports no allowed origin, or does not report the setting at all (an older engine).
+ */
+function DirectVideoCard({ count, publicUrl }: { count: number | null; publicUrl: string | null }) {
+  const origin = window.location.origin;
+  // An https dashboard never loads an http engine directly: the player uses the proxy instead.
+  const mixed = publicUrl !== null && isMixedContent(window.location.protocol, publicUrl);
+  return (
+    <SectionCard
+      testId="engine-direct-video"
+      title="Direct video"
+      action={
+        mixed ? (
+          <StatusPill tone="warn">plays through the dashboard</StatusPill>
+        ) : count !== null && count > 0 ? (
+          <StatusPill tone="ok">
+            engine allows {count === 1 ? "1 origin" : `${count} origins`}
+          </StatusPill>
+        ) : (
+          <StatusPill tone="warn">not set on the engine</StatusPill>
+        )
+      }
+    >
+      {mixed ? (
+        <Notice tone="warn">
+          This page is on https and the engine's public URL is on http, which browsers block, so its
+          video plays through the dashboard. Put the engine behind https to use direct video.
+        </Notice>
+      ) : count !== null && count > 0 ? (
+        <Notice>
+          The browser loads this engine's video from its public URL. The engine's
+          OUTPACE_MEDIA_CORS_ORIGINS must include{" "}
+          <span className="break-all font-mono">{origin}</span>.
+        </Notice>
+      ) : (
+        <Notice tone="warn">
+          Direct video is on in the dashboard config, but{" "}
+          {count === null
+            ? "this engine does not report media CORS, so it may predate it."
+            : "the engine allows no origin."}{" "}
+          Set OUTPACE_MEDIA_CORS_ORIGINS=<span className="break-all font-mono">{origin}</span> on
+          the engine, or playback will offer to go through the dashboard instead.
+        </Notice>
+      )}
+    </SectionCard>
+  );
+}
+
 function EngineDetails({ engineId }: { engineId: string }) {
   const engines = useEngines();
   const summary = useEngineSummary(engineId);
-  const fallbackVersion =
-    engines.data?.engines.find((item) => item.id === engineId)?.version ?? null;
+  const engine = engines.data?.engines.find((item) => item.id === engineId);
+  const fallbackVersion = engine?.version ?? null;
   const unsupported =
     summary.isError && (summary.error as EngineRequestError).kind === "unsupported";
+  const directVideo =
+    engine?.directVideo === true && (summary.isSuccess || unsupported) ? (
+      <DirectVideoCard
+        count={summary.data?.mediaCorsOriginCount ?? null}
+        publicUrl={engine.publicUrl}
+      />
+    ) : null;
 
   return (
     <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
@@ -235,7 +293,9 @@ function EngineDetails({ engineId }: { engineId: string }) {
             <RequestError error={summary.error} />
           )}
         </SectionCard>
-      ) : (
+      ) : null}
+      {directVideo}
+      {summary.isPending || summary.isError ? null : (
         <>
           <MemoryCard memory={summary.data.memory} />
           <FeaturesCard features={summary.data.features} />

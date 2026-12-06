@@ -92,7 +92,7 @@ function engineSummary(now: number) {
         peer: "[::]:8621",
         resolver_relay: null,
       },
-      http: { host_check: "default", allowed_hosts_any: false },
+      http: { host_check: "default", allowed_hosts_any: false, media_cors_origin_count: 0 },
       sessions: { max_sessions: 8 },
       peers: {
         mode: "public",

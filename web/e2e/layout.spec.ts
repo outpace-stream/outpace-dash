@@ -192,6 +192,8 @@ test.describe("desktop", () => {
   test("totals sit six across", async ({ page }) => {
     await page.goto("/streams");
     const tiles = page.getByRole("region", { name: "Totals" }).locator("[data-total]");
+    // evaluateAll does not wait: before the lazy page renders it would see no tiles.
+    await expect(tiles).toHaveCount(6);
     const tops = await tiles.evaluateAll((elements) =>
       elements.map((element) => Math.round(element.getBoundingClientRect().top)),
     );
