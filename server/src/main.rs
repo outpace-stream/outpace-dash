@@ -7,7 +7,7 @@ use outpace_dash::config::{self, ConfigPath, store};
 use outpace_dash::engines::EnginesApi;
 use outpace_dash::guard::{self, HostGuard};
 use outpace_dash::proxy::{self, Proxy};
-use outpace_dash::{VERSION, app, healthcheck, upstream};
+use outpace_dash::{VERSION, app, healthcheck, serve, upstream};
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -126,10 +126,13 @@ async fn serve(options: Options) -> std::io::Result<()> {
         proxy: Proxy::new(loaded.handle, &tls, proxy_settings),
         host_guard,
     });
-    let service = router.into_make_service_with_connect_info::<std::net::SocketAddr>();
-    let result = axum::serve(listener, service)
-        .with_graceful_shutdown(shutdown_signal())
-        .await;
+    let result = serve::serve(
+        listener,
+        router,
+        serve::HEADER_READ_TIMEOUT,
+        shutdown_signal(),
+    )
+    .await;
     watcher.abort();
     result
 }
