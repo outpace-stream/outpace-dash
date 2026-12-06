@@ -5,8 +5,8 @@ engines.
 
 **Status: early.** This release serves the app shell (navigation, engine switcher, theme), a
 health route, the configured engine list with reachability, the engine proxy the app talks to
-engines through, and the Streams monitor. Playback and casting arrive in upcoming releases (tracked in
-outpace-stream/outpace-engine#696).
+engines through, and the Streams monitor. Playback and casting arrive in upcoming releases
+(tracked in outpace-stream/outpace-engine#696).
 
 ## Run with Docker Compose
 
