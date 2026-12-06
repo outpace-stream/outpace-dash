@@ -93,8 +93,11 @@
   }
   html,
   body {
-    /* Phone-first: the page itself never scrolls sideways. */
-    overflow-x: hidden;
+    /*
+     * Phone-first: the page itself never scrolls sideways. `clip`, not `hidden`: `hidden` makes
+     * body a scroll container, which breaks the sticky sidebar on long pages.
+     */
+    overflow-x: clip;
   }
   body {
     @apply bg-background text-foreground antialiased;

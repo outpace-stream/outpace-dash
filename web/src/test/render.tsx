@@ -5,7 +5,7 @@ import { vi } from "vitest";
 
 import { App } from "@/App";
 import { withSavedScope } from "@/lib/scope";
-import { mockBroadcastAnswer } from "@/mock/broadcasts";
+import { mockAnswer } from "@/mock/answer";
 import { mockEngines } from "@/mock/engines";
 import { createAppRouter } from "@/router";
 
@@ -28,7 +28,7 @@ export function stubApi(api: FakeApi = {}) {
       const body = typeof init?.body === "string" ? init.body : undefined;
       const custom = api.engine?.(method, url, body);
       if (custom) return custom;
-      const answer = mockBroadcastAnswer(method, url, body);
+      const answer = mockAnswer(method, url, body);
       if (!answer) return new Response("not found", { status: 404 });
       return answer.body === undefined
         ? new Response(null, { status: answer.status })

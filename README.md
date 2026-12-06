@@ -4,9 +4,9 @@ A phone-first web dashboard for [Outpace](https://github.com/outpace-stream/outp
 engines.
 
 **Status: early.** This release serves the app shell (navigation, engine switcher, theme), a
-health route, the configured engine list with reachability, and the engine proxy the app talks
-to engines through. The stream monitor and playback arrive in upcoming releases (tracked in
-outpace-stream/outpace-engine#696).
+health route, the configured engine list with reachability, the engine proxy the app talks to
+engines through, and the Streams monitor. Playback and casting arrive in upcoming releases
+(tracked in outpace-stream/outpace-engine#696).
 
 ## Run with Docker Compose
 
@@ -148,7 +148,8 @@ Other methods return 405. Unknown `/api/*` paths return 404. Every route answers
       "error": null,
       "http_status": 200,
       "latency_ms": 2,
-      "checked_at_ms": 1796400001000
+      "checked_at_ms": 1796400001000,
+      "dashboard_address": "172.18.0.3"
     }
   ],
   "config_error": null,
@@ -169,6 +170,12 @@ Other methods return 405. Unknown `/api/*` paths return 404. Every route answers
   engine's `GET /engine` (`null` on engines without that route). `error` says why an engine is
   unreachable (for example `timed out`, a TLS certificate error, or an HTTP 403 hint about
   the engine's `OUTPACE_ALLOWED_HOSTS`), or `not checked yet` before its first probe.
+- `dashboard_address` is this server's own address towards the engine, which the engine lists
+  as the address of viewers playing through the dashboard (the Streams page marks them "this
+  dashboard"). It is the local end of a UDP socket connected to the engine (no packet is sent),
+  worked out on the first successful probe and kept until the config reloads; `null` while the
+  engine is unreachable. NAT, Docker port publishing or a reverse proxy between the dashboard
+  and the engine can make the engine see a different address.
 - Probes run only when this route is requested, never in the background. Results are reused for
   5 seconds; after that, requests keep answering from the cache while one refresh probes the
   stale engines (at most 8 at a time, 2 seconds each, 6 seconds in all), so a hung engine never
@@ -237,6 +244,21 @@ names on a private network.
 - **Sections:** Streams, Play / Search, Broadcasts, Support sources, Cast devices, Origin HLS,
   Network & peers, Engine, and Settings · Engines. On a phone, Streams, Play and Broadcast are in
   the bottom tab bar and the rest are under More. Most other sections are placeholders in this release.
+- **Streams:** totals (download, upload, peers and peers served, sessions against the admission
+  limit, viewers, memory; summed in the All engines view), then every stream with its state,
+  viewers, peers, rates, bitrate, buffer and how far it is behind live. On a desktop the streams
+  are a table and the selected stream's detail sits below it; on a phone and tablet they are
+  cards that open the detail in a bottom sheet. The detail has an Overview tab (every status
+  field, including the typed failure code) and a Viewers tab (each viewer's address and when it
+  joined; viewers playing through the dashboard are marked "this dashboard", see
+  `dashboard_address` below). Kill
+  force-stops a stream on its engine after a confirmation; Play and Cast are not wired yet. Lists
+  refresh every 3 seconds and the selected stream every 2, only while the tab is visible. An
+  engine that does not answer gets a banner and is retried every 15 seconds; its streams stay
+  dimmed after one failed check and disappear after two, while the others keep updating. The
+  download and upload tiles draw the last few minutes of totals.
+  The download rate is the engine's measured rate; the upload rate is computed from the change in
+  each stream's uploaded bytes between refreshes, so it appears after the second refresh.
 - **Engine scope:** the switcher at the top of the sidebar (top bar on a phone) shows "All
   engines" (the default) or one engine, each with a reachability dot and version. The scope is
   part of the URL (`/streams?engine=home`, using the engine id), so links keep it, and your last
@@ -317,7 +339,9 @@ docker build -t outpace-dash:local .
 
 For frontend work, run the server and `pnpm dev` side by side; the Vite dev server proxies
 `/healthz`, `/api` and `/e` to `127.0.0.1:8080`. Without a server, `OUTPACE_DASH_MOCK=1 pnpm dev` (or
-`pnpm preview`) answers `/api/engines` and `/healthz` with synthetic engines instead. To run
+`pnpm preview`) answers `/api/engines`, `/healthz` and engine routes under `/e/` with synthetic
+engines and streams instead (`web/src/mock/`; the `office` engine always fails, to show the
+error banner). To run
 the server against a real engine outside a container, use
 `OUTPACE_DASH_ENGINE=http://127.0.0.1:6878` or `--config ./dash.toml`.
 
