@@ -5,29 +5,30 @@ import { vi } from "vitest";
 
 import { App } from "@/App";
 import { withSavedScope } from "@/lib/scope";
+import { mockAnswer } from "@/mock/answer";
 import { mockEngines } from "@/mock/engines";
-import { mockEngineAnswer } from "@/mock/streams";
 import { createAppRouter } from "@/router";
 
 export interface FakeApi {
   health?: () => Response;
   engines?: () => Response;
   /** Engine routes behind the proxy; return undefined to fall back to the mock engines. */
-  engine?: (method: string, url: string) => Response | undefined;
+  engine?: (method: string, url: string, body?: string) => Response | undefined;
 }
 
 /**
  * Stubs `fetch` by URL: the dashboard health check, the engine list, and engine routes under
- * `/e/` (answered by the synthetic engines of `src/mock/streams.ts` unless overridden).
+ * `/e/` (answered by the synthetic engines in `src/mock/` unless overridden).
  */
 export function stubApi(api: FakeApi = {}) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const method = init?.method ?? "GET";
     if (url.startsWith("/e/")) {
-      const custom = api.engine?.(method, url);
+      const body = typeof init?.body === "string" ? init.body : undefined;
+      const custom = api.engine?.(method, url, body);
       if (custom) return custom;
-      const answer = mockEngineAnswer(method, url);
+      const answer = mockAnswer(method, url, body);
       if (!answer) return new Response("not found", { status: 404 });
       return answer.body === undefined
         ? new Response(null, { status: answer.status })
@@ -44,7 +45,6 @@ export function stubApi(api: FakeApi = {}) {
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }
-
 /** Renders the whole app at `url`, restoring the saved scope as `main.tsx` does. */
 export function renderApp(url = "/streams") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

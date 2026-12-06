@@ -295,3 +295,88 @@ test("screenshots", async ({ page }) => {
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${dir}/streams-phone-kill.png` });
 });
+
+test.describe("broadcasts", () => {
+  for (const viewport of viewports) {
+    test.describe(`${viewport.name} ${viewport.width}px`, () => {
+      test.use({ viewport: { width: viewport.width, height: viewport.height } });
+      const phone = viewport.width < 768;
+
+      test("list, dialogs and the All engines view fit", async ({ page }) => {
+        await page.goto("/broadcasts?engine=home");
+        const list = phone
+          ? page.getByRole("list", { name: "Broadcasts" })
+          : page.getByRole("table", { name: "Broadcasts" });
+        await expect(list).toBeVisible();
+        await expect(list.getByText("my-channel", { exact: true })).toBeVisible();
+        await expectNoHorizontalOverflow(page);
+
+        await page.getByRole("button", { name: "Ingest URLs" }).click();
+        await expect(page.getByRole("dialog", { name: "Ingest URLs" })).toBeVisible();
+        await page.waitForTimeout(300);
+        await expectNoHorizontalOverflow(page);
+        await page.keyboard.press("Escape");
+
+        await page.getByRole("button", { name: "New broadcast" }).click();
+        const create = page.getByRole("dialog", { name: "New broadcast" });
+        await create.getByLabel("Attach an HTTP pull source").check();
+        await create.getByText("Timeouts and retries").click();
+        await page.waitForTimeout(300);
+        await expectNoHorizontalOverflow(page);
+        await page.keyboard.press("Escape");
+
+        await page.getByRole("button", { name: "Actions for my-channel" }).first().click();
+        await page.getByRole("menuitem", { name: "Key name" }).click();
+        const keyName = page.getByRole("dialog", { name: "Key name: my-channel" });
+        await expect(keyName.getByText("8 DHT nodes")).toBeVisible();
+        await page.waitForTimeout(300);
+        await expectNoHorizontalOverflow(page);
+        await page.keyboard.press("Escape");
+
+        await page.evaluate(() => localStorage.setItem("outpace-dash:engine", "all"));
+        await page.goto("/broadcasts");
+        await expect(page.getByTestId("broadcasts-disabled")).toBeVisible();
+        await expect(page.getByTestId("broadcasts-unreachable")).toBeVisible();
+        await expectNoHorizontalOverflow(page);
+      });
+    });
+  }
+});
+
+test("broadcast screenshots", async ({ page }) => {
+  test.skip(!process.env.SCREENSHOTS, "set SCREENSHOTS=1 to capture PR screenshots");
+  const dir = "test-results/screenshots";
+  await page.addInitScript(() => localStorage.setItem("outpace-dash:theme", "dark"));
+  for (const viewport of viewports) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    const name = viewport.name;
+    await page.goto("/broadcasts?engine=home");
+    await expect(page.locator("text=my-channel >> visible=true").first()).toBeVisible();
+    await page.screenshot({ path: `${dir}/broadcasts-${name}.png`, fullPage: true });
+    await page.evaluate(() => localStorage.setItem("outpace-dash:engine", "all"));
+    await page.goto("/broadcasts");
+    await expect(page.getByTestId("broadcasts-disabled")).toBeVisible();
+    await page.screenshot({ path: `${dir}/broadcasts-all-${name}.png`, fullPage: true });
+    await page.goto("/broadcasts?engine=home");
+    await page.getByRole("button", { name: "Ingest URLs" }).click();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${dir}/broadcasts-ingest-${name}.png` });
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "New broadcast" }).click();
+    await page.getByRole("textbox", { name: "Name" }).fill("bad name");
+    await page.getByRole("button", { name: "Create" }).click();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${dir}/broadcasts-create-${name}.png` });
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Actions for studio.test_2" }).first().click();
+    await page.getByRole("menuitem", { name: "Register in catalog" }).click();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${dir}/broadcasts-register-${name}.png` });
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Actions for synthetic-origin" }).first().click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${dir}/broadcasts-delete-${name}.png` });
+    await page.keyboard.press("Escape");
+  }
+});

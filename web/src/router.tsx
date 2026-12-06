@@ -2,6 +2,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   type RouterHistory,
   redirect,
   retainSearchParams,
@@ -42,7 +43,8 @@ const playRoute = createRoute({
 const broadcastsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/broadcasts",
-  component: () => <SectionPage path="/broadcasts" />,
+  // Split out: its dialogs and forms load only when the section is opened.
+  component: lazyRouteComponent(() => import("@/pages/BroadcastsPage"), "BroadcastsPage"),
 });
 
 const supportRoute = createRoute({

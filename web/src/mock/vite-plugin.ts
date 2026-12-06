@@ -1,7 +1,7 @@
 import type { Plugin } from "vite";
 
+import { mockAnswer } from "./answer.ts";
 import { mockEngines } from "./engines.ts";
-import { mockEngineAnswer } from "./streams.ts";
 
 interface MockRequest {
   url?: string;
@@ -24,7 +24,7 @@ export function mockApi(): Plugin {
   const handler = (req: MockRequest, res: MockResponse, next: () => void) => {
     const url = req.url ?? "";
     const path = url.split("?")[0];
-    const engine = mockEngineAnswer(req.method ?? "GET", url);
+    const engine = mockAnswer(req.method ?? "GET", url);
     const answer =
       engine ??
       (path === "/api/engines"

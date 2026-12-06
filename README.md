@@ -243,7 +243,7 @@ names on a private network.
 
 - **Sections:** Streams, Play / Search, Broadcasts, Support sources, Cast devices, Origin HLS,
   Network & peers, Engine, and Settings · Engines. On a phone, Streams, Play and Broadcast are in
-  the bottom tab bar and the rest are under More. Most sections are placeholders in this release.
+  the bottom tab bar and the rest are under More. Most other sections are placeholders in this release.
 - **Streams:** totals (download, upload, peers and peers served, sessions against the admission
   limit, viewers, memory; summed in the All engines view), then every stream with its state,
   viewers, peers, rates, bitrate, buffer and how far it is behind live. On a desktop the streams
@@ -263,6 +263,24 @@ names on a private network.
   engines" (the default) or one engine, each with a reachability dot and version. The scope is
   part of the URL (`/streams?engine=home`, using the engine id), so links keep it, and your last
   choice is remembered in this browser.
+- **Broadcasts:** lists each engine's broadcasts (grouped by engine in the All engines view) with
+  their state, active producer, pull source status, catalog registration, content id and key
+  name. You can create a broadcast (an empty `PUT /broadcast/{name}`, which creates the identity
+  without media, optionally with a pull source). Creating is not side-effect free: the engine
+  starts announcing the broadcast on its trackers, publishes its key name when key names are on,
+  and registers it with the catalog when `OUTPACE_BROADCAST_CATALOG_REGISTER=1` (the dialog then
+  shows the irreversible catalog warning) or the name's profile sets `register: true`, which the
+  dashboard can't see. Entering an existing name just shows its ingest URLs. You can also set,
+  replace (the new source is tried first; the old one is detached only on a conflict) or stop an
+  HTTP pull source,
+  register it with the AceStream catalog (irreversible, behind a warning), view its key name and
+  publishing state, and delete it (you type the name to confirm). **Ingest URLs** shows the RTMP
+  server and stream key, the SRT caller URL (when the engine has an SRT listener; the passphrase
+  stays a placeholder) and a `curl` command for raw HTTP ingest. Hosts come from the engine's
+  `public_url` and ports from its `GET /engine` listen addresses; a loopback RTMP listener is
+  flagged. Broadcast profile settings (title, bitrate, key names) stay in the engine's
+  `OUTPACE_BROADCAST_OPTIONS`. The section shows a notice instead when an engine has broadcasting
+  off, predates `GET /broadcasts`, or is unreachable.
 - **Theme:** dark by default; light or "follow the system" can be picked from the sidebar footer
   or the More sheet, and is remembered in this browser.
 
