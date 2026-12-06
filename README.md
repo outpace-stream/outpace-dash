@@ -61,8 +61,9 @@ only the static `outpace-dash` binary (the web app is embedded in it), and runs 
 | `OUTPACE_DASH_ALLOWED_HOSTS` | | Extra `Host` names the dashboard answers, comma-separated: `dash.example.com`, `*.example.com` (subdomains only), or `*` to turn the DNS-rebinding guard off. No ports. See [Security](#security) |
 | `OUTPACE_DASH_HOST_CHECK` | `default` | `strict` stops trusting single-label names and `.local`, `.internal`, `.home.arpa`, `.lan`, `.localdomain` names without an `OUTPACE_DASH_ALLOWED_HOSTS` entry |
 | `OUTPACE_DASH_MAX_PROXY_CONNECTIONS` | `256` | Most proxied requests in flight at once (1 to 65536); a playing video or an open event feed holds one for as long as it runs |
+| `OUTPACE_DASH_MAX_PROXY_CONNECTIONS_PER_CLIENT` | `32` | Most proxied requests in flight from one client address (an IPv4 address or an IPv6 /64), 1 to 65536. Behind a reverse proxy every browser shares the proxy's address, so raise it to the global cap there |
 
-Invalid values of the last three stop startup with an error.
+Invalid values of the last four stop startup with an error.
 
 Listen address precedence: `--listen`, then `OUTPACE_DASH_LISTEN`, then the file's `listen`, then
 `127.0.0.1:8080`. The image sets `OUTPACE_DASH_LISTEN`, so inside a container the file's `listen`
@@ -86,8 +87,8 @@ public_url = "http://192.168.1.10:6878"  # optional, for Copy URL and Open in VL
 ```
 
 - `url` and `public_url` must be `http://` or `https://` URLs with a host and no
-  `user:password@`, query or fragment. A path prefix is allowed. `https` engines must present a
-  certificate valid for their host name from a public CA (the Mozilla root list is built into
+  `user:password@`, query or fragment. A path prefix is allowed if it has no empty, `.`, `..`
+  or encoded-dot segments. `https` engines must present a certificate valid for their host name from a public CA (the Mozilla root list is built into
   the binary; the image has no CA bundle). Self-signed certificates are refused.
 - `token` is never returned by the API or written to the logs, and the proxy does not send it
   yet: it is reserved for when engines support authentication.
@@ -206,9 +207,12 @@ names on a private network.
   `Keep-Alive`, `TE`, `Trailer`, `Transfer-Encoding`, `Upgrade`, `Proxy-*`) are not forwarded.
   The engine sees `Host` set to its own address, `X-Forwarded-For` set to the browser's address
   as the dashboard sees it, and `X-Forwarded-Proto: http`. Responses lose `Set-Cookie`,
-  hop-by-hop headers and `Access-Control-*` (an engine's CORS grants are for its own origin),
-  and gain `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox;
-  default-src 'none'`, so engine content never runs as a page on the dashboard's origin.
+  hop-by-hop headers, `Access-Control-*` (an engine's CORS grants are for its own origin) and
+  headers with effects on the whole dashboard origin (`Refresh`, `Clear-Site-Data`,
+  `Strict-Transport-Security`, `Alt-Svc`, `Service-Worker-Allowed`). They gain
+  `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox; default-src 'none';
+  media-src 'self'`, so engine content never runs as a page on the dashboard's origin, while a
+  video opened directly in a tab still plays.
 - **Redirects** are never followed. A `Location` inside the same engine (relative, root-relative
   or absolute to the engine's URL) is rewritten to its `/e/{engine}/...` path. A redirect
   anywhere else, such as a stream backed by an external HLS origin on an engine without managed
@@ -216,8 +220,9 @@ names on a private network.
   on.
 - **Viewers:** closing the browser tab closes the upstream connection, so the engine sees the
   viewer leave. The engine sees every proxied viewer as the dashboard's address.
-- **Limits and timeouts:** at most `OUTPACE_DASH_MAX_PROXY_CONNECTIONS` proxied requests at once
-  (503 `too_many_connections` with `Retry-After: 1` beyond that). Connecting to an engine,
+- **Limits and timeouts:** at most `OUTPACE_DASH_MAX_PROXY_CONNECTIONS` proxied requests at
+  once, and at most `OUTPACE_DASH_MAX_PROXY_CONNECTIONS_PER_CLIENT` from one client address
+  (503 `too_many_connections` with `Retry-After: 1` beyond either). Connecting to an engine,
   TLS handshake included, times out after 5 seconds. API routes must answer within 30 seconds;
   `GET` and `HEAD` on `/streams`, `/vod`, `/origin-hls`, `/events` and `/broadcast`, and
   broadcast ingest, have no such limit, because a cold stream start waits for the engine's own
@@ -263,7 +268,12 @@ The dashboard protects itself against other web pages open in the same browser:
   dashboard's own origin (see [Engine proxy](#engine-proxy)). The engine's own cross-site check
   cannot help here, because the proxy does not forward `Origin`.
 - **No open proxy.** Only configured engines, only native engine routes, never a redirect to
-  another host.
+  another host. Engine URLs with `.`, `..`, empty or encoded-dot segments in their path are
+  rejected when the config is loaded.
+- **Fair share.** One client address (an IPv4 address or an IPv6 /64) can hold at most
+  `OUTPACE_DASH_MAX_PROXY_CONNECTIONS_PER_CLIENT` proxied requests (default 32), so a page that
+  opens streams and never reads them cannot take every slot. Behind a reverse proxy all
+  browsers share one address; raise the limit to the global cap there.
 - **Framing.** App pages cannot be framed by other sites.
 
 ## Development

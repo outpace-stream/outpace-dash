@@ -8,14 +8,16 @@
 //!
 //! Request flow: method check, same-origin check for state-changing methods
 //! ([`crate::guard::same_origin`]), engine lookup, path rules, request body limit, a connection
-//! slot (at most [`Settings::max_connections`] proxied requests at once, held until the response
-//! body ends or the browser leaves), header filtering, then the upstream request on a pooled
+//! slot (at most [`Settings::max_connections`] proxied requests at once and
+//! [`Settings::max_connections_per_client`] per client address, held until the response body
+//! ends or the browser leaves), header filtering, then the upstream request on a pooled
 //! keep-alive client.
 
 pub mod body;
 mod headers;
 pub mod location;
 pub mod path;
+mod slots;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -28,7 +30,6 @@ use axum::response::{IntoResponse, Response};
 use http_body_util::{LengthLimitError, Limited};
 use hyper_util::client::legacy::Client;
 use hyper_util::rt::TokioExecutor;
-use tokio::sync::Semaphore;
 
 use crate::config::Engine;
 use crate::config::store::ConfigHandle;
@@ -36,12 +37,17 @@ use crate::guard;
 use crate::upstream::{self, Connector, Tls};
 use body::ProxyBody;
 use path::PathError;
+use slots::Slots;
 
 /// Environment variable for [`Settings::max_connections`].
 pub const MAX_CONNECTIONS_ENV: &str = "OUTPACE_DASH_MAX_PROXY_CONNECTIONS";
 /// Default for [`Settings::max_connections`].
 pub const DEFAULT_MAX_CONNECTIONS: usize = 256;
-/// Largest accepted [`MAX_CONNECTIONS_ENV`].
+/// Environment variable for [`Settings::max_connections_per_client`].
+pub const MAX_CONNECTIONS_PER_CLIENT_ENV: &str = "OUTPACE_DASH_MAX_PROXY_CONNECTIONS_PER_CLIENT";
+/// Default for [`Settings::max_connections_per_client`].
+pub const DEFAULT_MAX_CONNECTIONS_PER_CLIENT: usize = 32;
+/// Largest accepted connection cap.
 const MAX_MAX_CONNECTIONS: usize = 65_536;
 /// Largest request body for everything except broadcast ingest (`PUT /broadcast/{name}`).
 pub const MAX_REQUEST_BODY: usize = 1024 * 1024;
@@ -61,12 +67,17 @@ const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Routes whose `GET`/`HEAD` may legitimately wait a long time for headers (a cold stream
 /// start waits for the engine's own startup deadline) or never end (live TS, SSE).
 const STREAMING_PREFIXES: &[&str] = &["streams", "vod", "origin-hls", "events", "broadcast"];
+/// Sandboxed (no scripts, opaque origin) with nothing loadable except media, so a video or
+/// playlist opened directly in a tab can still play.
+const PROXIED_CSP: &str = "sandbox; default-src 'none'; media-src 'self'";
 const ALLOWED_METHODS: &str = "GET, HEAD, POST, PUT, DELETE";
 
 /// Proxy limits and timeouts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     pub max_connections: usize,
+    /// Per client IPv4 address or IPv6 /64.
+    pub max_connections_per_client: usize,
     pub connect_timeout: Duration,
     pub header_timeout: Duration,
     pub idle_timeout: Duration,
@@ -77,6 +88,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             max_connections: DEFAULT_MAX_CONNECTIONS,
+            max_connections_per_client: DEFAULT_MAX_CONNECTIONS_PER_CLIENT,
             connect_timeout: CONNECT_TIMEOUT,
             header_timeout: HEADER_TIMEOUT,
             idle_timeout: IDLE_TIMEOUT,
@@ -86,22 +98,33 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Defaults, with [`MAX_CONNECTIONS_ENV`] applied when set.
-    pub fn from_env(max_connections: Option<&str>) -> Result<Self, String> {
+    /// Defaults, with [`MAX_CONNECTIONS_ENV`] and [`MAX_CONNECTIONS_PER_CLIENT_ENV`] applied
+    /// when set.
+    pub fn from_env(
+        max_connections: Option<&str>,
+        max_connections_per_client: Option<&str>,
+    ) -> Result<Self, String> {
         let mut settings = Self::default();
-        if let Some(raw) = max_connections.map(str::trim).filter(|raw| !raw.is_empty()) {
-            settings.max_connections = raw
-                .parse()
-                .ok()
-                .filter(|n| (1..=MAX_MAX_CONNECTIONS).contains(n))
-                .ok_or_else(|| {
-                    format!(
-                        "{MAX_CONNECTIONS_ENV} must be a number from 1 to {MAX_MAX_CONNECTIONS}"
-                    )
-                })?;
+        if let Some(value) = cap(MAX_CONNECTIONS_ENV, max_connections)? {
+            settings.max_connections = value;
+        }
+        if let Some(value) = cap(MAX_CONNECTIONS_PER_CLIENT_ENV, max_connections_per_client)? {
+            settings.max_connections_per_client = value;
         }
         Ok(settings)
     }
+}
+
+/// Parses a connection cap; `None` when unset or blank.
+fn cap(name: &str, raw: Option<&str>) -> Result<Option<usize>, String> {
+    let Some(raw) = raw.map(str::trim).filter(|raw| !raw.is_empty()) else {
+        return Ok(None);
+    };
+    raw.parse()
+        .ok()
+        .filter(|n| (1..=MAX_MAX_CONNECTIONS).contains(n))
+        .map(Some)
+        .ok_or_else(|| format!("{name} must be a number from 1 to {MAX_MAX_CONNECTIONS}"))
 }
 
 type RequestBody = Limited<Body>;
@@ -110,7 +133,7 @@ type RequestBody = Limited<Body>;
 pub struct Proxy {
     config: ConfigHandle,
     client: Client<Connector, RequestBody>,
-    slots: Arc<Semaphore>,
+    slots: Slots,
     settings: Settings,
 }
 
@@ -123,7 +146,10 @@ impl Proxy {
         Arc::new(Self {
             config,
             client,
-            slots: Arc::new(Semaphore::new(settings.max_connections)),
+            slots: Slots::new(
+                settings.max_connections,
+                settings.max_connections_per_client,
+            ),
             settings,
         })
     }
@@ -237,22 +263,30 @@ pub async fn handle(proxy: Arc<Proxy>, request: Request) -> Response {
         }
     };
 
-    let Ok(permit) = proxy.slots.clone().try_acquire_owned() else {
-        let mut response = error_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "too_many_connections",
-            "the dashboard is proxying as many requests as it allows",
-        );
-        response
-            .headers_mut()
-            .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
-        return response;
-    };
-
     let client_ip = parts
         .extensions
         .get::<ConnectInfo<SocketAddr>>()
         .map(|info| info.0.ip());
+    let slot = match proxy.slots.acquire(client_ip) {
+        Ok(slot) => slot,
+        Err(refused) => {
+            let message = match refused {
+                slots::Refused::Global => "the dashboard is proxying as many requests as it allows",
+                slots::Refused::Client => {
+                    "this client has as many proxied requests open as the dashboard allows"
+                }
+            };
+            let mut response = error_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "too_many_connections",
+                message,
+            );
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
+            return response;
+        }
+    };
     let mut headers = std::mem::take(&mut parts.headers);
     headers::filter_request(&mut headers);
     if let Ok(host) = HeaderValue::from_str(engine.url.authority()) {
@@ -321,13 +355,13 @@ pub async fn handle(proxy: Arc<Proxy>, request: Request) -> Response {
     );
     parts.headers.insert(
         header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("sandbox; default-src 'none'"),
+        HeaderValue::from_static(PROXIED_CSP),
     );
 
     let finite =
         parts.headers.contains_key(header::CONTENT_LENGTH) && !head_only && !unbounded_wait;
     let idle = finite.then_some(proxy.settings.idle_timeout);
-    Response::from_parts(parts, Body::new(ProxyBody::new(incoming, permit, idle)))
+    Response::from_parts(parts, Body::new(ProxyBody::new(incoming, slot, idle)))
 }
 
 /// The one place engine credentials will be added once engines support auth. An engine's

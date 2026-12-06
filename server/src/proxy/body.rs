@@ -9,8 +9,9 @@ use std::time::Duration;
 
 use axum::body::Bytes;
 use hyper::body::{Body, Frame, Incoming, SizeHint};
-use tokio::sync::OwnedSemaphorePermit;
 use tokio::time::{Instant, Sleep};
+
+use super::slots::Slot;
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -25,16 +26,16 @@ pub struct ProxyBody {
     /// True while a frame has been asked for and not yet delivered. The stall clock starts when
     /// the browser asks, so a browser that pauses (backpressure) never counts as a stall.
     waiting: bool,
-    _permit: OwnedSemaphorePermit,
+    _slot: Slot,
 }
 
 impl ProxyBody {
-    pub fn new(inner: Incoming, permit: OwnedSemaphorePermit, idle: Option<Duration>) -> Self {
+    pub fn new(inner: Incoming, slot: Slot, idle: Option<Duration>) -> Self {
         Self {
             inner,
             idle: idle.map(|limit| (limit, Box::pin(tokio::time::sleep(limit)))),
             waiting: false,
-            _permit: permit,
+            _slot: slot,
         }
     }
 }

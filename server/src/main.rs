@@ -80,8 +80,11 @@ async fn serve(options: Options) -> std::io::Result<()> {
         env(guard::HOST_CHECK_ENV).as_deref(),
     )
     .map_err(invalid)?;
-    let proxy_settings =
-        proxy::Settings::from_env(env(proxy::MAX_CONNECTIONS_ENV).as_deref()).map_err(invalid)?;
+    let proxy_settings = proxy::Settings::from_env(
+        env(proxy::MAX_CONNECTIONS_ENV).as_deref(),
+        env(proxy::MAX_CONNECTIONS_PER_CLIENT_ENV).as_deref(),
+    )
+    .map_err(invalid)?;
     let shortcut = std::env::var(config::ENGINE_ENV).ok();
     let mut loaded = store::load(config_path(&options), shortcut.as_deref())
         .await

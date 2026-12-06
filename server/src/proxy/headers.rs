@@ -31,6 +31,12 @@ const RESPONSE_DROP: &[HeaderName] = &[
     header::UPGRADE,
     header::PROXY_AUTHENTICATE,
     header::SET_COOKIE,
+    // Origin-wide effects an engine must not have on the dashboard: navigating the page,
+    // wiping its storage, pinning HTTPS or alternative services for the whole host, or
+    // widening a service worker's scope.
+    header::REFRESH,
+    header::STRICT_TRANSPORT_SECURITY,
+    header::ALT_SVC,
 ];
 
 /// Removes the headers above from a request, plus `Keep-Alive`, `Proxy-*`, `X-Forwarded-*`,
@@ -45,12 +51,15 @@ pub fn filter_request(headers: &mut HeaderMap) {
 }
 
 /// Removes the headers above from a response, plus `Keep-Alive`, `Proxy-*`, `Set-Cookie2`,
-/// any header named in `Connection`, and `Access-Control-*`: the engine's CORS grants are for
-/// its own origin, and passing them on would let other sites read the dashboard's origin.
+/// `Clear-Site-Data`, `Service-Worker-Allowed`, any header named in `Connection`, and
+/// `Access-Control-*`: the engine's CORS grants are for its own origin, and passing them on
+/// would let other sites read the dashboard's origin.
 pub fn filter_response(headers: &mut HeaderMap) {
     filter(headers, RESPONSE_DROP, |name| {
         name == "keep-alive"
             || name == "set-cookie2"
+            || name == "clear-site-data"
+            || name == "service-worker-allowed"
             || name.starts_with("proxy-")
             || name.starts_with("access-control-")
     });
@@ -129,6 +138,11 @@ mod tests {
             ("transfer-encoding", "chunked"),
             ("access-control-allow-origin", "*"),
             ("access-control-allow-credentials", "true"),
+            ("refresh", "0; url=https://evil.example"),
+            ("clear-site-data", "\"storage\""),
+            ("strict-transport-security", "max-age=31536000"),
+            ("alt-svc", "h3=\":443\""),
+            ("service-worker-allowed", "/"),
             ("content-type", "video/mp2t"),
             ("cache-control", "no-cache"),
             ("location", "/streams"),

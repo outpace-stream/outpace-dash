@@ -539,7 +539,7 @@ async fn response_headers_are_filtered() {
     assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
     assert_eq!(
         headers[header::CONTENT_SECURITY_POLICY],
-        "sandbox; default-src 'none'"
+        "sandbox; default-src 'none'; media-src 'self'"
     );
 }
 
@@ -770,6 +770,70 @@ async fn a_slow_reader_is_not_an_engine_stall() {
         .expect("backpressure is not a stall")
         .to_bytes();
     assert_eq!(first.len() + rest.len(), 8 * 256 * 1024);
+}
+
+/// Status code of `GET path` sent from the loopback address `from`.
+async fn status_from(from: &str, dash: SocketAddr, path: &str) -> u16 {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind(format!("{from}:0").parse().unwrap()).unwrap();
+    let mut stream = socket.connect(dash).await.unwrap();
+    stream
+        .write_all(
+            format!("GET {path} HTTP/1.1\r\nHost: {dash}\r\nConnection: close\r\n\r\n").as_bytes(),
+        )
+        .await
+        .unwrap();
+    let mut head = [0u8; 12];
+    stream.read_exact(&mut head).await.unwrap();
+    std::str::from_utf8(&head[9..12]).unwrap().parse().unwrap()
+}
+
+#[tokio::test]
+async fn per_client_connection_limit() {
+    let engine = fake_engine().await;
+    let settings = Settings {
+        max_connections_per_client: 2,
+        ..Settings::default()
+    };
+    let dash = dash_settings(&engine, settings).await;
+    // One client holds its two slots with streams it never reads.
+    let first = dash.get("/e/home/streams/forever").await;
+    let second = dash.get("/e/home/streams/forever").await;
+    assert_eq!(first.status(), StatusCode::OK);
+    assert_eq!(second.status(), StatusCode::OK);
+    let third = dash.get("/e/home/streams").await;
+    assert_eq!(third.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(error_code(third).await, "too_many_connections");
+
+    // Another client is unaffected.
+    assert_eq!(
+        status_from("127.0.0.2", dash.addr, "/e/home/streams").await,
+        200
+    );
+
+    drop(first);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while status_from("127.0.0.1", dash.addr, "/e/home/streams").await != 200 {
+        assert!(
+            Instant::now() < deadline,
+            "the client slot was never released"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    drop(second);
+}
+
+#[test]
+fn settings_from_env() {
+    assert_eq!(Settings::from_env(None, None).unwrap(), Settings::default());
+    let settings = Settings::from_env(Some(" 64 "), Some("4")).unwrap();
+    assert_eq!(settings.max_connections, 64);
+    assert_eq!(settings.max_connections_per_client, 4);
+    for bad in ["0", "-1", "x", "65537"] {
+        assert!(Settings::from_env(Some(bad), None).is_err(), "{bad}");
+        let err = Settings::from_env(None, Some(bad)).unwrap_err();
+        assert!(err.contains(MAX_CONNECTIONS_PER_CLIENT_ENV), "{err}");
+    }
 }
 
 #[tokio::test]

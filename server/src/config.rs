@@ -99,6 +99,13 @@ impl EngineUrl {
             return Err("has an invalid port".to_owned());
         }
         let path = uri.path().trim_end_matches('/');
+        // Proxied paths are joined onto this prefix, so it must be as clean as they are.
+        if !path.is_empty() && crate::proxy::path::has_unsafe_segment(path) {
+            return Err(
+                "has a path with an empty, '.', '..' or encoded-dot segment, or a backslash"
+                    .to_owned(),
+            );
+        }
         let scheme = if https { "https" } else { "http" };
         Ok(Self {
             text: format!("{scheme}://{authority}{path}"),
@@ -532,6 +539,11 @@ url = "http://two:2""#
             ("http://outpace:0", "port"),
             ("http://[::1]:", "port"),
             ("", "empty"),
+            ("http://outpace:6878/a/../b", "segment"),
+            ("http://outpace:6878/./b", "segment"),
+            ("http://outpace:6878/a/%2e%2E", "segment"),
+            ("http://outpace:6878/a//b", "segment"),
+            ("http://outpace:6878/a/..%2Fb", "segment"),
         ];
         for (url, expected) in cases {
             let err = error_of(&engine_file(&format!("id = \"a\"\nurl = \"{url}\"")));
@@ -540,6 +552,18 @@ url = "http://two:2""#
                 "id = \"a\"\nurl = \"http://ok\"\npublic_url = \"{url}\""
             )));
             assert!(err.contains("public_url"), "{url}: {err}");
+        }
+    }
+
+    #[test]
+    fn clean_base_paths_are_kept() {
+        for (url, base) in [
+            ("http://outpace:6878", ""),
+            ("http://outpace:6878/", ""),
+            ("http://box/engine1/", "/engine1"),
+            ("http://box/a.b/c..d/", "/a.b/c..d"),
+        ] {
+            assert_eq!(EngineUrl::parse(url).unwrap().base_path(), base, "{url}");
         }
     }
 
