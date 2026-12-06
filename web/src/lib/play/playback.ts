@@ -7,6 +7,7 @@
  * Layer II audio, and most cannot play HEVC. The engine's status route carries no codec fields,
  * so detection uses the codecs hls.js finds in the media and the browser's own answers.
  */
+import { endedReasonText, type PlayStatus } from "@/lib/play/api";
 
 export type PlaybackPath = "mse" | "native" | "none";
 
@@ -24,8 +25,24 @@ export interface PlaybackEnvironment {
  */
 export function choosePlaybackPath(env: PlaybackEnvironment): PlaybackPath {
   if (env.hasMediaSource) return "mse";
-  if (env.nativeHls === "probably" || env.nativeHls === "maybe") return "native";
+  if (hasNativeHls(env)) return "native";
   return "none";
+}
+
+function hasNativeHls(env: PlaybackEnvironment): boolean {
+  return env.nativeHls === "probably" || env.nativeHls === "maybe";
+}
+
+/**
+ * Whether a codec fallback on the MSE path should first retry once on native HLS. Safari has
+ * both, and its native player decodes codecs (AC-3, E-AC-3, HEVC) that its MSE may refuse.
+ */
+export function shouldRetryNative(
+  env: PlaybackEnvironment,
+  path: PlaybackPath,
+  reason: FallbackReason,
+): boolean {
+  return path === "mse" && reason.kind === "codec" && hasNativeHls(env);
 }
 
 export function currentEnvironment(video?: HTMLVideoElement): PlaybackEnvironment {
@@ -187,4 +204,27 @@ export function shouldRetryManifest(status: number | undefined, isTimeout: boole
 /** Path suffix to hand to an outside player: TS for a swarm, the HLS URL for an origin. */
 export function outsideSuffix(reason: FallbackReason): string {
   return reason.kind === "origin" ? ".m3u8" : "";
+}
+
+/** The message for a stream that ended, with the engine's reason when it gave one. */
+export function endedMessage(reason: string | null): string {
+  return `The stream ended. ${endedReasonText(reason)}`.trim();
+}
+
+/**
+ * The error shown after hls.js gave up mid-playback (`details` is its error detail), given the
+ * stream's latest status: usually the stream ended on the engine, and its reason says why.
+ */
+export function stoppedError(
+  latest: PlayStatus | null,
+  details: string,
+): { message: string; code: string | null } {
+  if (latest?.phase === "ended") return { message: endedMessage(latest.reason), code: null };
+  if (latest?.phase === "failed") {
+    return {
+      message: latest.error?.message ?? "The stream failed.",
+      code: latest.error?.code ?? null,
+    };
+  }
+  return { message: `Playback stopped (${details}).`, code: null };
 }

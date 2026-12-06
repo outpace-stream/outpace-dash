@@ -139,16 +139,31 @@ export async function startStream(
   engineId: string,
   network: string,
   selector: string,
+  signal?: AbortSignal,
 ): Promise<StartOutcome> {
   try {
     const response = await fetch(proxyUrl(engineId, streamPath(network, selector)), {
       method: "POST",
+      signal,
       headers: { Accept: "application/json" },
     });
     return parseStartResponse(response.status, await response.text());
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) throw error;
     return { kind: "error", error: { status: null, code: null, message: "network error" } };
   }
+}
+
+const ENDED_REASONS: Record<string, string> = {
+  idle: "Nobody joined within the warm-up time, so the engine stopped it.",
+  stopped: "It was stopped.",
+  source_ended: "The source stopped producing media.",
+};
+
+/** A readable sentence for an ended stream's `reason`, or the raw reason when unknown. */
+export function endedReasonText(reason: string | null): string {
+  if (!reason) return "";
+  return ENDED_REASONS[reason] ?? `Reason: ${reason}.`;
 }
 
 /** The stream's status, or null when the engine has no session or record (404). */
@@ -173,24 +188,46 @@ export async function fetchPlayStatus(
 
 const TERMINAL: (Phase | null)[] = ["failed", "ended"];
 
+export function isTerminal(phase: Phase | null): boolean {
+  return TERMINAL.includes(phase);
+}
+
+export interface PlayStatusOptions {
+  enabled: boolean;
+  /**
+   * Separates this poller's cache entry from others for the same stream. The player passes one
+   * per playback attempt, so it never starts from another view's (or attempt's) stale answer.
+   */
+  scope?: string;
+  /**
+   * Keep polling through `failed` and `ended` while this returns true. The engine keeps a stopped
+   * stream's record for about a minute, so a fresh attempt can see the previous run's end before
+   * its own start shows up.
+   */
+  waitForStart?: () => boolean;
+}
+
 /**
- * Polls a stream's status while `enabled`: every 1.5 s while it starts, every 5 s once playing,
- * and not at all after it failed or ended. The status route never starts a stream.
+ * Polls a stream's status while enabled: every 1.5 s while it starts, every 5 s once playing,
+ * and not at all after it failed or ended (unless `waitForStart` says otherwise). The status
+ * route never starts a stream.
  */
 export function usePlayStatus(
   engineId: string,
   network: string,
   selector: string,
-  enabled: boolean,
+  { enabled, scope, waitForStart }: PlayStatusOptions,
 ) {
   return useQuery({
-    queryKey: ["play", "status", engineId, network, selector],
+    queryKey: ["play", "status", engineId, network, selector, scope ?? "shared"],
     queryFn: ({ signal }) => fetchPlayStatus(engineId, network, selector, signal),
     enabled,
     retry: false,
+    // A scoped entry belongs to one attempt; drop it as soon as that attempt is gone.
+    gcTime: scope ? 0 : undefined,
     refetchInterval: (query) => {
       const phase = query.state.data?.phase ?? null;
-      if (TERMINAL.includes(phase)) return false;
+      if (isTerminal(phase)) return waitForStart?.() ? 1_500 : false;
       return phase === "playing" ? 5_000 : 1_500;
     },
   });

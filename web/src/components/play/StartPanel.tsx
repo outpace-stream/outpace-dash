@@ -4,7 +4,13 @@ import { useEffect } from "react";
 import { PlaybackFallback } from "@/components/player/PlaybackFallback";
 import { Button } from "@/components/ui/button";
 import type { Engine } from "@/lib/engines";
-import { type Phase, type StartOutcome, usePlayStatus } from "@/lib/play/api";
+import {
+  endedReasonText,
+  type Phase,
+  type StartOutcome,
+  useEngineFeatures,
+  usePlayStatus,
+} from "@/lib/play/api";
 import { cn } from "@/lib/utils";
 
 const STEPS: { phase: Phase; label: string }[] = [
@@ -13,12 +19,6 @@ const STEPS: { phase: Phase; label: string }[] = [
   { phase: "buffering", label: "Buffering" },
   { phase: "playing", label: "Ready" },
 ];
-
-const ENDED: Record<string, string> = {
-  idle: "Nobody joined within the warm-up time, so the engine stopped it.",
-  stopped: "It was stopped.",
-  source_ended: "The source stopped producing media.",
-};
 
 /** Start phases as steps: done, current and still to come. */
 function PhaseSteps({ phase }: { phase: Phase | null }) {
@@ -60,6 +60,10 @@ function PhaseSteps({ phase }: { phase: Phase | null }) {
  * Result of starting a stream with no viewer (`POST /streams/{network}/{id}`) and its phase,
  * polled from the status route. The engine keeps a started stream for about 60 seconds after the
  * latest start; Start again extends that.
+ *
+ * An external HLS origin answers the start with 409 `origin_hls` whatever the engine's managed
+ * HLS setting. With managed HLS on, the engine relays the origin on its own HLS route, so Play
+ * stays available; with it off, the panel offers the engine URL instead.
  */
 export function StartPanel({
   engine,
@@ -79,7 +83,10 @@ export function StartPanel({
   onStartAgain: () => void;
 }) {
   const started = outcome?.kind === "started";
-  const status = usePlayStatus(engine.id, network, selector, started);
+  const status = usePlayStatus(engine.id, network, selector, { enabled: started });
+  const origin = outcome?.kind === "origin_hls";
+  const features = useEngineFeatures(origin ? engine.id : null);
+  const managedHls = features.data?.managedHls === true;
   const { refetch } = status;
   // Each new start answer (Start again included) refreshes the polled status.
   useEffect(() => {
@@ -115,7 +122,7 @@ export function StartPanel({
           </p>
         ) : phase === "ended" ? (
           <p role="status" className="text-sm text-muted-foreground">
-            The stream ended. {ENDED[data?.reason ?? ""] ?? ""}
+            The stream ended. {endedReasonText(data?.reason ?? null)}
           </p>
         ) : (
           <>
@@ -140,7 +147,14 @@ export function StartPanel({
         </p>
       ) : null}
 
-      {outcome?.kind === "origin_hls" ? (
+      {origin && managedHls ? (
+        <p role="status" data-testid="managed-hls" className="text-sm text-muted-foreground">
+          This stream comes from an external HLS origin. {engine.name} relays it with managed HLS,
+          so it starts when someone plays it.
+        </p>
+      ) : null}
+
+      {origin && !managedHls && !features.isPending ? (
         <div className="-m-4 mt-0">
           <PlaybackFallback
             engine={engine}
@@ -152,7 +166,7 @@ export function StartPanel({
       ) : null}
 
       <div className="flex flex-wrap gap-2">
-        {outcome?.kind !== "origin_hls" ? (
+        {!origin || managedHls ? (
           <Button type="button" size="sm" onClick={onPlay}>
             <Play aria-hidden />
             Play

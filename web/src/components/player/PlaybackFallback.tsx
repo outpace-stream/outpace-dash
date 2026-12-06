@@ -3,22 +3,36 @@ import { Cast, ExternalLink, TriangleAlert } from "lucide-react";
 import { CopyButton } from "@/components/player/CopyButton";
 import { Button } from "@/components/ui/button";
 import type { Engine } from "@/lib/engines";
-import { publicUrl, streamPath, vlcLink } from "@/lib/play/api";
+import {
+  type EngineFeatures,
+  publicUrl,
+  streamPath,
+  useEngineFeatures,
+  vlcLink,
+} from "@/lib/play/api";
 import { type FallbackReason, outsideSuffix } from "@/lib/play/playback";
 
-function headline(reason: FallbackReason): { title: string; body: string } {
+/** Engine settings are only suggested when the engine reports them off. */
+function headline(
+  reason: FallbackReason,
+  features: EngineFeatures | undefined,
+): { title: string; body: string } {
   switch (reason.kind) {
     case "codec":
       return {
         title: "This browser cannot play this stream",
-        body: reason.audio
-          ? `${reason.detail} Play it in VLC or another player, or turn on audio normalization on the engine.`
-          : `${reason.detail} Play it in VLC or another player.`,
+        body:
+          reason.audio && features?.audioNormalization !== true
+            ? `${reason.detail} Play it in VLC or another player, or turn on audio normalization on the engine.`
+            : `${reason.detail} Play it in VLC or another player.`,
       };
     case "origin":
       return {
         title: "External HLS source",
-        body: "This stream comes from an external HLS origin. The dashboard does not relay other hosts, so it cannot play here. Open it in a player, or enable managed HLS on the engine (OUTPACE_MANAGED_HLS=1) to relay it through the engine.",
+        body:
+          features?.managedHls === true
+            ? "This stream comes from an external HLS origin. The dashboard does not relay other hosts, so it cannot play here. Open it in a player."
+            : "This stream comes from an external HLS origin. The dashboard does not relay other hosts, so it cannot play here. Open it in a player, or enable managed HLS on the engine (OUTPACE_MANAGED_HLS=1) to relay it through the engine.",
       };
     case "browser":
       return {
@@ -48,7 +62,8 @@ export function PlaybackFallback({
   selector: string;
   reason: FallbackReason;
 }) {
-  const { title, body } = headline(reason);
+  const features = useEngineFeatures(engine.id).data;
+  const { title, body } = headline(reason, features);
   const url = publicUrl(engine.publicUrl, streamPath(network, selector, outsideSuffix(reason)));
   const noUrl = `${engine.name} has no public URL in the dashboard config, so there is no address an outside player can open. Add public_url to its [[engine]] entry.`;
 

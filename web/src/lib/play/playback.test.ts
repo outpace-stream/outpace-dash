@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { PlayStatus } from "@/lib/play/api";
 
 import {
   choosePlaybackPath,
@@ -8,9 +10,13 @@ import {
   codecFallbackForParsingError,
   codecFallbackForTracks,
   codecLabel,
+  currentEnvironment,
+  endedMessage,
   missingAudio,
   outsideSuffix,
   shouldRetryManifest,
+  shouldRetryNative,
+  stoppedError,
   unsupportedTracks,
 } from "@/lib/play/playback";
 
@@ -134,5 +140,80 @@ describe("manifest failures", () => {
     expect(shouldRetryManifest(404, true)).toBe(true);
     expect(shouldRetryManifest(502, false)).toBe(false);
     expect(shouldRetryManifest(422, false)).toBe(false);
+  });
+});
+
+describe("native HLS retry after a codec fallback", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const codec = {
+    kind: "codec",
+    detail: "This browser cannot play AC-3 audio.",
+    audio: true,
+  } as const;
+
+  function videoAnswering(answer: CanPlayTypeResult) {
+    const video = document.createElement("video");
+    const canPlayType = vi.spyOn(video, "canPlayType").mockReturnValue(answer);
+    return { video, canPlayType };
+  }
+
+  it.each(["probably", "maybe"] as const)(
+    "retries on native when canPlayType says %s",
+    (answer) => {
+      const { video, canPlayType } = videoAnswering(answer);
+      const env = currentEnvironment(video);
+      expect(canPlayType).toHaveBeenCalledWith("application/vnd.apple.mpegurl");
+      expect(shouldRetryNative(env, "mse", codec)).toBe(true);
+    },
+  );
+
+  it("goes straight to the fallback without native HLS", () => {
+    const { video } = videoAnswering("");
+    expect(shouldRetryNative(currentEnvironment(video), "mse", codec)).toBe(false);
+  });
+
+  it("retries once: never from the native path, never for non-codec reasons", () => {
+    const { video } = videoAnswering("probably");
+    const env = currentEnvironment(video);
+    expect(shouldRetryNative(env, "native", codec)).toBe(false);
+    expect(shouldRetryNative(env, "mse", { kind: "origin" })).toBe(false);
+    expect(shouldRetryNative(env, "mse", { kind: "error", detail: "x" })).toBe(false);
+  });
+});
+
+describe("stoppedError", () => {
+  const status = (patch: Partial<PlayStatus>): PlayStatus => ({
+    phase: "playing",
+    error: null,
+    reason: null,
+    stalled: false,
+    peers: null,
+    title: null,
+    normalization: null,
+    ...patch,
+  });
+
+  it("shows the engine's reason when the stream ended", () => {
+    expect(
+      stoppedError(status({ phase: "ended", reason: "source_ended" }), "levelLoadError"),
+    ).toEqual({ message: "The stream ended. The source stopped producing media.", code: null });
+    expect(endedMessage("other_reason")).toBe("The stream ended. Reason: other_reason.");
+    expect(endedMessage(null)).toBe("The stream ended.");
+  });
+
+  it("shows the typed failure", () => {
+    const failed = status({ phase: "failed", error: { code: "no_peers", message: "no peers" } });
+    expect(stoppedError(failed, "levelLoadError")).toEqual({
+      message: "no peers",
+      code: "no_peers",
+    });
+  });
+
+  it("falls back to the hls.js detail while the stream still runs or is unknown", () => {
+    expect(stoppedError(status({}), "levelLoadError").message).toBe(
+      "Playback stopped (levelLoadError).",
+    );
+    expect(stoppedError(null, "fragLoadError").message).toBe("Playback stopped (fragLoadError).");
   });
 });

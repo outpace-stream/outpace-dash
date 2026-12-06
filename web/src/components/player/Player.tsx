@@ -6,7 +6,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { PlaybackFallback } from "@/components/player/PlaybackFallback";
 import { Button } from "@/components/ui/button";
 import type { Engine } from "@/lib/engines";
-import { type Phase, parseErrorBody, proxyUrl, streamPath, usePlayStatus } from "@/lib/play/api";
+import {
+  fetchPlayStatus,
+  isTerminal,
+  type Phase,
+  parseErrorBody,
+  proxyUrl,
+  streamPath,
+  usePlayStatus,
+} from "@/lib/play/api";
 import {
   choosePlaybackPath,
   classifyManifestFailure,
@@ -15,10 +23,13 @@ import {
   codecFallbackForParsingError,
   codecFallbackForTracks,
   currentEnvironment,
+  endedMessage,
   type FallbackReason,
   MISSING_AUDIO,
   missingAudio,
   shouldRetryManifest,
+  shouldRetryNative,
+  stoppedError,
   type TrackCodec,
   unsupportedTracks,
 } from "@/lib/play/playback";
@@ -26,10 +37,17 @@ import { cn } from "@/lib/utils";
 
 /** hls.js is a lazy chunk: the main bundle does not carry it. */
 function loadHls(): Promise<typeof Hls> {
-  // The full build: the light one cannot parse AC-3 or HEVC in MPEG-TS, which hides the very
-  // codecs this player needs to detect.
+  // The full build, not `hls.js/light`. Codec detection works in both; the full build is kept
+  // because it plays AC-3 on browsers that decode it (Safari, Edge) and HEVC where hardware
+  // decoding exists. The light build would play AC-3 streams silently and always fall back on
+  // HEVC. It costs about 65 kB gzip, in this lazily loaded chunk only.
   return import("hls.js").then((module) => module.default);
 }
+
+let nextPlayerId = 0;
+
+/** Narrow viewports, where the player covers the screen (below Tailwind's `sm`). */
+const PHONE_QUERY = "(max-width: 639px)";
 
 type View =
   | { state: "loading" }
@@ -38,14 +56,16 @@ type View =
   | { state: "error"; message: string; code: string | null }
   | { state: "fallback"; reason: FallbackReason };
 
-const PHASE_TEXT: Record<Phase, string> = {
+const PHASE_TEXT: Partial<Record<Phase, string>> = {
   resolving: "Resolving the stream",
   connecting: "Connecting to peers",
   buffering: "Buffering the first media",
   playing: "Waiting for the first HLS segment",
-  failed: "Start failed",
-  ended: "Stream ended",
 };
+
+function endedView(reason: string | null): View {
+  return { state: "error", message: endedMessage(reason), code: null };
+}
 
 /** The engine's manifest request blocks while a stream starts and answers 503 until HLS is ready. */
 const MANIFEST_POLICY: Partial<HlsConfig> = {
@@ -105,6 +125,11 @@ export interface PlayerProps {
   /** Shown above the video; the stream's title from its status when known. */
   title?: string;
   onClose?: () => void;
+  /**
+   * Where focus goes when the phone overlay closes and the control that opened it is gone (the
+   * Start panel's Play button, for example).
+   */
+  returnFocus?: () => HTMLElement | null;
   /** Cover the whole screen on a phone (below the `sm` breakpoint). Default true. */
   phoneFullscreen?: boolean;
   className?: string;
@@ -122,10 +147,13 @@ export function Player({
   selector,
   title,
   onClose,
+  returnFocus,
   phoneFullscreen = true,
   className,
 }: PlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const [instance] = useState(() => nextPlayerId++);
   const stopRef = useRef<() => void>(() => {});
   /**
    * Whether this attempt has seen the stream in a running phase. The engine keeps a failed start's
@@ -135,9 +163,21 @@ export function Player({
   const sawRunningRef = useRef(false);
   const [view, setView] = useState<View>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
+  /** This attempt hit a codec fallback on MSE and now tries the browser's native HLS once. */
+  const [nativeRetry, setNativeRetry] = useState(false);
+  /** The codec fallback that started the native retry, shown if that retry fails too. */
+  const codecReasonRef = useRef<FallbackReason | null>(null);
   /** Video plays but hls.js dropped the audio track as unplayable. */
   const [silent, setSilent] = useState(false);
-  const status = usePlayStatus(engine.id, network, selector, view.state !== "fallback");
+  const polling =
+    view.state === "loading" || view.state === "buffering" || view.state === "playing";
+  // Scoped to this player and attempt: never seeded from the Start panel's or a previous
+  // attempt's answer, and kept polling through an old run's end until this attempt's start shows.
+  const status = usePlayStatus(engine.id, network, selector, {
+    enabled: polling,
+    scope: `player-${instance}-${attempt}`,
+    waitForStart: () => !sawRunningRef.current,
+  });
 
   /** Ends playback (and hls.js retries) and shows a final state. */
   const finish = useCallback((next: View) => {
@@ -150,14 +190,16 @@ export function Player({
     const video = videoRef.current;
     if (!video) return;
     let cancelled = false;
+    let disposed = false;
     let hls: Hls | null = null;
     let mediaRecoveries = 0;
-    sawRunningRef.current = false;
+    if (!nativeRetry) sawRunningRef.current = false;
     setSilent(false);
     setView({ state: "loading" });
 
     const src = proxyUrl(engine.id, streamPath(network, selector, ".m3u8"));
-    const path = choosePlaybackPath(currentEnvironment(video));
+    const env = currentEnvironment(video);
+    const path = nativeRetry ? "native" : choosePlaybackPath(env);
 
     const stop = () => {
       cancelled = true;
@@ -169,6 +211,16 @@ export function Player({
       video.load();
     };
     stopRef.current = stop;
+
+    const fallBack = (reason: FallbackReason) => {
+      if (shouldRetryNative(env, path, reason)) {
+        stop();
+        codecReasonRef.current = reason;
+        setNativeRetry(true);
+        return;
+      }
+      finish({ state: "fallback", reason });
+    };
 
     const play = () => {
       video.play().catch(() => {
@@ -188,12 +240,16 @@ export function Player({
         kind: "error" as const,
         detail: "The browser could not open the stream.",
       };
-      // Native HLS also reports a failed manifest as "not supported", so stay generic.
+      // Native HLS also reports a failed manifest as "not supported", so stay generic, unless
+      // this is the native retry after a codec fallback.
       finish({
         state: "fallback",
         reason:
           path === "native"
-            ? { kind: "error", detail: "The browser could not play the stream." }
+            ? (codecReasonRef.current ?? {
+                kind: "error",
+                detail: "The browser could not play the stream.",
+              })
             : reason,
       });
     };
@@ -219,7 +275,7 @@ export function Player({
           instance.on(HlsClass.Events.BUFFER_CODECS, (_event, data) => {
             const tracks = tracksOf(data);
             const reason = codecFallbackForTracks(unsupportedTracks(tracks, supportedType));
-            if (reason) finish({ state: "fallback", reason });
+            if (reason) fallBack(reason);
             else if (missingAudio(tracks)) setSilent(true);
           });
           instance.on(HlsClass.Events.ERROR, (_event, data: ErrorData) => {
@@ -230,7 +286,7 @@ export function Player({
                 ? codecFallbackForParsingError(data.error?.message ?? "")
                 : null);
             if (codec && (data.fatal || data.details !== "bufferAppendError")) {
-              finish({ state: "fallback", reason: codec });
+              fallBack(codec);
               return;
             }
             if (!data.fatal) return;
@@ -240,10 +296,7 @@ export function Player({
               return;
             }
             if (data.type === HlsClass.ErrorTypes.MEDIA_ERROR) {
-              finish({
-                state: "fallback",
-                reason: { kind: "codec", detail: "The browser could not decode the stream." },
-              });
+              fallBack({ kind: "codec", detail: "The browser could not decode the stream." });
               return;
             }
             const code = data.response?.code ?? null;
@@ -259,7 +312,14 @@ export function Player({
               );
               return;
             }
-            finish({ state: "error", message: `Playback stopped (${data.details}).`, code: null });
+            // Often the stream ended on the engine (its playlist stops answering): show the
+            // engine's reason when its status has one.
+            stop();
+            void fetchPlayStatus(engine.id, network, selector)
+              .catch(() => null)
+              .then((latest) => {
+                if (!disposed) setView({ state: "error", ...stoppedError(latest, data.details) });
+              });
           });
           instance.attachMedia(video);
           instance.loadSource(src);
@@ -275,15 +335,17 @@ export function Player({
       video.removeEventListener("playing", onPlaying);
       video.removeEventListener("waiting", onWaiting);
       video.removeEventListener("error", onMediaError);
+      disposed = true;
       stop();
     };
-  }, [engine.id, network, selector, attempt, finish]);
+  }, [engine.id, network, selector, attempt, nativeRetry, finish]);
 
   // A start that fails or ends shows the engine's typed reason instead of a spinner.
   const phase = status.data?.phase ?? null;
   useEffect(() => {
-    if (view.state !== "loading" && view.state !== "buffering") return;
-    if (phase !== null && phase !== "failed" && phase !== "ended") sawRunningRef.current = true;
+    if (!polling) return;
+    if (phase !== null && !isTerminal(phase)) sawRunningRef.current = true;
+    // An end seen before this attempt's start belongs to an earlier run.
     if (!sawRunningRef.current) return;
     if (phase === "failed") {
       const error = status.data?.error;
@@ -293,17 +355,40 @@ export function Player({
         code: error?.code ?? null,
       });
     } else if (phase === "ended") {
-      finish({
-        state: "error",
-        message: `The stream ended (${status.data?.reason ?? "unknown reason"}).`,
-        code: null,
-      });
+      finish(endedView(status.data?.reason ?? null));
     }
-  }, [phase, status.data, view.state, finish]);
+  }, [phase, status.data, polling, finish]);
+
+  // On a phone the player is a full-screen overlay: focus starts on Close, Escape closes it, and
+  // focus returns to the control that opened it.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const returnFocusRef = useRef(returnFocus);
+  returnFocusRef.current = returnFocus;
+  const closable = onClose !== undefined;
+  useEffect(() => {
+    if (!phoneFullscreen || !closable) return;
+    if (typeof window.matchMedia !== "function" || !window.matchMedia(PHONE_QUERY).matches) return;
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      onCloseRef.current?.();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      const target = trigger?.isConnected ? trigger : (returnFocusRef.current?.() ?? null);
+      target?.focus();
+    };
+  }, [phoneFullscreen, closable]);
 
   const heading = title ?? status.data?.title ?? selector;
   const loadingText =
-    view.state === "loading" ? (phase ? PHASE_TEXT[phase] : "Starting the stream") : "Buffering";
+    view.state === "loading"
+      ? ((phase && !isTerminal(phase) ? PHASE_TEXT[phase] : null) ?? "Starting the stream")
+      : "Buffering";
 
   return (
     <section
@@ -327,6 +412,7 @@ export function Player({
             type="button"
             size="icon"
             variant="ghost"
+            ref={closeRef}
             aria-label="Close player"
             onClick={onClose}
           >
@@ -378,8 +464,9 @@ export function Player({
               size="sm"
               variant="secondary"
               onClick={() => {
+                codecReasonRef.current = null;
+                setNativeRetry(false);
                 setAttempt((n) => n + 1);
-                void status.refetch();
               }}
             >
               <RotateCcw aria-hidden />

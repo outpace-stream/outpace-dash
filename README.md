@@ -296,7 +296,9 @@ names on a private network.
   play AC-3, E-AC-3 or MPEG Layer II audio, or HEVC video. When the player detects that (from the
   codecs in the stream and the browser's answers, or a decode error), or the stream is an
   external HLS origin the dashboard does not relay, it shows the engine's own URL with Copy URL
-  and Open in VLC (a `vlc://` link) instead. These use the engine's `public_url`; without one
+  and Open in VLC (a `vlc://` link, which needs a registered handler: VLC registers one on iOS
+  and Android, desktop installs usually do not, so copy the URL there) instead. These use the
+  engine's `public_url`; without one
   the player explains that there is no address to hand out. Audio normalization on the engine,
   or managed HLS for origins (`OUTPACE_MANAGED_HLS=1`), makes those streams play in the browser.
 

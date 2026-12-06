@@ -1,5 +1,5 @@
 import { Play, Power } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 
 import { SearchPanel } from "@/components/play/SearchPanel";
 import { StartPanel } from "@/components/play/StartPanel";
@@ -73,22 +73,49 @@ export function PlayPage() {
   const [started, setStarted] = useState<Target | null>(null);
   const [outcome, setOutcome] = useState<StartOutcome | null>(null);
   const [pending, setPending] = useState(false);
+  /** The latest start request. A newer start, a Play or leaving the page abandons it. */
+  const startRef = useRef<AbortController | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => () => startRef.current?.abort(), []);
 
   const bare = isBareHex(text);
   const parsed = parseSelector(text, { asInfohash: bare && asInfohash });
   const showMessage = touched || text.trim() !== "";
 
+  /** Abandons the start in flight, so its answer can no longer land on a newer view. */
+  const abandonStart = () => {
+    startRef.current?.abort();
+    startRef.current = null;
+    setPending(false);
+  };
+
   const play = (target: Target) => {
+    abandonStart();
     setStarted(null);
     setPlaying(target);
   };
 
   const start = async (target: Target) => {
+    abandonStart();
+    const controller = new AbortController();
+    startRef.current = controller;
     setPlaying(null);
     setStarted(target);
     setOutcome(null);
     setPending(true);
-    const result = await startStream(target.engine.id, DEFAULT_NETWORK, target.selector);
+    let result: StartOutcome;
+    try {
+      result = await startStream(
+        target.engine.id,
+        DEFAULT_NETWORK,
+        target.selector,
+        controller.signal,
+      );
+    } catch {
+      return; // Abandoned.
+    }
+    if (startRef.current !== controller) return;
+    startRef.current = null;
     setOutcome(result);
     setPending(false);
   };
@@ -146,6 +173,7 @@ export function PlayPage() {
             Stream
           </label>
           <input
+            ref={inputRef}
             id={inputId}
             value={text}
             onChange={(event) => setText(event.target.value)}
@@ -210,6 +238,7 @@ export function PlayPage() {
           network={DEFAULT_NETWORK}
           selector={playing.selector}
           onClose={() => setPlaying(null)}
+          returnFocus={() => inputRef.current}
         />
       ) : null}
 
