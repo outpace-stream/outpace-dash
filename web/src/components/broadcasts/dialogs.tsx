@@ -30,6 +30,7 @@ import {
   describeError,
   SOURCE_DEFAULTS,
   SOURCE_TIMINGS,
+  SourceDetachedError,
   type SourceForm,
 } from "@/lib/broadcasts";
 
@@ -43,6 +44,9 @@ export function ErrorText({ children }: { children: ReactNode }) {
     </p>
   );
 }
+
+/** Id of a field's hint or error text, for the input's `aria-describedby`. */
+const describedBy = (inputId: string) => `${inputId}-desc`;
 
 function Field({
   label,
@@ -64,9 +68,13 @@ function Field({
       </label>
       {children}
       {error ? (
-        <p className="text-xs text-destructive">{error}</p>
+        <p id={describedBy(htmlFor)} className="text-xs text-destructive">
+          {error}
+        </p>
       ) : hint ? (
-        <p className="text-xs text-muted-foreground">{hint}</p>
+        <p id={describedBy(htmlFor)} className="text-xs text-muted-foreground">
+          {hint}
+        </p>
       ) : null}
     </div>
   );
@@ -99,6 +107,7 @@ function SourceFields({
       >
         <Input
           id={`${idPrefix}-url`}
+          aria-describedby={describedBy(`${idPrefix}-url`)}
           name="source-url"
           type="url"
           inputMode="url"
@@ -123,6 +132,7 @@ function SourceFields({
             >
               <Input
                 id={`${idPrefix}-${timing.field}`}
+                aria-describedby={describedBy(`${idPrefix}-${timing.field}`)}
                 inputMode="numeric"
                 placeholder={String(SOURCE_DEFAULTS[timing.field])}
                 value={form[timing.field] ?? ""}
@@ -142,6 +152,7 @@ export function CreateDialog({
   actions,
   existing,
   engineLabel,
+  catalogRegister,
   onCreated,
 }: {
   open: boolean;
@@ -149,6 +160,8 @@ export function CreateDialog({
   actions: Actions;
   existing: string[];
   engineLabel: string;
+  /** `features.broadcast_catalog_register`: every new broadcast is registered in the catalog. */
+  catalogRegister: boolean | null | undefined;
   onCreated: (name: string) => void;
 }) {
   const id = useId();
@@ -180,6 +193,11 @@ export function CreateDialog({
       reset();
       onCreated(name);
     };
+    if (exists && !withSource) {
+      // Nothing to create: a PUT would only resume the identity. Show where to publish instead.
+      done();
+      return;
+    }
     if (withSource) {
       const built = buildSourceConfig(source);
       setSourceError(built.error);
@@ -214,12 +232,13 @@ export function CreateDialog({
             error={touched ? nameProblem : null}
             hint={
               exists
-                ? "A broadcast with this name exists; this resumes its identity."
+                ? "A broadcast with this name exists; nothing is created, its ingest URLs are shown."
                 : "1 to 64 letters, digits, dots, underscores or dashes. Used in ingest URLs."
             }
           >
             <Input
               id={`${id}-name`}
+              aria-describedby={describedBy(`${id}-name`)}
               autoComplete="off"
               spellCheck={false}
               placeholder="my-channel"
@@ -241,9 +260,29 @@ export function CreateDialog({
           {withSource ? (
             <SourceFields form={source} onChange={setSource} idPrefix={`${id}-source`} />
           ) : null}
+          {exists && !withSource ? null : (
+            <>
+              <p className="rounded-md border border-warning/30 bg-warning/10 p-2 text-xs text-warning">
+                Creating starts announcing the broadcast publicly: its infohash and content id go to
+                the engine's trackers until it is deleted or the engine restarts, and its key name
+                is published in the DHT when key names are enabled.
+              </p>
+              {catalogRegister ? (
+                <Warning>
+                  <p className="font-medium">
+                    This engine registers every broadcast in the AceStream catalog. This can't be
+                    undone.
+                  </p>
+                  <p className="mt-1">{CATALOG_WARNING}</p>
+                </Warning>
+              ) : null}
+            </>
+          )}
           <p className="text-xs text-muted-foreground">
             Title, bitrate, piece size, quality, categories and key names come from the engine's
-            OUTPACE_BROADCAST_OPTIONS profile for this name, applied when the identity is created.
+            OUTPACE_BROADCAST_OPTIONS profile for this name, applied when the identity is created. A
+            profile can also opt the name into catalog registration (register: true), which the
+            dashboard can't see.
           </p>
           <ErrorText>{sourceError ?? (error ? describeError(error) : null)}</ErrorText>
           <DialogFooter>
@@ -252,8 +291,18 @@ export function CreateDialog({
                 Cancel
               </Button>
             </DialogClose>
-            <Button type="submit" disabled={pending}>
-              {pending ? "Creating…" : "Create"}
+            <Button
+              type="submit"
+              variant={catalogRegister && !(exists && !withSource) ? "destructive" : "default"}
+              disabled={pending}
+            >
+              {pending
+                ? "Creating…"
+                : exists && !withSource
+                  ? "Show ingest URLs"
+                  : catalogRegister
+                    ? "Create and register permanently"
+                    : "Create"}
             </Button>
           </DialogFooter>
         </form>
@@ -276,6 +325,8 @@ export function SourceDialog({
   const id = useId();
   const [form, setForm] = useState<SourceForm>(emptySource);
   const [formError, setFormError] = useState<string | null>(null);
+  // A replace that stopped the old source but couldn't attach the new one continues as a Set.
+  const [replacing, setReplacing] = useState(replace);
   const mutation = actions.setSource;
 
   const close = () => {
@@ -288,7 +339,15 @@ export function SourceDialog({
     const built = buildSourceConfig(form);
     setFormError(built.error);
     if (!built.config) return;
-    mutation.mutate({ name: broadcast.name, config: built.config, replace }, { onSuccess: close });
+    mutation.mutate(
+      { name: broadcast.name, config: built.config, replace: replacing },
+      {
+        onSuccess: close,
+        onError: (error) => {
+          if (error instanceof SourceDetachedError) setReplacing(false);
+        },
+      },
+    );
   };
 
   return (
@@ -297,11 +356,11 @@ export function SourceDialog({
         <form onSubmit={submit} className="flex min-w-0 flex-col gap-4" noValidate>
           <DialogHeader>
             <DialogTitle>
-              {replace ? "Replace pull source" : "Set pull source"}: {broadcast.name}
+              {replacing ? "Replace pull source" : "Set pull source"}: {broadcast.name}
             </DialogTitle>
             <DialogDescription>
-              {replace
-                ? "The current source is stopped first, then the new one is attached. The identity and content id stay the same."
+              {replacing
+                ? "The new source replaces the current one. The identity and content id stay the same."
                 : "The engine pulls this stream and reconnects on its own when it drops."}
             </DialogDescription>
           </DialogHeader>
@@ -326,7 +385,7 @@ export function SourceDialog({
               </Button>
             </DialogClose>
             <Button type="submit" disabled={mutation.isPending}>
-              {mutation.isPending ? "Attaching…" : replace ? "Replace source" : "Attach source"}
+              {mutation.isPending ? "Attaching…" : replacing ? "Replace source" : "Attach source"}
             </Button>
           </DialogFooter>
         </form>
@@ -373,6 +432,9 @@ export function StopSourceDialog({
     </AlertDialog>
   );
 }
+
+const CATALOG_WARNING =
+  "The broadcast's descriptor, including its trackers and public key, is published to the AceStream catalog operator and becomes discoverable by its catalog id. There is no unregister: the only way to clear the choice is to delete the broadcast, which also discards its identity.";
 
 function Warning({ children }: { children: ReactNode }) {
   return (
@@ -422,12 +484,7 @@ export function RegisterDialog({
         ) : (
           <Warning>
             <p className="font-medium">This can't be undone.</p>
-            <p className="mt-1">
-              The broadcast's descriptor, including its trackers and public key, is published to the
-              AceStream catalog operator and becomes discoverable by its catalog id. There is no
-              unregister: the only way to clear the choice is to delete the broadcast, which also
-              discards its identity.
-            </p>
+            <p className="mt-1">{CATALOG_WARNING}</p>
           </Warning>
         )}
         <ErrorText>{mutation.error ? describeError(mutation.error) : null}</ErrorText>
@@ -501,7 +558,11 @@ export function DeleteDialog({
             disabled={typed !== broadcast.name || mutation.isPending}
             onClick={() => mutation.mutate(broadcast.name, { onSuccess: close })}
           >
-            {mutation.isPending ? "Deleting…" : "Delete permanently"}
+            {mutation.isPending
+              ? "Deleting…"
+              : mutation.isError
+                ? "Retry delete"
+                : "Delete permanently"}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

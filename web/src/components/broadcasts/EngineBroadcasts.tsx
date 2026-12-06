@@ -148,6 +148,7 @@ export function EngineBroadcasts({ engine }: { engine: Engine }) {
         actions={actions}
         existing={broadcasts.map((item) => item.name)}
         engineLabel={engine.name}
+        catalogRegister={info.data?.catalogRegister}
         onCreated={(name) => setOpen({ kind: "ingest", name })}
       />
       {open?.kind === "ingest" ? (

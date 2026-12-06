@@ -120,6 +120,47 @@ describe("Broadcasts page", () => {
     await waitFor(() => expect(row("fresh-one").getByText("Idle")).toBeInTheDocument());
   });
 
+  it("opens the ingest URLs for an existing name without a PUT", async () => {
+    const fetchMock = stubApi();
+    renderApp("/broadcasts?engine=home");
+    await table();
+    fireEvent.click(screen.getByRole("button", { name: /New broadcast/ }));
+    const dialog = await screen.findByRole("dialog", { name: "New broadcast" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "my-channel" } });
+    expect(within(dialog).queryByText(/Creating starts announcing/)).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show ingest URLs" }));
+    await screen.findByRole("dialog", { name: "Ingest URLs: my-channel" });
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+  });
+
+  it("warns that creating announces, and about engine-wide catalog registration", async () => {
+    stubApi({
+      engine: (_method, url) =>
+        url === "/e/home/engine"
+          ? Response.json({
+              features: { broadcasts: true, broadcast_catalog_register: true },
+              config: { listen: { rtmp: "127.0.0.1:1935" } },
+            })
+          : undefined,
+    });
+    renderApp("/broadcasts?engine=home");
+    await table();
+    fireEvent.click(screen.getByRole("button", { name: /New broadcast/ }));
+    const dialog = await screen.findByRole("dialog", { name: "New broadcast" });
+    expect(
+      within(dialog).getByText(/Creating starts announcing the broadcast publicly/),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/registers every broadcast in the AceStream catalog/),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/register: true/)).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Create and register permanently" }),
+    ).toBeInTheDocument();
+    const name = within(dialog).getByLabelText("Name");
+    expect(name).toHaveAccessibleDescription(/1 to 64 letters/);
+  });
+
   it("creates a broadcast with a pull source", async () => {
     const fetchMock = stubApi();
     renderApp("/broadcasts?engine=home");
@@ -160,7 +201,7 @@ describe("Broadcasts page", () => {
     );
   });
 
-  it("replaces a source by detaching it first", async () => {
+  it("replaces a source, detaching the old one on a conflict", async () => {
     const fetchMock = stubApi();
     renderApp("/broadcasts?engine=home");
     await table();
@@ -174,7 +215,32 @@ describe("Broadcasts page", () => {
     const methods = fetchMock.mock.calls
       .filter(([url]) => url === "/e/home/broadcast/backup-feed/source")
       .map(([, init]) => init?.method);
-    expect(methods).toEqual(["DELETE", "PUT"]);
+    expect(methods).toEqual(["PUT", "DELETE", "PUT"]);
+  });
+
+  it("switches to Set when the old source stopped but the new one failed", async () => {
+    stubApi({
+      engine: (method, url, body) =>
+        method === "PUT" && url.endsWith("/backup-feed/source") && body?.includes("blocked")
+          ? Response.json({ error: { code: "source_conflict" } }, { status: 409 })
+          : undefined,
+    });
+    renderApp("/broadcasts?engine=home");
+    await table();
+    await openAction("backup-feed", "Replace pull source");
+    const dialog = await screen.findByRole("dialog", { name: /Replace pull source/ });
+    // Every attach of this URL conflicts, so the second one fails after the old source stopped.
+    fireEvent.change(within(dialog).getByLabelText("Source URL"), {
+      target: { value: "http://192.168.1.50/blocked.ts" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Replace source" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "The old source was stopped; the new one wasn't attached",
+    );
+    expect(
+      screen.getByRole("dialog", { name: /Set pull source: backup-feed/ }),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Attach source" })).toBeInTheDocument();
   });
 
   it("stops a source after confirmation", async () => {
@@ -253,5 +319,27 @@ describe("Broadcasts page", () => {
       expect(document.querySelector('tr[data-broadcast="synthetic-origin"]')).toBeNull(),
     );
     expect(document.body.textContent).not.toContain(`${PLACEHOLDER}x`);
+  });
+
+  it("keeps a failed delete open with Retry", async () => {
+    let failures = 1;
+    stubApi({
+      engine: (method, url) => {
+        if (method !== "DELETE" || !url.endsWith("/broadcast/synthetic-origin")) return undefined;
+        if (failures-- <= 0) return undefined;
+        return Response.json({ error: { code: "broadcast_cleanup_timeout" } }, { status: 503 });
+      },
+    });
+    renderApp("/broadcasts?engine=home");
+    await table();
+    await openAction("synthetic-origin", "Delete");
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.change(within(dialog).getByLabelText("Type synthetic-origin to confirm"), {
+      target: { value: "synthetic-origin" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete permanently" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("timed out");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Retry delete" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 });

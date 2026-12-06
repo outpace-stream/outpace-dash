@@ -8,11 +8,13 @@ import {
   fetchBroadcasts,
   httpIngestUrl,
   ingestEndpoint,
+  isLoopbackListen,
   parseBroadcasts,
   parseEngineInfo,
   replaceSource,
   rtmpServerUrl,
   rtmpUrl,
+  SourceDetachedError,
   srtUrl,
 } from "@/lib/broadcasts";
 import { EngineApiError } from "@/lib/engine-api";
@@ -123,6 +125,13 @@ describe("ingest URLs", () => {
     expect(ingestEndpoint("[::1]:9000", null)?.loopbackOnly).toBe(true);
   });
 
+  it("detects loopback listeners", () => {
+    expect(isLoopbackListen("127.0.0.1:6878")).toBe(true);
+    expect(isLoopbackListen("[::1]:6878")).toBe(true);
+    expect(isLoopbackListen("0.0.0.0:6878")).toBe(false);
+    expect(isLoopbackListen(null)).toBe(false);
+  });
+
   it("builds the raw HTTP ingest URL", () => {
     expect(httpIngestUrl("http://192.168.1.10:6878/", null, "my-channel")).toBe(
       "http://192.168.1.10:6878/broadcast/my-channel",
@@ -220,22 +229,66 @@ describe("engine calls", () => {
     expect((init?.body as Uint8Array | undefined)?.byteLength).toBe(0);
   });
 
-  it("detaches before attaching a replacement source", async () => {
+  const recordCalls = (answer: (method: string, attempt: number) => Response) => {
     const calls: string[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET";
         calls.push(
-          `${init?.method} ${url} ${(init?.headers as Record<string, string>)?.["Content-Type"] ?? ""}`,
+          `${method} ${url} ${(init?.headers as Record<string, string>)?.["Content-Type"] ?? ""}`,
         );
-        return init?.method === "DELETE" ? new Response(null, { status: 204 }) : json({}, 202);
+        return answer(method, calls.filter((call) => call.startsWith(method)).length);
       }),
+    );
+    return calls;
+  };
+
+  it("replaces a source in place when the engine accepts it", async () => {
+    const calls = recordCalls(() => json({}, 202));
+    await replaceSource("home", "my-channel", { url: "https://source.example.com/x" });
+    expect(calls).toEqual(["PUT /e/home/broadcast/my-channel/source application/json"]);
+  });
+
+  it("detaches and attaches again only on a source conflict", async () => {
+    const calls = recordCalls((method, attempt) =>
+      method === "DELETE"
+        ? new Response(null, { status: 204 })
+        : attempt === 1
+          ? json({ error: { code: "source_conflict" } }, 409)
+          : json({}, 202),
     );
     await replaceSource("home", "my-channel", { url: "https://source.example.com/x" });
     expect(calls).toEqual([
+      "PUT /e/home/broadcast/my-channel/source application/json",
       "DELETE /e/home/broadcast/my-channel/source ",
       "PUT /e/home/broadcast/my-channel/source application/json",
     ]);
+  });
+
+  it("reports a stopped old source when the second attach fails", async () => {
+    recordCalls((method, attempt) =>
+      method === "DELETE"
+        ? new Response(null, { status: 204 })
+        : attempt === 1
+          ? json({ error: { code: "source_conflict" } }, 409)
+          : json({ error: { code: "source_address_blocked" } }, 400),
+    );
+    const error = await replaceSource("home", "my-channel", {
+      url: "https://source.example.com/x",
+    }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SourceDetachedError);
+    expect(describeError(error)).toMatch(
+      /^The old source was stopped; the new one wasn't attached: The source is on a private/,
+    );
+  });
+
+  it("does not detach on other failures", async () => {
+    const calls = recordCalls(() => json({ error: { code: "producer_conflict" } }, 409));
+    await expect(
+      replaceSource("home", "my-channel", { url: "https://source.example.com/x" }),
+    ).rejects.toMatchObject({ code: "producer_conflict" });
+    expect(calls).toHaveLength(1);
   });
 
   it("describes engine error codes", () => {
@@ -244,5 +297,14 @@ describe("engine calls", () => {
     ).toMatch(/private peer mode/);
     expect(describeError(new EngineApiError("network error", null))).toMatch(/can't be reached/);
     expect(describeError(new EngineApiError("odd", 500, "weird_code"))).toBe("odd (weird_code)");
+    for (const code of [
+      "source_request_too_large",
+      "source_content_type_required",
+      "broadcast_state_invalid",
+      "piece_index_exhausted",
+      "broadcast_cleanup_timeout",
+    ]) {
+      expect(describeError(new EngineApiError("HTTP 500", 500, code))).not.toMatch(/HTTP|\(/);
+    }
   });
 });

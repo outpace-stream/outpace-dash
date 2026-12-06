@@ -293,6 +293,12 @@ export function ingestEndpoint(listen: string, publicUrl: string | null): Ingest
 
 export const RTMP_DEFAULT_LISTEN = "127.0.0.1:1935";
 
+/** Whether a listen address only accepts connections from the engine's own machine. */
+export function isLoopbackListen(listen: string | null): boolean {
+  const parts = listen ? splitHostPort(listen) : null;
+  return parts !== null && isLoopback(parts.host);
+}
+
 export function rtmpServerUrl(endpoint: IngestEndpoint): string {
   return `rtmp://${endpoint.hostPort}/live`;
 }
@@ -406,7 +412,11 @@ export interface CreatedBroadcast {
 
 /**
  * Creates a broadcast identity without media: a raw `PUT` with an empty body mints (or resumes)
- * the identity and ends at once, leaving the broadcast idle.
+ * the identity and ends at once, leaving the broadcast idle. It is not side-effect free: like any
+ * producer, it starts the broadcast announcing on trackers (infohash and content id, kept until
+ * the broadcast is deleted or the engine restarts), publishing its key name in the DHT when key
+ * names are enabled, and catalog registration when `OUTPACE_BROADCAST_CATALOG_REGISTER=1` or the
+ * name's profile sets `register: true`.
  */
 export async function createBroadcast(engineId: string, name: string): Promise<CreatedBroadcast> {
   const response = await send(engineUrl(engineId, "broadcast", name), {
@@ -432,12 +442,38 @@ export async function stopSource(engineId: string, name: string) {
 }
 
 /**
- * Replaces a pull source: the engine refuses a changed config while one is attached
- * (`409 source_conflict`), so the old one is detached first.
+ * The old source was detached but the new one could not be attached: the broadcast now has no
+ * pull source. `cause` is the failure of the second attach.
+ */
+export class SourceDetachedError extends Error {
+  readonly cause: unknown;
+
+  constructor(cause: unknown) {
+    super("the old source was stopped; the new one wasn't attached");
+    this.name = "SourceDetachedError";
+    this.cause = cause;
+  }
+}
+
+/**
+ * Replaces a pull source. The new config is tried first: an identical config is accepted as is.
+ * Only when the engine refuses a different one (`409 source_conflict`) is the old source
+ * detached and the new one attached. If that second attach fails, a `SourceDetachedError`
+ * reports that the broadcast is left without a source.
  */
 export async function replaceSource(engineId: string, name: string, config: SourceConfig) {
+  try {
+    await setSource(engineId, name, config);
+    return;
+  } catch (error) {
+    if (!(error instanceof EngineApiError && error.code === "source_conflict")) throw error;
+  }
   await stopSource(engineId, name);
-  await setSource(engineId, name, config);
+  try {
+    await setSource(engineId, name, config);
+  } catch (error) {
+    throw new SourceDetachedError(error);
+  }
 }
 
 export interface RegisterResult {
@@ -486,11 +522,20 @@ const ERROR_TEXT: Record<string, string> = {
   broadcast_service_stopping: "The engine is shutting down.",
   broadcast_cleanup_timeout: "The engine timed out cleaning up. Try again.",
   broadcast_persistence_failed: "The engine couldn't save the broadcast.",
+  broadcast_state_invalid:
+    "The engine found this broadcast's saved state invalid. Check the engine log; deleting and recreating it gives a new identity.",
+  piece_index_exhausted:
+    "This broadcast has used every piece number it can sign. Delete and recreate it to continue.",
+  source_request_too_large: "The source settings are too large for the engine.",
+  source_content_type_required: "The engine expected the source settings as JSON.",
   engine_unreachable: "The engine can't be reached.",
 };
 
 /** A readable sentence for an engine or proxy failure. */
 export function describeError(error: unknown): string {
+  if (error instanceof SourceDetachedError) {
+    return `The old source was stopped; the new one wasn't attached: ${describeError(error.cause)}`;
+  }
   if (error instanceof EngineApiError) {
     const known = error.code ? ERROR_TEXT[error.code] : undefined;
     if (known) return known;

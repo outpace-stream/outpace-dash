@@ -5,6 +5,7 @@ import {
   type BroadcastEngineInfo,
   httpIngestUrl,
   ingestEndpoint,
+  isLoopbackListen,
   RTMP_DEFAULT_LISTEN,
   rtmpServerUrl,
   rtmpUrl,
@@ -130,6 +131,13 @@ export function IngestUrls({
           copyLabel="Copy curl command"
         />
         <Note>Pipe MPEG-TS into it, for example from ffmpeg -f mpegts -.</Note>
+        {known && isLoopbackListen(info.listen.http) ? (
+          <Note tone="warn">
+            The engine's HTTP API listens on loopback, so only its own machine (or a reverse proxy
+            in front of it) can PUT. Set OUTPACE_BIND to accept other publishers; it has no
+            authentication, so keep it on a trusted network.
+          </Note>
+        ) : null}
       </Block>
 
       {hostUnknown ? (
