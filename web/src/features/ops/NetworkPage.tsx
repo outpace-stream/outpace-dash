@@ -22,6 +22,7 @@ import {
   type Tone,
 } from "./components";
 import { formatDuration, humanizeKey } from "./format";
+import { OpsPage } from "./OpsPage";
 
 export const PORT_MAPPING_TONE: Record<string, Tone> = {
   mapped: "ok",
@@ -174,9 +175,13 @@ function InboundCard({
       testId="inbound-card"
       title="Inbound peers"
       action={
-        <StatusPill tone={inbound.reachable ? "ok" : "warn"}>
-          {inbound.reachable ? "reachable" : "not yet reached"}
-        </StatusPill>
+        inbound.reachable === null ? (
+          <StatusPill tone="neutral">unknown</StatusPill>
+        ) : (
+          <StatusPill tone={inbound.reachable ? "ok" : "warn"}>
+            {inbound.reachable ? "reachable" : "not yet reached"}
+          </StatusPill>
+        )
       }
     >
       <Fields>
@@ -265,7 +270,10 @@ function PortMappingCard({
             <span className="text-muted-foreground">none</span>
           )}
         </Field>
-        <Field label="Lease">{formatDuration(mapping.leaseSeconds)}</Field>
+        <Field label="Lease">
+          {/* UPnP grants a lease of 0 seconds for a mapping that does not expire. */}
+          {mapping.leaseSeconds === 0 ? "indefinite" : formatDuration(mapping.leaseSeconds)}
+        </Field>
         <Field label="Last refresh">
           <RelativeTime unix={mapping.lastRefreshUnix} />
         </Field>
@@ -382,4 +390,13 @@ function EngineNetwork({ engineId }: { engineId: string }) {
 
 export function NetworkView() {
   return <EngineGroups>{(engineId) => <EngineNetwork engineId={engineId} />}</EngineGroups>;
+}
+
+/** The /network route's page; loaded on demand by the router. */
+export function NetworkPage() {
+  return (
+    <OpsPage path="/network">
+      <NetworkView />
+    </OpsPage>
+  );
 }

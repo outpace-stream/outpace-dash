@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockAnswer } from "@/mock/answer";
 import { mockEngines } from "@/mock/engines";
@@ -47,6 +47,26 @@ afterEach(() => {
 });
 
 describe("Support sources", () => {
+  it("focuses the confirm step, returns focus on Cancel and announces a timeout", async () => {
+    renderApp("/support?engine=home");
+    const item = (await screen.findByText("relay1")).closest("li") as HTMLElement;
+    fireEvent.click(within(item).getByRole("button", { name: "Stop" }));
+    expect(within(item).getByRole("button", { name: "Stop relay1" })).toHaveFocus();
+    fireEvent.click(within(item).getByRole("button", { name: "Cancel" }));
+    expect(within(item).getByRole("button", { name: "Stop" })).toHaveFocus();
+
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(within(item).getByRole("button", { name: "Stop" }));
+      expect(within(item).getByRole("button", { name: "Stop relay1" })).toHaveFocus();
+      act(() => vi.advanceTimersByTime(5000));
+      expect(within(item).getByRole("button", { name: "Stop" })).toHaveFocus();
+      expect(within(item).getByText(/Stop relay1 cancelled/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("lists sources and stops one after confirmation", async () => {
     renderApp("/support?engine=home");
     const row = await screen.findByText("relay1");
@@ -102,6 +122,33 @@ describe("Origin HLS", () => {
     await screen.findByText(/unknown, expired or already stopped/);
   });
 
+  it("shows a proxy 404 as a failure, not a missing viewer", async () => {
+    overrides.set(
+      "DELETE /e/home/origin-hls/some-token",
+      Response.json(
+        { error: { code: "unknown_engine", message: "unknown engine" } },
+        { status: 404 },
+      ),
+    );
+    renderApp("/origin-hls?engine=home");
+    const input = await screen.findByRole("textbox");
+    fireEvent.change(input, { target: { value: "some-token" } });
+    fireEvent.click(screen.getByRole("button", { name: "Stop viewer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm stop" }));
+    await screen.findByText(/not in the dashboard's config file/);
+    expect(screen.queryByText(/unknown, expired or already stopped/)).not.toBeInTheDocument();
+  });
+
+  it("focuses the confirm step and returns focus on Cancel", async () => {
+    renderApp("/origin-hls?engine=home");
+    const input = await screen.findByRole("textbox");
+    fireEvent.change(input, { target: { value: "some-token" } });
+    fireEvent.click(screen.getByRole("button", { name: "Stop viewer" }));
+    expect(screen.getByRole("button", { name: "Confirm stop" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Stop viewer" })).toHaveFocus();
+  });
+
   it("explains a relay that is off", async () => {
     renderApp("/origin-hls?engine=nas");
     await screen.findByText(/managed relay is off/);
@@ -109,6 +156,21 @@ describe("Origin HLS", () => {
 });
 
 describe("Network", () => {
+  it("shows an indefinite lease and unknown reachability", async () => {
+    const summary = structuredClone(mockAnswer("GET", "/e/home/engine")?.body) as {
+      network: { inbound: Record<string, unknown>; port_mapping: Record<string, unknown> };
+    };
+    summary.network.port_mapping.lease_seconds = 0;
+    summary.network.inbound.reachable = null;
+    overrides.set("GET /e/home/engine", Response.json(summary));
+    renderApp("/network?engine=home");
+    const mapping = await screen.findByTestId("port-mapping-card");
+    expect(await within(mapping).findByText("indefinite")).toBeInTheDocument();
+    const inbound = screen.getByTestId("inbound-card");
+    expect(within(inbound).getByText("unknown")).toBeInTheDocument();
+    expect(within(inbound).queryByText("not yet reached")).not.toBeInTheDocument();
+  });
+
   it("shows port mapping, DHT and listen addresses", async () => {
     renderApp("/network?engine=home");
     const mapping = await screen.findByTestId("port-mapping-card");

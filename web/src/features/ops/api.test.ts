@@ -116,8 +116,10 @@ describe("parseOriginHlsStatus and parseOriginToken", () => {
   it("extracts tokens from tokens, stop URLs and playlist URLs", () => {
     expect(parseOriginToken(` ${MOCK_RELAY_TOKEN} `)).toBe(MOCK_RELAY_TOKEN);
     expect(parseOriginToken("/origin-hls/abc_DEF-1")).toBe("abc_DEF-1");
-    expect(parseOriginToken("http://192.168.1.10:6878/origin-hls/tok123/0.m3u8")).toBe("tok123");
+    expect(parseOriginToken("http://192.0.2.10:6878/origin-hls/tok123/0.m3u8")).toBe("tok123");
     expect(parseOriginToken("/origin-hls/status")).toBeNull();
+    expect(parseOriginToken("status")).toBeNull();
+    expect(parseOriginToken(" status ")).toBeNull();
     expect(parseOriginToken("/streams/ace/x")).toBeNull();
     expect(parseOriginToken("")).toBeNull();
   });

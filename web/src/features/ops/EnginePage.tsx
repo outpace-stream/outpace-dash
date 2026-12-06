@@ -17,6 +17,7 @@ import {
   StatusPill,
 } from "./components";
 import { formatBytes, formatDuration, formatValue, humanizeKey } from "./format";
+import { OpsPage } from "./OpsPage";
 
 /** Config keys whose numbers are byte sizes. */
 function isByteKey(key: string): boolean {
@@ -249,4 +250,13 @@ function EngineDetails({ engineId }: { engineId: string }) {
 
 export function EngineView() {
   return <EngineGroups>{(engineId) => <EngineDetails engineId={engineId} />}</EngineGroups>;
+}
+
+/** The /engine route's page; loaded on demand by the router. */
+export function EnginePage() {
+  return (
+    <OpsPage path="/engine">
+      <EngineView />
+    </OpsPage>
+  );
 }

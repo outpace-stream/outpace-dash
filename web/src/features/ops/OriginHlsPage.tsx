@@ -20,7 +20,9 @@ import {
   RequestError,
   SectionCard,
   StatusPill,
+  useConfirmFocus,
 } from "./components";
+import { OpsPage } from "./OpsPage";
 
 type StopOutcome = { kind: "stopped" } | { kind: "missing" } | { kind: "failed"; message: string };
 
@@ -35,6 +37,7 @@ function StopViewerForm({ engineId }: { engineId: string }) {
   const [armedToken, setArmedToken] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<StopOutcome | null>(null);
   const token = parseOriginToken(input);
+  const focus = useConfirmFocus(armedToken !== null);
 
   const stop = useMutation({
     mutationFn: (value: string) =>
@@ -44,7 +47,10 @@ function StopViewerForm({ engineId }: { engineId: string }) {
       setInput("");
     },
     onError: (error) => {
-      const missing = error instanceof EngineRequestError && error.status === 404;
+      // Only the engine's bare 404 means "no such viewer"; a proxy 404 such as `unknown_engine`
+      // carries an error envelope and is a real failure.
+      const missing =
+        error instanceof EngineRequestError && error.status === 404 && error.kind === "unsupported";
       setOutcome(missing ? { kind: "missing" } : { kind: "failed", message: error.message });
     },
     onSettled: () =>
@@ -81,13 +87,15 @@ function StopViewerForm({ engineId }: { engineId: string }) {
           className="h-9 w-full min-w-0 rounded-md sm:flex-1 border bg-background px-3 font-mono text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         />
         {armedToken ? (
-          <span className="inline-flex flex-wrap gap-1.5">
+          <span ref={focus.groupRef} className="inline-flex flex-wrap gap-1.5">
             <Button
               type="button"
               size="sm"
               variant="destructive"
               className="h-9"
+              autoFocus
               onClick={() => {
+                focus.disarmed();
                 stop.mutate(armedToken);
                 setArmedToken(null);
               }}
@@ -99,13 +107,17 @@ function StopViewerForm({ engineId }: { engineId: string }) {
               size="sm"
               variant="ghost"
               className="h-9"
-              onClick={() => setArmedToken(null)}
+              onClick={() => {
+                focus.disarmed();
+                setArmedToken(null);
+              }}
             >
               Cancel
             </Button>
           </span>
         ) : (
           <Button
+            ref={focus.triggerRef}
             type="submit"
             size="sm"
             variant="outline"
@@ -184,4 +196,13 @@ function EngineOriginHls({ engineId }: { engineId: string }) {
 
 export function OriginHlsView() {
   return <EngineGroups>{(engineId) => <EngineOriginHls engineId={engineId} />}</EngineGroups>;
+}
+
+/** The /origin-hls route's page; loaded on demand by the router. */
+export function OriginHlsPage() {
+  return (
+    <OpsPage path="/origin-hls">
+      <OriginHlsView />
+    </OpsPage>
+  );
 }

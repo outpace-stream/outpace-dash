@@ -8,14 +8,8 @@ import {
   retainSearchParams,
 } from "@tanstack/react-router";
 import { AppShell } from "@/components/shell/AppShell";
-import { EngineView } from "@/features/ops/EnginePage";
-import { NetworkView } from "@/features/ops/NetworkPage";
-import { OpsPage } from "@/features/ops/OpsPage";
-import { OriginHlsView } from "@/features/ops/OriginHlsPage";
-import { SupportSourcesView } from "@/features/ops/SupportPage";
 import { type ScopeSearch, validateScopeSearch } from "@/lib/scope";
 import { NotFoundPage, SectionPage } from "@/pages/SectionPage";
-import { StreamsPage } from "@/pages/StreamsPage";
 
 const rootRoute = createRootRoute({
   validateSearch: (search: Record<string, unknown>): ScopeSearch => validateScopeSearch(search),
@@ -24,6 +18,8 @@ const rootRoute = createRootRoute({
   component: AppShell,
   notFoundComponent: NotFoundPage,
 });
+
+// Every section page is split out of the main chunk and loads when it is first opened.
 
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -36,7 +32,7 @@ const indexRoute = createRoute({
 const streamsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/streams",
-  component: StreamsPage,
+  component: lazyRouteComponent(() => import("@/pages/StreamsPage"), "StreamsPage"),
 });
 
 const playRoute = createRoute({
@@ -48,18 +44,13 @@ const playRoute = createRoute({
 const broadcastsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/broadcasts",
-  // Split out: its dialogs and forms load only when the section is opened.
   component: lazyRouteComponent(() => import("@/pages/BroadcastsPage"), "BroadcastsPage"),
 });
 
 const supportRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/support",
-  component: () => (
-    <OpsPage path="/support">
-      <SupportSourcesView />
-    </OpsPage>
-  ),
+  component: lazyRouteComponent(() => import("@/features/ops/SupportPage"), "SupportPage"),
 });
 
 const castRoute = createRoute({
@@ -71,31 +62,19 @@ const castRoute = createRoute({
 const originHlsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/origin-hls",
-  component: () => (
-    <OpsPage path="/origin-hls">
-      <OriginHlsView />
-    </OpsPage>
-  ),
+  component: lazyRouteComponent(() => import("@/features/ops/OriginHlsPage"), "OriginHlsPage"),
 });
 
 const networkRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/network",
-  component: () => (
-    <OpsPage path="/network">
-      <NetworkView />
-    </OpsPage>
-  ),
+  component: lazyRouteComponent(() => import("@/features/ops/NetworkPage"), "NetworkPage"),
 });
 
 const engineRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/engine",
-  component: () => (
-    <OpsPage path="/engine">
-      <EngineView />
-    </OpsPage>
-  ),
+  component: lazyRouteComponent(() => import("@/features/ops/EnginePage"), "EnginePage"),
 });
 
 const settingsEnginesRoute = createRoute({

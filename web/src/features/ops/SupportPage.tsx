@@ -27,6 +27,7 @@ import {
   type Tone,
 } from "./components";
 import { formatBytes, formatDuration } from "./format";
+import { OpsPage } from "./OpsPage";
 
 export const SUPPORT_TONE: Record<SupportState, Tone> = {
   running: "ok",
@@ -158,4 +159,13 @@ function EngineSupport({ engineId }: { engineId: string }) {
 
 export function SupportSourcesView() {
   return <EngineGroups>{(engineId) => <EngineSupport engineId={engineId} />}</EngineGroups>;
+}
+
+/** The /support route's page; loaded on demand by the router. */
+export function SupportPage() {
+  return (
+    <OpsPage path="/support">
+      <SupportSourcesView />
+    </OpsPage>
+  );
 }

@@ -212,7 +212,8 @@ const TOKEN_PATTERN = /^[A-Za-z0-9_-]{1,256}$/;
  */
 export function parseOriginToken(input: string): string | null {
   const value = input.trim();
-  if (!value) return null;
+  // `status` is the relay's status route, never a token.
+  if (!value || value === "status") return null;
   if (TOKEN_PATTERN.test(value)) return value;
   let path = value;
   try {
@@ -490,11 +491,20 @@ export const opsKeys = {
   route: (engineId: string, route: string) => ["engine-route", engineId, route] as const,
 };
 
-function useEngineRoute<T>(engineId: string, route: string, parse: (body: unknown) => T) {
+/** How long the provider network list stays fresh: it changes only with the engine's config. */
+const NETWORKS_STALE_MS = 10 * 60_000;
+
+function useEngineRoute<T>(
+  engineId: string,
+  route: string,
+  parse: (body: unknown) => T,
+  options: { poll?: boolean; staleTime?: number } = {},
+) {
   return useQuery({
     queryKey: opsKeys.route(engineId, route),
     queryFn: async ({ signal }) => parse(await engineRequest(engineId, route, { signal })),
-    refetchInterval: pollInterval,
+    refetchInterval: options.poll === false ? false : pollInterval,
+    staleTime: options.staleTime,
     retry: false,
   });
 }
@@ -517,7 +527,10 @@ export function useNetworkPolicy(engineId: string) {
 }
 
 export function useNetworks(engineId: string) {
-  return useEngineRoute(engineId, "/networks", parseNetworks);
+  return useEngineRoute(engineId, "/networks", parseNetworks, {
+    poll: false,
+    staleTime: NETWORKS_STALE_MS,
+  });
 }
 
 /** `GET /healthz` answers `ok` as plain text. */

@@ -1,5 +1,5 @@
 import { Check, Copy, Info, TriangleAlert } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import { StatusDot } from "@/components/shell/StatusDot";
 import { Button } from "@/components/ui/button";
@@ -224,6 +224,42 @@ export function SectionCard({
 }
 
 /**
+ * Focus handling for a two-step confirm. The confirm button takes focus when armed (via
+ * `autoFocus`); disarming through Cancel or a timeout calls `disarmed` first, which returns focus
+ * to the trigger when focus was still inside the confirm group, and can announce why.
+ */
+export function useConfirmFocus(armed: boolean) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const groupRef = useRef<HTMLSpanElement>(null);
+  const restore = useRef(false);
+  const [announcement, setAnnouncement] = useState("");
+  useEffect(() => {
+    if (armed) setAnnouncement("");
+    else if (restore.current) triggerRef.current?.focus();
+    restore.current = false;
+  }, [armed]);
+  // Stable, so a timer effect that depends on it is not restarted by every render.
+  const disarmed = useCallback((message = "") => {
+    const active = typeof document === "undefined" ? null : document.activeElement;
+    restore.current = groupRef.current?.contains(active) ?? false;
+    setAnnouncement(message);
+  }, []);
+  return { triggerRef, groupRef, announcement, disarmed };
+}
+
+/** Polite live region for a confirm step's announcements; renders nothing visible. */
+export function LiveAnnouncement({ text }: { text: string }) {
+  return (
+    <span className="sr-only" aria-live="polite">
+      {text}
+    </span>
+  );
+}
+
+/** How long an armed confirm waits before it cancels itself. */
+const CONFIRM_TIMEOUT_MS = 5000;
+
+/**
  * Two-step confirm for destructive actions: the first press arms the button, the second within
  * a few seconds runs the action. Keeps the decision next to the row it affects.
  */
@@ -241,40 +277,58 @@ export function ConfirmButton({
   pending?: boolean;
 }) {
   const [armed, setArmed] = useState(false);
+  const focus = useConfirmFocus(armed);
+  const { disarmed } = focus;
   useEffect(() => {
     if (!armed) return;
-    const timer = setTimeout(() => setArmed(false), 5000);
+    const timer = setTimeout(() => {
+      disarmed(`${confirmLabel} cancelled: not confirmed in time.`);
+      setArmed(false);
+    }, CONFIRM_TIMEOUT_MS);
     return () => clearTimeout(timer);
-  }, [armed]);
-  if (!armed) {
-    return (
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        disabled={disabled || pending}
-        onClick={() => setArmed(true)}
-      >
-        {pending ? `${label}…` : label}
-      </Button>
-    );
-  }
+  }, [armed, confirmLabel, disarmed]);
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
-      <Button
-        type="button"
-        size="sm"
-        variant="destructive"
-        onClick={() => {
-          setArmed(false);
-          onConfirm();
-        }}
-      >
-        {confirmLabel}
-      </Button>
-      <Button type="button" size="sm" variant="ghost" onClick={() => setArmed(false)}>
-        Cancel
-      </Button>
+      {armed ? (
+        <span ref={focus.groupRef} className="inline-flex flex-wrap items-center gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="destructive"
+            autoFocus
+            onClick={() => {
+              disarmed();
+              setArmed(false);
+              onConfirm();
+            }}
+          >
+            {confirmLabel}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              disarmed();
+              setArmed(false);
+            }}
+          >
+            Cancel
+          </Button>
+        </span>
+      ) : (
+        <Button
+          ref={focus.triggerRef}
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={disabled || pending}
+          onClick={() => setArmed(true)}
+        >
+          {pending ? `${label}…` : label}
+        </Button>
+      )}
+      <LiveAnnouncement text={focus.announcement} />
     </span>
   );
 }
