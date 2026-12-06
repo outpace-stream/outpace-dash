@@ -1,8 +1,7 @@
 /**
- * Synthetic engine answers for the Play page: the feature flags it reads from `GET /engine`,
- * `GET /search`, `POST /streams/{network}/{id}`, a started stream's status, and the HLS manifest.
+ * Synthetic engine answers for the Play page: `GET /search`, `POST /streams/{network}/{id}`, a started stream's status, and the HLS manifest.
  * Dispatched by `answer.ts`; never bundled into the app. Only the placeholder id appears here (see
- * identifier hygiene in AGENTS.md).
+ * identifier hygiene in AGENTS.md). Feature flags come from the `GET /engine` summary in `ops.ts`.
  *
  * - `home`: search on; a started stream walks resolving, connecting, buffering, playing over a few
  *   seconds; its manifest answers 503 (HLS not ready), so the player stays in its loading state.
@@ -10,28 +9,11 @@
  * - `office` (unreachable) and the rest are left to the other mocks.
  */
 
+import type { MockResponse } from "./ops.ts";
+
 export const PLACEHOLDER_ID = "0123456789abcdef0123456789abcdef01234567";
 
-export interface MockAnswer {
-  status: number;
-  body?: unknown;
-  /** Defaults to JSON. */
-  contentType?: string;
-  headers?: Record<string, string>;
-}
-
 const started = new Map<string, number>();
-
-/** The `features` fields the Play page reads, merged into each engine's `GET /engine` summary. */
-export function playFeatures(engineId: string): Record<string, unknown> | null {
-  if (engineId !== "home" && engineId !== "nas") return null;
-  return {
-    search: engineId === "home",
-    cast: false,
-    managed_hls: false,
-    audio_normalization: { enabled: false, hls: false, live: false },
-  };
-}
 
 function searchResults(query: string) {
   if (query === "none") return { result: { total: 0, results: [] }, error: null };
@@ -79,12 +61,12 @@ function statusBody(id: string, startedAt: number) {
   };
 }
 
-function error(status: number, code: string, message: string): MockAnswer {
+function error(status: number, code: string, message: string): MockResponse {
   return { status, body: { error: { code, message } } };
 }
 
 /** The answer for one request, or null when this mock does not handle it (`/engine` included). */
-export function mockPlayAnswer(method: string, url: string): MockAnswer | null {
+export function mockPlayAnswer(method: string, url: string): MockResponse | null {
   const [path = "", search = ""] = url.split("?");
   const match = /^\/e\/([a-z0-9-]+)\/(.+)$/.exec(path);
   if (!match) return null;

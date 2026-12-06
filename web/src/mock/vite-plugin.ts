@@ -1,6 +1,6 @@
 import type { Plugin } from "vite";
 
-import { type MockAnswer, mockAnswer } from "./answer.ts";
+import { type MockResponse as MockAnswer, mockAnswer } from "./answer.ts";
 import { mockEngines } from "./engines.ts";
 
 interface MockRequest {
@@ -36,9 +36,8 @@ export function mockApi(): Plugin {
     res.statusCode = answer.status;
     for (const [name, value] of Object.entries(answer.headers ?? {})) res.setHeader(name, value);
     if (answer.body === undefined) return res.end();
-    const type = answer.contentType ?? "application/json";
-    res.setHeader("Content-Type", type);
-    res.end(type === "application/json" ? JSON.stringify(answer.body) : String(answer.body));
+    res.setHeader("Content-Type", answer.contentType ?? "application/json");
+    res.end(typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body));
   };
   return {
     name: "outpace-dash-mock-api",

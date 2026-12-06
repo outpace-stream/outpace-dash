@@ -1,45 +1,52 @@
 import { mockBroadcastAnswer } from "./broadcasts.ts";
-import { type MockAnswer, mockPlayAnswer, playFeatures } from "./play.ts";
+import { type MockResponse, opsMockResponse } from "./ops.ts";
+import { mockPlayAnswer } from "./play.ts";
 import { mockEngineAnswer } from "./streams.ts";
 
-export type { MockAnswer } from "./play.ts";
+export type { MockResponse };
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** One engine summary from the parts each mock owns; `features` objects are merged too. */
-function mergeSummaries(parts: Record<string, unknown>[]): Record<string, unknown> {
-  const merged: Record<string, unknown> = {};
-  const features: Record<string, unknown> = {};
-  for (const part of parts) {
-    Object.assign(merged, part);
-    if (isObject(part.features)) Object.assign(features, part.features);
+/** Merges plain objects key by key; later values win, nested objects merge. */
+function deepMerge(target: Record<string, unknown>, source: Record<string, unknown>) {
+  for (const [key, value] of Object.entries(source)) {
+    const existing = target[key];
+    target[key] = isObject(existing) && isObject(value) ? deepMerge({ ...existing }, value) : value;
   }
-  return { ...merged, features };
+  return target;
 }
 
 /**
  * Answers one proxied engine request from the synthetic engines: broadcast routes from
- * `broadcasts.ts`, the Play page's routes (search, start, its streams' status and manifest) from
- * `play.ts`, and stream routes from `streams.ts` (which win for the streams they list). `/engine` merges every summary, so the session
- * totals, the broadcast features and the play features come back together.
+ * `broadcasts.ts`, operations routes from `ops.ts`, stream routes from `streams.ts` (which win for
+ * the streams they list), and the Play page's routes (search, starts, manifests and the status of
+ * streams it started) from `play.ts`. `GET /engine`
+ * merges all three summaries into one, so session totals, features, network status and the
+ * configuration come back together, as a real engine reports them.
  */
-export function mockAnswer(method: string, url: string, body?: string): MockAnswer | null {
+export function mockAnswer(method: string, url: string, body?: string): MockResponse | null {
+  const match = /^\/e\/([^/?]+)(\/[^?]*)/.exec(url);
+  if (!match) return null;
+  const engineId = decodeURIComponent(match[1] as string);
+  const route = match[2] as string;
   const broadcast = mockBroadcastAnswer(method, url, body);
+  const ops = opsMockResponse(method, engineId, route);
   const streams = mockEngineAnswer(method, url);
-  const engine = /^\/e\/([^/?]+)\/engine(?:\?|$)/.exec(url);
-  if (engine && method === "GET") {
-    if (streams?.status !== 200) return broadcast ?? streams;
-    const parts = [streams.body, broadcast?.status === 200 ? broadcast.body : null].filter(
-      isObject,
+
+  if (method === "GET" && route === "/engine") {
+    const parts = [ops, streams, broadcast];
+    const failure = parts.find((part) => part && part.status >= 500);
+    if (failure) return failure;
+    const bodies = parts.filter(
+      (part): part is MockResponse & { body: Record<string, unknown> } =>
+        part?.status === 200 && isObject(part.body),
     );
-    const play = playFeatures(decodeURIComponent(engine[1] ?? ""));
-    if (play) parts.push({ features: play });
-    return { status: 200, body: mergeSummaries(parts) };
+    if (bodies.length === 0) return broadcast ?? ops ?? streams;
+    return { status: 200, body: bodies.reduce((acc, part) => deepMerge(acc, part.body), {}) };
   }
-  if (broadcast) return broadcast;
-  // The monitor's synthetic streams keep their own status; the Play mock covers the rest
-  // (search, starts, manifests, and the status of streams it started).
+  const answer = broadcast ?? ops;
+  if (answer) return answer;
   if (streams && streams.status !== 404) return streams;
   return mockPlayAnswer(method, url) ?? streams;
 }

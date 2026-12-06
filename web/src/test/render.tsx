@@ -31,10 +31,13 @@ export function stubApi(api: FakeApi = {}) {
       const answer = mockAnswer(method, url, body);
       if (!answer) return new Response("not found", { status: 404 });
       if (answer.body === undefined) return new Response(null, { status: answer.status });
-      const type = answer.contentType ?? "application/json";
-      const headers = { ...answer.headers, "Content-Type": type };
-      const text = type === "application/json" ? JSON.stringify(answer.body) : String(answer.body);
-      return new Response(text, { status: answer.status, headers });
+      if (typeof answer.body === "string") {
+        return new Response(answer.body, {
+          status: answer.status,
+          headers: { ...answer.headers, "Content-Type": answer.contentType ?? "text/plain" },
+        });
+      }
+      return Response.json(answer.body, { status: answer.status, headers: answer.headers });
     }
     if (url.startsWith("/healthz")) {
       return api.health?.() ?? Response.json({ status: "ok", version: "0.1.0" });
