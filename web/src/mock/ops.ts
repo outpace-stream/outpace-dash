@@ -15,6 +15,7 @@ export interface MockResponse {
   body?: unknown;
   /** Defaults to JSON when a body is present. */
   contentType?: string;
+  headers?: Record<string, string>;
 }
 
 /** The token the mock relay accepts on `DELETE /origin-hls/{token}`. */

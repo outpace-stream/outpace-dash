@@ -34,10 +34,10 @@ export function stubApi(api: FakeApi = {}) {
       if (typeof answer.body === "string") {
         return new Response(answer.body, {
           status: answer.status,
-          headers: { "Content-Type": answer.contentType ?? "text/plain" },
+          headers: { ...answer.headers, "Content-Type": answer.contentType ?? "text/plain" },
         });
       }
-      return Response.json(answer.body, { status: answer.status });
+      return Response.json(answer.body, { status: answer.status, headers: answer.headers });
     }
     if (url.startsWith("/healthz")) {
       return api.health?.() ?? Response.json({ status: "ok", version: "0.1.0" });

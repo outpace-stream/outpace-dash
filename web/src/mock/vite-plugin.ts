@@ -1,6 +1,6 @@
 import type { Plugin } from "vite";
 
-import { mockAnswer } from "./answer.ts";
+import { type MockResponse as MockAnswer, mockAnswer } from "./answer.ts";
 import { mockEngines } from "./engines.ts";
 
 interface MockRequest {
@@ -25,7 +25,7 @@ export function mockApi(): Plugin {
     const url = req.url ?? "";
     const path = url.split("?")[0];
     const engine = mockAnswer(req.method ?? "GET", url);
-    const answer =
+    const answer: MockAnswer | null =
       engine ??
       (path === "/api/engines"
         ? { status: 200, body: mockEngines }
@@ -34,9 +34,9 @@ export function mockApi(): Plugin {
           : null);
     if (answer === null) return next();
     res.statusCode = answer.status;
+    for (const [name, value] of Object.entries(answer.headers ?? {})) res.setHeader(name, value);
     if (answer.body === undefined) return res.end();
-    const contentType = "contentType" in answer ? answer.contentType : undefined;
-    res.setHeader("Content-Type", contentType ?? "application/json");
+    res.setHeader("Content-Type", answer.contentType ?? "application/json");
     res.end(typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body));
   };
   return {

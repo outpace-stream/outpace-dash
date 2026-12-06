@@ -38,7 +38,8 @@ const streamsRoute = createRoute({
 const playRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/play",
-  component: () => <SectionPage path="/play" />,
+  // A separate chunk, with the player and its hls.js import behind it.
+  component: lazyRouteComponent(() => import("@/pages/PlayPage"), "PlayPage"),
 });
 
 const broadcastsRoute = createRoute({
