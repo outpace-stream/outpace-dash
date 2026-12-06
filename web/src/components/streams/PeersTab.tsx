@@ -1,0 +1,366 @@
+import { useQuery } from "@tanstack/react-query";
+import { ArrowDown, ArrowUp } from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
+
+import { EngineApiError, engineUrl, getEngineJson } from "@/lib/engine-api";
+import { formatBytes, formatMs, formatRate, NONE } from "@/lib/format";
+import { SELECTED_INTERVAL_MS, type StreamRow } from "@/lib/monitor";
+import {
+  DEFAULT_SORT,
+  formatClient,
+  formatPercent,
+  formatWindow,
+  nextSort,
+  type Peer,
+  type PeerSort,
+  parsePeers,
+  peerFlags,
+  type SortKey,
+  sortPeers,
+  sourceLabel,
+} from "@/lib/peers";
+import { cn } from "@/lib/utils";
+
+export const peersKey = (engineId: string, network: string, id: string) =>
+  ["engine", engineId, "peers", network, id] as const;
+
+export type PeersAnswer = { supported: true; peers: Peer[] } | { supported: false };
+
+/**
+ * Fetches one stream's peers. A bare 404 (no JSON error body) from a stream the status route
+ * still knows means the engine predates the route; a 404 the proxy explains is an error.
+ */
+export async function fetchPeers(
+  engineId: string,
+  network: string,
+  id: string,
+  signal?: AbortSignal,
+): Promise<PeersAnswer> {
+  try {
+    const body = await getEngineJson(engineUrl(engineId, "streams", network, id, "peers"), {
+      signal,
+    });
+    return { supported: true, peers: parsePeers(body) };
+  } catch (error) {
+    if (error instanceof EngineApiError && error.status === 404 && error.code === null) {
+      return { supported: false };
+    }
+    throw error;
+  }
+}
+
+const text = (value: string | null) => value ?? NONE;
+
+function origin(peer: Peer): string {
+  const direction = peer.direction === "in" ? "in" : peer.direction === "out" ? "out" : null;
+  const source = sourceLabel(peer.source);
+  return [direction, source].filter(Boolean).join(" · ") || NONE;
+}
+
+function distance(peer: Peer): string {
+  if (peer.distanceFromSource === null) return NONE;
+  return peer.distanceFromSource === 0 ? "source" : String(peer.distanceFromSource);
+}
+
+function AddressText({ peer }: { peer: Peer }) {
+  return peer.address === null ? (
+    <span className="text-muted-foreground" title="Private peer mode hides peer addresses">
+      hidden
+    </span>
+  ) : (
+    <span className="font-mono" title={peer.address}>
+      {peer.address}
+    </span>
+  );
+}
+
+function Flags({ peer, words = false }: { peer: Peer; words?: boolean }) {
+  const flags = peerFlags(peer);
+  if (flags.length === 0) return <span className="text-muted-foreground">{NONE}</span>;
+  return (
+    <span
+      className={cn("inline-flex flex-wrap gap-1", !words && "font-mono")}
+      title={flags.map((flag) => flag.label).join(", ")}
+    >
+      {flags.map((flag) => (
+        <span
+          key={flag.code}
+          data-flag={flag.code}
+          className={cn(
+            words && "rounded-full bg-muted px-1.5 py-0.5 text-[11px]",
+            flag.tone === "ok" && "text-success",
+            flag.tone === "muted" && "text-muted-foreground",
+          )}
+        >
+          {words ? flag.label : flag.code}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+interface Column {
+  key: SortKey;
+  label: string;
+  title?: string;
+  numeric?: boolean;
+}
+
+const COLUMNS: Column[] = [
+  { key: "address", label: "Peer" },
+  { key: "origin", label: "Origin", title: "Direction and how the address was learned" },
+  { key: "distance", label: "Hops", title: "Hops from the broadcaster", numeric: true },
+  { key: "window", label: "Window", title: "Pieces the peer advertises", numeric: true },
+  {
+    key: "has",
+    label: "Has",
+    title: "Share of the pieces the engine is requesting that the peer has",
+    numeric: true,
+  },
+  { key: "downloadRate", label: "Down", numeric: true },
+  { key: "uploadRate", label: "Up", numeric: true },
+  { key: "downloaded", label: "Downloaded", numeric: true },
+  { key: "uploaded", label: "Uploaded", numeric: true },
+  { key: "connected", label: "Connected", numeric: true },
+];
+
+const th = "px-2 py-2 font-medium text-muted-foreground whitespace-nowrap";
+const td = "px-2 py-1.5 whitespace-nowrap";
+
+function PeersTable({
+  peers,
+  sort,
+  onSort,
+}: {
+  peers: Peer[];
+  sort: PeerSort;
+  onSort: (key: SortKey) => void;
+}) {
+  return (
+    // Columns fit at 1280 px; a narrower desktop window scrolls the table, never the page.
+    <div className="overflow-x-auto rounded-lg border">
+      <table aria-label="Peers" className="w-full border-collapse text-xs">
+        <thead className="border-b">
+          <tr>
+            {COLUMNS.slice(0, 2).map((column) => (
+              <SortHeader key={column.key} column={column} sort={sort} onSort={onSort} />
+            ))}
+            <th scope="col" className={cn(th, "text-left")} title="Choke and interest flags">
+              Flags
+            </th>
+            {COLUMNS.slice(2).map((column) => (
+              <SortHeader key={column.key} column={column} sort={sort} onSort={onSort} />
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {peers.map((peer, index) => (
+            <tr key={peer.address ?? index} className="tabular-nums">
+              <td className={cn(td, "max-w-56")}>
+                <div className="truncate">
+                  <AddressText peer={peer} />
+                </div>
+                <div className="truncate text-[11px] text-muted-foreground">
+                  {formatClient(peer) ?? "client unknown"}
+                </div>
+              </td>
+              <td className={td}>{origin(peer)}</td>
+              <td className={td}>
+                <Flags peer={peer} />
+              </td>
+              <td className={cn(td, "text-right")}>{distance(peer)}</td>
+              <td className={cn(td, "text-right")}>{text(formatWindow(peer))}</td>
+              <td className={cn(td, "text-right")}>{text(formatPercent(peer.hasPercent))}</td>
+              <td className={cn(td, "text-right")}>{formatRate(peer.downloadRate)}</td>
+              <td className={cn(td, "text-right")}>{formatRate(peer.uploadRate)}</td>
+              <td className={cn(td, "text-right")}>{formatBytes(peer.downloaded)}</td>
+              <td className={cn(td, "text-right")}>{formatBytes(peer.uploaded)}</td>
+              <td className={cn(td, "text-right")}>{formatMs(peer.connectedMs)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function SortHeader({
+  column,
+  sort,
+  onSort,
+}: {
+  column: Column;
+  sort: PeerSort;
+  onSort: (key: SortKey) => void;
+}) {
+  const active = sort.key === column.key;
+  const Arrow = sort.direction === "asc" ? ArrowUp : ArrowDown;
+  return (
+    <th
+      scope="col"
+      aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}
+      className={cn(th, column.numeric ? "text-right" : "text-left")}
+      title={column.title}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(column.key)}
+        className={cn(
+          "inline-flex items-center gap-1 rounded outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50",
+          active && "text-foreground",
+          column.numeric && "flex-row-reverse",
+        )}
+      >
+        {column.label}
+        {active ? <Arrow aria-hidden className="size-3" /> : <span className="size-3" />}
+      </button>
+    </th>
+  );
+}
+
+function CardField({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="flex min-w-0 justify-between gap-2">
+      <dt className="shrink-0 text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 truncate text-right tabular-nums">{value}</dd>
+    </div>
+  );
+}
+
+function PeerCards({ peers }: { peers: Peer[] }) {
+  return (
+    <ul aria-label="Peers" className="flex min-w-0 flex-col divide-y rounded-lg border">
+      {peers.map((peer, index) => (
+        <li key={peer.address ?? index} className="flex min-w-0 flex-col gap-1.5 px-3 py-2">
+          <div className="flex min-w-0 items-center justify-between gap-2 text-sm">
+            <span className="min-w-0 truncate">
+              <AddressText peer={peer} />
+            </span>
+            <span className="shrink-0 text-xs tabular-nums">
+              <span className="text-success">↓ {formatRate(peer.downloadRate)}</span>{" "}
+              <span className="text-muted-foreground">↑ {formatRate(peer.uploadRate)}</span>
+            </span>
+          </div>
+          <Flags peer={peer} words />
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-0.5 text-xs min-[400px]:grid-cols-2">
+            <CardField label="Origin" value={origin(peer)} />
+            <CardField label="Client" value={text(formatClient(peer))} />
+            <CardField label="Hops" value={distance(peer)} />
+            <CardField label="Window" value={text(formatWindow(peer))} />
+            <CardField label="Has" value={text(formatPercent(peer.hasPercent))} />
+            <CardField label="Connected" value={formatMs(peer.connectedMs)} />
+            <CardField label="Downloaded" value={formatBytes(peer.downloaded)} />
+            <CardField label="Uploaded" value={formatBytes(peer.uploaded)} />
+          </dl>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const SORT_OPTIONS: { key: SortKey; label: string }[] = [
+  { key: "downloadRate", label: "Download rate" },
+  { key: "uploadRate", label: "Upload rate" },
+  { key: "downloaded", label: "Downloaded" },
+  { key: "uploaded", label: "Uploaded" },
+  { key: "has", label: "Has" },
+  { key: "window", label: "Window" },
+  { key: "connected", label: "Connected" },
+  { key: "distance", label: "Hops" },
+  { key: "origin", label: "Origin" },
+  { key: "address", label: "Address" },
+];
+
+function SortSelect({ sort, onChange }: { sort: PeerSort; onChange: (sort: PeerSort) => void }) {
+  const id = useId();
+  return (
+    <div className="flex items-center gap-2 text-xs">
+      <label htmlFor={id} className="text-muted-foreground">
+        Sort by
+      </label>
+      <select
+        id={id}
+        value={`${sort.key}:${sort.direction}`}
+        onChange={(event) => {
+          const [key, direction] = event.target.value.split(":");
+          onChange({ key: key as SortKey, direction: direction === "asc" ? "asc" : "desc" });
+        }}
+        className="h-8 min-w-0 rounded-md border bg-background px-2 text-xs"
+      >
+        {SORT_OPTIONS.flatMap((option) => [
+          <option key={`${option.key}:desc`} value={`${option.key}:desc`}>
+            {option.label}, high to low
+          </option>,
+          <option key={`${option.key}:asc`} value={`${option.key}:asc`}>
+            {option.label}, low to high
+          </option>,
+        ])}
+      </select>
+    </div>
+  );
+}
+
+function Message({ children }: { children: ReactNode }) {
+  return <p className="text-sm text-muted-foreground">{children}</p>;
+}
+
+/**
+ * The Peers tab: mounted only while selected (Radix unmounts inactive tabs), so it polls only
+ * then, at the selected stream's cadence, and not while the browser tab is hidden.
+ */
+export function PeersTab({ row }: { row: StreamRow }) {
+  const [sort, setSort] = useState<PeerSort>(DEFAULT_SORT);
+  const { engineId, network, id } = row.entry;
+  const ended = row.status === null;
+  const query = useQuery({
+    queryKey: peersKey(engineId, network, id),
+    queryFn: ({ signal }) => fetchPeers(engineId, network, id, signal),
+    enabled: !ended && !row.stale,
+    refetchInterval: (q) => (q.state.data?.supported === false ? false : SELECTED_INTERVAL_MS),
+    retry: false,
+  });
+
+  if (ended) return <Message>This stream has ended.</Message>;
+  if (query.data?.supported === false) {
+    return (
+      <div data-testid="peers-unsupported" className="rounded-lg border px-3 py-2 text-sm">
+        <p className="font-medium">Peers are not supported by this engine</p>
+        <p className="text-muted-foreground">
+          The per-peer list (<code className="font-mono">/streams/…/peers</code>) needs a newer
+          Outpace engine.
+        </p>
+      </div>
+    );
+  }
+  if (query.error && !query.data) {
+    return <Message>Peers unavailable: {query.error.message}</Message>;
+  }
+  if (!query.data) return <Message>Loading peers…</Message>;
+
+  const peers = sortPeers(query.data.peers, sort);
+  if (peers.length === 0) {
+    return <Message>No peers connected{row.status?.phase === "playing" ? "" : " yet"}.</Message>;
+  }
+  const hidden = peers.every((peer) => peer.address === null);
+  return (
+    <div className="flex min-w-0 flex-col gap-2" data-peer-count={peers.length}>
+      {query.error ? (
+        <p className="text-xs text-warning">Last refresh failed: {query.error.message}</p>
+      ) : null}
+      <div className="hidden xl:block">
+        <PeersTable peers={peers} sort={sort} onSort={(key) => setSort(nextSort(sort, key))} />
+      </div>
+      <div className="flex min-w-0 flex-col gap-2 xl:hidden">
+        <SortSelect sort={sort} onChange={setSort} />
+        <PeerCards peers={peers} />
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {hidden
+          ? "Addresses are hidden: this engine runs in private peer mode. "
+          : "Peer addresses are visible to anyone who can reach the engine's API. "}
+        Rates are bytes per second over the last few seconds. Flags: D downloading, d choked by the
+        peer, U uploading, u peer interested but choked by us, S the broadcaster.
+      </p>
+    </div>
+  );
+}

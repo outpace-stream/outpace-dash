@@ -66,6 +66,45 @@ for (const viewport of viewports) {
   });
 }
 
+test.describe("peers tab", () => {
+  test("desktop 1280px: sortable table fits without scrolling", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/streams?engine=home");
+    const detail = page.getByRole("region", { name: "Stream detail" });
+    await detail.getByRole("tab", { name: /Peers/ }).click();
+    const table = detail.getByRole("table", { name: "Peers" });
+    await expect(table.getByRole("row")).toHaveCount(7);
+    await expectNoHorizontalOverflow(page);
+    // Every column fits: the table's own scroll container does not scroll either.
+    const fits = await table.evaluate((element) => {
+      const box = element.parentElement as HTMLElement;
+      return box.scrollWidth <= box.clientWidth;
+    });
+    expect(fits).toBe(true);
+    await table.getByRole("button", { name: "Peer" }).click();
+    await expect(table.getByRole("columnheader", { name: "Peer" })).toHaveAttribute(
+      "aria-sort",
+      "ascending",
+    );
+  });
+
+  test("phone 360px: peers are cards in the sheet", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 760 });
+    await page.goto("/streams?engine=nas");
+    await page
+      .getByRole("list", { name: "Streams" })
+      .getByRole("button", { name: /^Synthetic channel C/ })
+      .click();
+    const sheet = page.getByRole("dialog", { name: "Stream detail" });
+    await sheet.getByRole("tab", { name: /Peers/ }).click();
+    const cards = sheet.getByRole("list", { name: "Peers" });
+    await expect(cards.getByRole("listitem")).toHaveCount(3);
+    await expect(cards.getByText("hidden").first()).toBeVisible();
+    await expect(sheet.getByRole("table", { name: "Peers" })).toBeHidden();
+    await expectNoHorizontalOverflow(page);
+  });
+});
+
 test.describe("phone navigation", () => {
   test.use({ viewport: { width: 360, height: 760 } });
 
@@ -280,6 +319,13 @@ test("screenshots", async ({ page }) => {
     .getByRole("tab", { name: /Viewers/ })
     .click();
   await page.screenshot({ path: `${dir}/streams-desktop-viewers.png`, fullPage: true });
+  await page.goto("/streams?engine=home");
+  await page
+    .getByRole("region", { name: "Stream detail" })
+    .getByRole("tab", { name: /Peers/ })
+    .click();
+  await expect(page.getByRole("table", { name: "Peers" })).toBeVisible();
+  await page.screenshot({ path: `${dir}/streams-desktop-peers.png`, fullPage: true });
   await page.setViewportSize({ width: 360, height: 760 });
   await page.goto("/streams?engine=home");
   await page
@@ -288,6 +334,16 @@ test("screenshots", async ({ page }) => {
     .click();
   await page.waitForTimeout(700);
   await page.screenshot({ path: `${dir}/streams-phone-sheet.png` });
+  await page
+    .getByRole("dialog", { name: "Stream detail" })
+    .getByRole("tab", { name: /Peers/ })
+    .click();
+  await expect(page.getByRole("list", { name: "Peers" })).toBeVisible();
+  await page.screenshot({ path: `${dir}/streams-phone-peers.png` });
+  await page
+    .getByRole("dialog", { name: "Stream detail" })
+    .getByRole("tab", { name: "Overview" })
+    .click();
   await page
     .getByRole("dialog", { name: "Stream detail" })
     .getByRole("button", { name: "Kill" })
