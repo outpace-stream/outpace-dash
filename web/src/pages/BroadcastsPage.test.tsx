@@ -1,0 +1,257 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { resetMockBroadcasts } from "@/mock/broadcasts";
+import { renderApp, stubApi } from "@/test/render";
+
+const PLACEHOLDER = "0123456789abcdef0123456789abcdef01234567";
+
+/** jsdom applies no media queries, so the table and the cards both render; use the table. */
+async function table() {
+  return within(await screen.findByRole("table", { name: "Broadcasts" }));
+}
+
+function row(name: string) {
+  const element = document.querySelector(`tr[data-broadcast="${name}"]`);
+  if (!element) throw new Error(`no row for ${name}`);
+  return within(element as HTMLElement);
+}
+
+async function openAction(name: string, action: string) {
+  const trigger = row(name).getByRole("button", { name: `Actions for ${name}` });
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: action }));
+}
+
+describe("Broadcasts page", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    resetMockBroadcasts();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("lists broadcasts with state, ingest, source and catalog", async () => {
+    stubApi();
+    renderApp("/broadcasts?engine=home");
+    const list = await table();
+    expect(list.getAllByRole("row")).toHaveLength(5);
+    const channel = row("my-channel");
+    for (const text of ["Ingesting", "Pull", "Source streaming", "Registered"]) {
+      expect(channel.getByText(text)).toBeInTheDocument();
+    }
+    expect(
+      channel.getByRole("button", { name: "Copy content id of my-channel" }),
+    ).toBeInTheDocument();
+    expect(
+      row("backup-feed").getByText(/4 attempts, last error upstream_eof, retry in 1 s/),
+    ).toBeInTheDocument();
+    expect(row("studio.test_2").getByText("Idle")).toBeInTheDocument();
+    expect(row("synthetic-origin").getByText("Catalog pending")).toBeInTheDocument();
+  });
+
+  it("hides the page content when broadcasting is off", async () => {
+    stubApi();
+    renderApp("/broadcasts?engine=nas");
+    expect(await screen.findByTestId("broadcasts-disabled")).toHaveTextContent(
+      "Broadcasting is turned off",
+    );
+    expect(screen.queryByRole("button", { name: /New broadcast/ })).toBeNull();
+  });
+
+  it("explains an engine without the list route", async () => {
+    stubApi({
+      engine: (_method, url) =>
+        url.endsWith("/broadcasts") || url.endsWith("/engine")
+          ? new Response("", { status: 404 })
+          : undefined,
+    });
+    renderApp("/broadcasts?engine=home");
+    expect(await screen.findByTestId("broadcasts-unsupported")).toBeInTheDocument();
+  });
+
+  it("groups by engine in the All engines view", async () => {
+    stubApi();
+    renderApp("/broadcasts");
+    for (const name of ["Home server", "NAS", "Office laptop"]) {
+      expect(
+        await screen.findByRole("heading", { level: 2, name: new RegExp(`${name}$`) }),
+      ).toBeInTheDocument();
+    }
+    const nas = screen.getByRole("region", { name: "NAS" });
+    expect(await within(nas).findByTestId("broadcasts-disabled")).toBeInTheDocument();
+    const office = screen.getByRole("region", { name: "Office laptop" });
+    expect(within(office).getByTestId("broadcasts-unreachable")).toBeInTheDocument();
+    const home = screen.getByRole("region", { name: "Home server" });
+    expect(await within(home).findByRole("table", { name: "Broadcasts" })).toBeInTheDocument();
+  });
+
+  it("validates the name and creates a broadcast, then shows its ingest URLs", async () => {
+    const fetchMock = stubApi();
+    renderApp("/broadcasts?engine=home");
+    await table();
+    fireEvent.click(screen.getByRole("button", { name: /New broadcast/ }));
+    const dialog = await screen.findByRole("dialog", { name: "New broadcast" });
+    const name = within(dialog).getByLabelText("Name");
+    fireEvent.change(name, { target: { value: "bad name" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+    expect(await within(dialog).findByText(/ASCII letters/)).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+
+    fireEvent.change(name, { target: { value: "fresh-one" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+    const ingest = await screen.findByRole("dialog", { name: "Ingest URLs: fresh-one" });
+    expect(within(ingest).getByText("rtmp://192.168.1.10:1935/live/fresh-one")).toBeInTheDocument();
+    expect(within(ingest).getByText("rtmp://192.168.1.10:1935/live")).toBeInTheDocument();
+    expect(
+      within(ingest).getByText(
+        "srt://192.168.1.10:9000?mode=caller&streamid=fresh-one&passphrase=<passphrase>&pkt_size=1316",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(ingest).getByText("curl -T - http://192.168.1.10:6878/broadcast/fresh-one"),
+    ).toBeInTheDocument();
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
+    expect(put?.[0]).toBe("/e/home/broadcast/fresh-one");
+    fireEvent.click(within(ingest).getAllByRole("button", { name: "Close" })[0] as HTMLElement);
+    await waitFor(() => expect(row("fresh-one").getByText("Idle")).toBeInTheDocument());
+  });
+
+  it("creates a broadcast with a pull source", async () => {
+    const fetchMock = stubApi();
+    renderApp("/broadcasts?engine=home");
+    await table();
+    fireEvent.click(screen.getByRole("button", { name: /New broadcast/ }));
+    const dialog = await screen.findByRole("dialog", { name: "New broadcast" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "pulled" } });
+    fireEvent.click(within(dialog).getByLabelText("Attach an HTTP pull source"));
+    fireEvent.change(within(dialog).getByLabelText("Source URL"), {
+      target: { value: "https://source.example.com/live.ts" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+    await screen.findByRole("dialog", { name: "Ingest URLs: pulled" });
+    const put = fetchMock.mock.calls.find(([url]) => url === "/e/home/broadcast/pulled/source");
+    expect(put?.[1]?.body).toBe(JSON.stringify({ url: "https://source.example.com/live.ts" }));
+  });
+
+  it("sets a pull source and shows the engine's refusal", async () => {
+    stubApi();
+    renderApp("/broadcasts?engine=home");
+    await table();
+    await openAction("studio.test_2", "Set pull source");
+    const dialog = await screen.findByRole("dialog", { name: /Set pull source: studio.test_2/ });
+    fireEvent.change(within(dialog).getByLabelText("Source URL"), {
+      target: { value: "http://192.168.1.50/live.ts" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Attach source" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "OUTPACE_ALLOW_NON_GLOBAL_BROADCAST_SOURCE",
+    );
+    fireEvent.change(within(dialog).getByLabelText("Source URL"), {
+      target: { value: "https://source.example.com/live.ts" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Attach source" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(row("studio.test_2").getByText("Source connecting")).toBeInTheDocument(),
+    );
+  });
+
+  it("replaces a source by detaching it first", async () => {
+    const fetchMock = stubApi();
+    renderApp("/broadcasts?engine=home");
+    await table();
+    await openAction("backup-feed", "Replace pull source");
+    const dialog = await screen.findByRole("dialog", { name: /Replace pull source/ });
+    fireEvent.change(within(dialog).getByLabelText("Source URL"), {
+      target: { value: "https://source.example.com/other.ts" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Replace source" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const methods = fetchMock.mock.calls
+      .filter(([url]) => url === "/e/home/broadcast/backup-feed/source")
+      .map(([, init]) => init?.method);
+    expect(methods).toEqual(["DELETE", "PUT"]);
+  });
+
+  it("stops a source after confirmation", async () => {
+    stubApi();
+    renderApp("/broadcasts?engine=home");
+    await table();
+    await openAction("backup-feed", "Stop pull source");
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stop source" }));
+    await waitFor(() => expect(row("backup-feed").getByText("Idle")).toBeInTheDocument());
+  });
+
+  it("warns before registering and reports a pending registration", async () => {
+    const fetchMock = stubApi();
+    renderApp("/broadcasts?engine=home");
+    await table();
+    await openAction("studio.test_2", "Register in catalog");
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("This can't be undone.")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Register permanently" }));
+    expect(await within(dialog).findByText(/Registration saved/)).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          url === "/e/home/broadcast/studio.test_2/register" && init?.method === "POST",
+      ),
+    ).toBe(true);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+    await waitFor(() =>
+      expect(row("studio.test_2").getByText("Catalog pending")).toBeInTheDocument(),
+    );
+  });
+
+  it("explains registration in private peer mode", async () => {
+    stubApi({
+      engine: (method, url) =>
+        method === "POST" && url.endsWith("/register")
+          ? Response.json({ error: { code: "catalog_disabled_in_private_mode" } }, { status: 422 })
+          : undefined,
+    });
+    renderApp("/broadcasts?engine=home");
+    await table();
+    await openAction("studio.test_2", "Register in catalog");
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Register permanently" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("private peer mode");
+  });
+
+  it("shows the key name and its publishing state", async () => {
+    stubApi();
+    renderApp("/broadcasts?engine=home");
+    await table();
+    expect(row("studio.test_2").queryByText("Key name")).toBeNull();
+    await openAction("my-channel", "Key name");
+    const dialog = await screen.findByRole("dialog", { name: "Key name: my-channel" });
+    expect(
+      await within(dialog).findByText(`key:${"0123456789abcdef".repeat(4)}/my-channel`),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("8 DHT nodes")).toBeInTheDocument();
+  });
+
+  it("deletes only after the name is typed", async () => {
+    stubApi();
+    renderApp("/broadcasts?engine=home");
+    await table();
+    await openAction("synthetic-origin", "Delete");
+    const dialog = await screen.findByRole("alertdialog");
+    const confirm = within(dialog).getByRole("button", { name: "Delete permanently" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText("Type synthetic-origin to confirm"), {
+      target: { value: "synthetic-origin" },
+    });
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(document.querySelector('tr[data-broadcast="synthetic-origin"]')).toBeNull(),
+    );
+    expect(document.body.textContent).not.toContain(`${PLACEHOLDER}x`);
+  });
+});
