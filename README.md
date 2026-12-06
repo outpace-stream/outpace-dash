@@ -348,6 +348,11 @@ The dashboard protects itself against other web pages open in the same browser:
   browsers share one address; raise the limit to the global cap there.
 - **Framing.** App pages cannot be framed by other sites.
 
+A client must send complete request headers within 10 seconds of connecting (or, on a kept-alive
+connection, of the previous response ending), or the connection is closed. This keeps slow or
+silent clients from holding sockets (and file descriptors) open. Only the headers are timed:
+request bodies, streaming video and event feeds run as long as they need to.
+
 ## Development
 
 Requirements: Node 24 or newer with pnpm (version in `web/package.json`), Rust via `rustup`
