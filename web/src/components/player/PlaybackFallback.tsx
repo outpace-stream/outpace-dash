@@ -1,7 +1,9 @@
 import { Cast, ExternalLink, TriangleAlert } from "lucide-react";
+import { useState } from "react";
 
 import { CopyButton } from "@/components/player/CopyButton";
 import { Button } from "@/components/ui/button";
+import { CastDialog } from "@/features/cast/CastDialog";
 import type { Engine } from "@/lib/engines";
 import {
   type EngineFeatures,
@@ -49,7 +51,8 @@ function headline(
 
 /**
  * Shown instead of the video when the browser cannot play a stream: the engine's own URL to copy,
- * an Open in VLC link and Cast. These use the engine's public URL, never the proxied one.
+ * an Open in VLC link and Cast. These use the engine's public URL, never the proxied one; Cast
+ * sends the engine only the stream id, and the engine gives the renderer its own URL.
  */
 export function PlaybackFallback({
   engine,
@@ -63,6 +66,7 @@ export function PlaybackFallback({
   reason: FallbackReason;
 }) {
   const features = useEngineFeatures(engine.id).data;
+  const [casting, setCasting] = useState(false);
   const { title, body } = headline(reason, features);
   const url = publicUrl(engine.publicUrl, streamPath(network, selector, outsideSuffix(reason)));
   const noUrl = `${engine.name} has no public URL in the dashboard config, so there is no address an outside player can open. Add public_url to its [[engine]] entry.`;
@@ -104,11 +108,32 @@ export function PlaybackFallback({
             Open in VLC
           </Button>
         )}
-        <Button size="sm" variant="outline" disabled title="Casting arrives in a later release">
-          <Cast aria-hidden />
-          Cast (soon)
-        </Button>
+        {features?.cast === false ? (
+          <Button size="sm" variant="outline" disabled title="Casting is off on this engine">
+            <Cast aria-hidden />
+            Cast
+          </Button>
+        ) : (
+          <Button size="sm" variant="outline" onClick={() => setCasting(true)}>
+            <Cast aria-hidden />
+            Cast
+          </Button>
+        )}
       </div>
+      <CastDialog
+        subject={
+          casting
+            ? {
+                engineId: engine.id,
+                engineName: engine.name,
+                network,
+                id: selector,
+                name: selector,
+              }
+            : null
+        }
+        onClose={() => setCasting(false)}
+      />
     </div>
   );
 }

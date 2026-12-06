@@ -209,4 +209,23 @@ describe("Play page", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByTestId("player")).toBeInTheDocument();
   });
+
+  it("opens the player from a link and drops the stream from the URL", async () => {
+    stubApi({
+      engine: (method, url) => (method === "GET" && url === STATUS ? status("playing") : undefined),
+    });
+    const { router } = renderApp(`/play?engine=home&network=ace&id=cid:${ID}`);
+    expect(await screen.findByRole("region", { name: "Player" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Stream" })).toHaveValue(`cid:${ID}`);
+    await waitFor(() => expect(router.state.location.search).toEqual({ engine: "home" }));
+    // Still open after the URL changed.
+    expect(screen.getByRole("region", { name: "Player" })).toBeInTheDocument();
+  });
+
+  it("ignores a malformed linked stream", async () => {
+    stubApi();
+    renderApp("/play?engine=home&id=has%20space");
+    expect(await screen.findByRole("textbox", { name: "Stream" })).toHaveValue("");
+    expect(screen.queryByRole("region", { name: "Player" })).toBeNull();
+  });
 });

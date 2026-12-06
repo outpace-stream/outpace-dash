@@ -49,12 +49,17 @@ export function StreamsTable({
   selectedKey,
   onSelect,
   onKill,
+  onCast,
+  canCast = () => true,
 }: {
   rows: StreamRow[];
   showEngine: boolean;
   selectedKey: string | null;
   onSelect: (key: string) => void;
   onKill: (row: StreamRow) => void;
+  /** Opens the cast picker; rows on engines where `canCast` is false get no Cast action. */
+  onCast?: (row: StreamRow) => void;
+  canCast?: (row: StreamRow) => boolean;
 }) {
   return (
     <div className="overflow-hidden rounded-xl border bg-card">
@@ -172,7 +177,13 @@ export function StreamsTable({
                   {NONE}
                 </td>
                 <td className="px-1 py-1">
-                  <StreamActions name={name} onKill={() => onKill(row)} className="relative z-10" />
+                  <StreamActions
+                    name={name}
+                    stream={row.entry}
+                    onKill={() => onKill(row)}
+                    onCast={onCast && canCast(row) ? () => onCast(row) : undefined}
+                    className="relative z-10"
+                  />
                 </td>
               </tr>
             );

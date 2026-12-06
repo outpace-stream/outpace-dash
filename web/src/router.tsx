@@ -8,6 +8,7 @@ import {
   retainSearchParams,
 } from "@tanstack/react-router";
 import { AppShell } from "@/components/shell/AppShell";
+import { validatePlaySearch } from "@/lib/play/search";
 import { type ScopeSearch, validateScopeSearch } from "@/lib/scope";
 import { NotFoundPage, SectionPage } from "@/pages/SectionPage";
 
@@ -38,6 +39,7 @@ const streamsRoute = createRoute({
 const playRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/play",
+  validateSearch: validatePlaySearch,
   // A separate chunk, with the player and its hls.js import behind it.
   component: lazyRouteComponent(() => import("@/pages/PlayPage"), "PlayPage"),
 });
@@ -57,7 +59,7 @@ const supportRoute = createRoute({
 const castRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/cast",
-  component: () => <SectionPage path="/cast" />,
+  component: lazyRouteComponent(() => import("@/features/cast/CastPage"), "CastPage"),
 });
 
 const originHlsRoute = createRoute({

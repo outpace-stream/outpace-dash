@@ -1,0 +1,170 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { resetMockCasts } from "@/mock/cast";
+import { renderApp, stubApi } from "@/test/render";
+
+const ID = "cid:0123456789abcdef0123456789abcdef01234567";
+
+type Call = { method: string; url: string; body?: string };
+
+function stubCast(engine?: (method: string, url: string) => Response | undefined) {
+  const calls: Call[] = [];
+  stubApi({
+    engine: (method, url, body) => {
+      calls.push({ method, url, body });
+      return engine?.(method, url);
+    },
+  });
+  return calls;
+}
+
+const target = (id: string) => document.querySelector(`[data-cast-target="${id}"]`) as HTMLElement;
+
+describe("Cast devices", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    resetMockCasts();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("lists renderers with their status", async () => {
+    stubCast();
+    renderApp("/cast?engine=home");
+    const list = await screen.findByRole("list", { name: "Renderers" });
+    expect(within(list).getByText("Living room TV")).toBeInTheDocument();
+    const tv = target("a1b2c3d4e5f60718");
+    expect(within(tv).getByText("Example Displays Panel 55 · 192.0.2.21")).toBeInTheDocument();
+    expect(await within(tv).findByText("playing")).toBeInTheDocument();
+    expect(within(tv).getByText(`ace/${ID}`)).toBeInTheDocument();
+    const speaker = target("0f1e2d3c4b5a6978");
+    expect(await within(speaker).findByText("Not casting from this engine.")).toBeInTheDocument();
+    expect(within(speaker).getByRole("button", { name: "Stop" })).toBeDisabled();
+  });
+
+  it("stops a cast only after confirmation", async () => {
+    const calls = stubCast();
+    renderApp("/cast?engine=home");
+    await screen.findByRole("list", { name: "Renderers" });
+    const tv = target("a1b2c3d4e5f60718");
+    await within(tv).findByText("playing");
+    fireEvent.click(within(tv).getByRole("button", { name: "Stop" }));
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+    fireEvent.click(within(tv).getByRole("button", { name: "Stop Living room TV" }));
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: "POST",
+        url: "/e/home/cast/targets/a1b2c3d4e5f60718/stop",
+        body: undefined,
+      }),
+    );
+    expect(await within(tv).findByText("stopped")).toBeInTheDocument();
+  });
+
+  it("cancels an armed stop after a timeout", async () => {
+    stubCast();
+    renderApp("/cast?engine=home");
+    await screen.findByRole("list", { name: "Renderers" });
+    const tv = target("a1b2c3d4e5f60718");
+    await within(tv).findByText("playing");
+    vi.useFakeTimers();
+    fireEvent.click(within(tv).getByRole("button", { name: "Stop" }));
+    act(() => vi.advanceTimersByTime(5000));
+    expect(within(tv).getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    expect(within(tv).getByText(/cancelled: not confirmed in time/)).toBeInTheDocument();
+  });
+
+  it("casts a pasted id with only the network and id in the body", async () => {
+    const calls = stubCast();
+    renderApp("/cast?engine=home");
+    const form = await screen.findByRole("form", { name: "Cast a stream" });
+    fireEvent.change(within(form).getByRole("textbox", { name: "Stream" }), {
+      target: { value: "0123456789ABCDEF0123456789abcdef01234567" },
+    });
+    fireEvent.change(within(form).getByRole("combobox", { name: "Renderer" }), {
+      target: { value: "9a8b7c6d5e4f3021" },
+    });
+    fireEvent.click(within(form).getByRole("button", { name: "Cast" }));
+    expect(await within(form).findByRole("status")).toHaveTextContent(`Casting ace/${ID} to`);
+    expect(calls).toContainEqual({
+      method: "POST",
+      url: "/e/home/cast/targets/9a8b7c6d5e4f3021/play",
+      body: JSON.stringify({ network: "ace", id: ID }),
+    });
+  });
+
+  it("rejects input that is not a stream id", async () => {
+    stubCast();
+    renderApp("/cast?engine=home");
+    const form = await screen.findByRole("form", { name: "Cast a stream" });
+    fireEvent.change(within(form).getByRole("textbox", { name: "Stream" }), {
+      target: { value: "not an id" },
+    });
+    expect(within(form).getByRole("button", { name: "Cast" })).toBeDisabled();
+    expect(within(form).getByText(/without spaces/)).toBeInTheDocument();
+  });
+
+  it("refreshes discovery on demand", async () => {
+    const calls = stubCast();
+    renderApp("/cast?engine=home");
+    await screen.findByRole("list", { name: "Renderers" });
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() =>
+      expect(calls.map((call) => call.url)).toContain("/e/home/cast/targets?refresh=1"),
+    );
+  });
+
+  it("shows the off notice and never asks an engine with casting off", async () => {
+    const calls = stubCast();
+    renderApp("/cast?engine=nas");
+    expect(await screen.findByTestId("cast-off")).toHaveTextContent("OUTPACE_ENABLE_CAST=1");
+    expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+    expect(calls.some((call) => call.url.includes("/cast/"))).toBe(false);
+  });
+
+  it("degrades on an older engine without a summary or cast routes", async () => {
+    stubCast((_method, url) =>
+      url === "/e/home/engine" || url.startsWith("/e/home/cast/")
+        ? new Response(null, { status: 404 })
+        : undefined,
+    );
+    renderApp("/cast?engine=home");
+    expect(await screen.findByTestId("cast-off")).toHaveTextContent("predates");
+  });
+
+  it("isolates each engine in the All engines view", async () => {
+    stubCast();
+    renderApp("/cast");
+    const home = await screen.findByRole("region", { name: "Home server" });
+    const list = await within(home).findByRole("list", { name: "Renderers" });
+    expect(within(list).getByText("Living room TV")).toBeInTheDocument();
+    const nas = screen.getByRole("region", { name: "NAS" });
+    expect(await within(nas).findByTestId("cast-off")).toBeInTheDocument();
+    const office = screen.getByRole("region", { name: "Office laptop" });
+    expect(await within(office).findByRole("alert")).toHaveTextContent("could not reach");
+  });
+
+  it("explains a loopback bind when a cast fails", async () => {
+    stubCast((method, url) =>
+      method === "POST" && url.endsWith("/play")
+        ? Response.json(
+            { error: "loopback_bind", message: "OUTPACE_BIND is loopback" },
+            { status: 409 },
+          )
+        : undefined,
+    );
+    renderApp("/cast?engine=home");
+    const form = await screen.findByRole("form", { name: "Cast a stream" });
+    fireEvent.change(within(form).getByRole("textbox", { name: "Stream" }), {
+      target: { value: ID },
+    });
+    fireEvent.click(within(form).getByRole("button", { name: "Cast" }));
+    expect(await within(form).findByRole("alert")).toHaveTextContent(
+      "loopback address (OUTPACE_BIND)",
+    );
+  });
+});
