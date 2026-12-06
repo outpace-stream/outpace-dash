@@ -15,6 +15,11 @@ export const HISTORY_WINDOW_MS = 10 * 60_000;
 export const HISTORY_CAPACITY = 600;
 /** Updates closer together than this replace the last sample instead of adding one. */
 export const HISTORY_MIN_GAP_MS = 900;
+/**
+ * A pause longer than this between updates (the feed and polling both stalled, the browser tab
+ * was hidden) is drawn as a break: an empty sample goes in between, so lines do not bridge it.
+ */
+export const HISTORY_BREAK_MS = 5_000;
 
 export interface HistorySample {
   /** Client time, milliseconds. */
@@ -98,8 +103,23 @@ export class StreamHistory {
       else if (sample.t === last.t) return;
     }
     const previous = this.ring.last();
-    if (previous && sample.t - previous.t < HISTORY_MIN_GAP_MS) this.ring.replaceLast(sample);
-    else this.ring.push(sample);
+    if (previous && sample.t - previous.t > HISTORY_BREAK_MS) {
+      this.ring.push({
+        t: previous.t + HISTORY_MIN_GAP_MS,
+        down: null,
+        up: null,
+        peers: null,
+        served: null,
+        buffer: null,
+        lag: null,
+        uploaded: previous.uploaded,
+      });
+      this.ring.push(sample);
+    } else if (previous && sample.t - previous.t < HISTORY_MIN_GAP_MS) {
+      this.ring.replaceLast(sample);
+    } else {
+      this.ring.push(sample);
+    }
     this.ring.dropWhile((item) => item.t < sample.t - HISTORY_WINDOW_MS);
     this.publish();
   }

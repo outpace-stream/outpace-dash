@@ -119,9 +119,18 @@ function requested(url: string): { engine: string; network: string; id: string; 
  * One synthetic `/api/events` connection, shaped like the server's: `feed_hello`, one
  * `engine_status` per engine and the first `snapshot`s, then every second a `snapshot` of the
  * engine with its own feed (`home`) and a `stream` message for each stream the URL names.
+ * `idle` repeats the first data of each message exactly, like an engine where nothing changes.
  */
-export function mockFeedSession(url = "/api/events") {
+export function mockFeedSession(url = "/api/events", options: { idle?: boolean } = {}) {
   let id = 1;
+  // Idle: every message repeats its first data byte for byte (an engine with nothing changing),
+  // which the app's feed client drops as repeats for snapshots.
+  const cache = new Map<string, unknown>();
+  const once = <T>(key: string, build: () => T): T => {
+    if (!options.idle) return build();
+    if (!cache.has(key)) cache.set(key, build());
+    return cache.get(key) as T;
+  };
   const frame = (type: string, data: unknown) =>
     `id: ${id++}\nevent: ${type}\ndata: ${JSON.stringify(data)}\nretry: 3000\n\n`;
   const engines = mockEngines.engines.map((engine) => ({
@@ -134,8 +143,12 @@ export function mockFeedSession(url = "/api/events") {
   const details = (nowMs: number) =>
     wanted
       .map(({ engine, network, id: streamId, key }) => {
-        const status = feedStatus(engine, network, streamId, nowMs);
-        const peers = engineJson(route(engine, network, streamId, "peers"));
+        const status = once(`status ${engine} ${key}`, () =>
+          feedStatus(engine, network, streamId, nowMs),
+        );
+        const peers = once(`peers ${engine} ${key}`, () =>
+          engineJson(route(engine, network, streamId, "peers")),
+        );
         return frame("stream", {
           engine,
           stream: key,
@@ -166,7 +179,7 @@ export function mockFeedSession(url = "/api/events") {
         out += frame("snapshot", {
           engine,
           ...(status.mode === "poll" ? { source: "poll" } : {}),
-          data: snapshot(engine, nowMs),
+          data: once(`snapshot ${engine}`, () => snapshot(engine, nowMs)),
         });
       }
       return out + details(nowMs);
@@ -176,7 +189,10 @@ export function mockFeedSession(url = "/api/events") {
       let out = "";
       for (const { engine, status } of engines) {
         if (status.state === "connected" && status.mode === "sse") {
-          out += frame("snapshot", { engine, data: snapshot(engine, nowMs) });
+          out += frame("snapshot", {
+            engine,
+            data: once(`snapshot ${engine}`, () => snapshot(engine, nowMs)),
+          });
         }
       }
       return out + details(nowMs);

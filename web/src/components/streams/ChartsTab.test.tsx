@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { ChartsTab, PANELS, PanelSummary } from "@/components/streams/ChartsTab";
+import { ChartsTab, PANELS, PanelSummary, updateSource } from "@/components/streams/ChartsTab";
 import type { StreamRow } from "@/lib/monitor";
 import { type HistorySample, StreamHistory, StreamHistoryContext } from "@/lib/stream-history";
 import { parseStatus, parseStreamList } from "@/lib/streams";
@@ -84,5 +84,17 @@ describe("ChartsTab", () => {
       "Buffer",
       "Behind live",
     ]);
+  });
+});
+
+describe("updateSource", () => {
+  const base = { live: false, stale: false, status: row.status, statusError: null };
+
+  it("says whether samples are live, polled or paused", () => {
+    expect(updateSource({ ...base, live: true })).toMatch(/live from the event feed/);
+    expect(updateSource(base)).toBe("polled every two seconds");
+    expect(updateSource({ ...base, stale: true })).toMatch(/^paused while the engine/);
+    expect(updateSource({ ...base, statusError: new Error("x") })).toMatch(/^paused: the last/);
+    expect(updateSource({ ...base, status: null })).toMatch(/ended/);
   });
 });

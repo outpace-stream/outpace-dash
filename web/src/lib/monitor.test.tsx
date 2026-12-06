@@ -78,20 +78,24 @@ function setup() {
   const fetchMock = stubApi();
   const view = renderHook(() => useMonitor([home], null), { wrapper });
   const source = () => sources[sources.length - 1] as FakeSource;
-  /** One second of the engine's feed: a snapshot and detail for every requested stream. */
-  const second = () => {
+  const snapshotData = () => ({
+    engine: { active_sessions: 3, viewers: 4, occupied_sessions: 3, max_sessions: 8 },
+    streams: homeStreams(),
+  });
+  // The first snapshot, repeated byte for byte by `second(true)`: an idle engine.
+  const frozen = snapshotData();
+  /**
+   * One second of the engine's feed: a snapshot and detail for every requested stream (all but
+   * `skip`). `identical` repeats the first snapshot exactly, which the feed drops as a repeat.
+   */
+  const second = (identical = false, skip: string | null = null) => {
     const current = source();
     if (current.readyState !== 1) current.open();
-    current.emit("snapshot", {
-      engine: "home",
-      data: {
-        engine: { active_sessions: 3, viewers: 4, occupied_sessions: 3, max_sessions: 8 },
-        streams: homeStreams(),
-      },
-    });
+    current.emit("snapshot", { engine: "home", data: identical ? frozen : snapshotData() });
     const query = new URL(current.url, "http://x").searchParams.get("streams") ?? "";
     for (const key of query.split(",").filter(Boolean)) {
       const stream = key.slice(key.indexOf(":") + 1);
+      if (stream === skip) continue;
       const [network, ...rest] = stream.split(":");
       const id = rest.join(":");
       const status = mockEngineAnswer(
@@ -204,6 +208,64 @@ describe("useMonitor with the event feed", () => {
     await advance(8_000);
     expect(view.result.current.engines[0]?.live).toBe(false);
     expect(polls(LIST)).toBeGreaterThan(0);
+  });
+
+  it("keeps an idle engine live: identical snapshots still count", async () => {
+    const { view, source, second, polls, fetchMock } = setup();
+    await advance(0);
+    act(() => {
+      source().open();
+      source().emit("feed_hello", {
+        engines: [{ engine: "home", status: { state: "connected", mode: "sse" } }],
+      });
+    });
+    act(() => second(true));
+    await advance(50);
+    act(() => second(true));
+    await advance(50);
+    expect(view.result.current.engines[0]?.live).toBe(true);
+
+    fetchMock.mockClear();
+    for (let i = 0; i < 10; i++) {
+      act(() => second(true));
+      await advance(1_000);
+    }
+    expect(view.result.current.engines[0]?.live).toBe(true);
+    expect(polls(LIST)).toBe(0);
+    expect(polls(/^\/e\/home\/engine$/)).toBe(0);
+    expect(polls(STATUS)).toBe(0);
+  });
+
+  it("polls a stream at once when the server says it does not follow it", async () => {
+    const { view, source, second, polls, fetchMock } = setup();
+    await advance(0);
+    act(() => {
+      source().open();
+      source().emit("feed_hello", {
+        engines: [{ engine: "home", status: { state: "connected", mode: "sse" } }],
+      });
+    });
+    act(() => second());
+    await advance(50);
+    act(() => second());
+    await advance(50);
+    const first = view.result.current.rows[0];
+    if (!first) throw new Error("no rows");
+    expect(first.live).toBe(true);
+    const stream = `${first.entry.network}:${first.entry.id}`;
+
+    fetchMock.mockClear();
+    // Another tab crowded this stream out of the engine's subscription.
+    const others = view.result.current.rows
+      .slice(1)
+      .map((row) => `${row.entry.network}:${row.entry.id}`);
+    act(() => source().emit("engine_streams", { engine: "home", data: { streams: others } }));
+    act(() => second(false, stream));
+    await advance(100);
+    expect(view.result.current.rows[0]?.live).toBe(false);
+    expect(view.result.current.rows[1]?.live).toBe(true);
+    expect(polls(STATUS)).toBe(1);
+    expect(polls(LIST)).toBe(0);
   });
 
   it("keeps polling an engine the server polls for us", async () => {

@@ -129,6 +129,19 @@ function useFeedData(engines: Engine[]) {
 
   useEffect(() => {
     const inScope = new Set(ids.split(","));
+    /**
+     * Writes feed data into the cache. A poll still in flight (it started before the feed took
+     * over) is cancelled first: its answer is older and would otherwise overwrite this.
+     */
+    const write = <T>(key: readonly unknown[], update: T | ((previous: T | undefined) => T)) => {
+      if (client.getQueryState(key)?.fetchStatus === "fetching") {
+        void client
+          .cancelQueries({ queryKey: key, exact: true })
+          .then(() => client.setQueryData<T>(key, update));
+      } else {
+        client.setQueryData<T>(key, update);
+      }
+    };
     const forget = (engine: string) => {
       seen.current.engines.delete(engine);
       for (const key of seen.current.streams.keys()) {
@@ -145,8 +158,8 @@ function useFeedData(engines: Engine[]) {
       const at = Date.now();
       seen.current.engines.set(engine, at);
       notifyManager.batch(() => {
-        client.setQueryData(streamsKey(engine), list);
-        client.setQueryData<EngineSummary | null>(summaryKey(engine), (previous) =>
+        write(streamsKey(engine), list);
+        write<EngineSummary | null>(summaryKey(engine), (previous) =>
           summaryFromSnapshot(previous, message.data),
         );
       });
@@ -160,10 +173,10 @@ function useFeedData(engines: Engine[]) {
       seen.current.streams.set(detail.key, at);
       const key = statusKey(engine, detail.network, detail.id);
       notifyManager.batch(() => {
-        client.setQueryData<StreamStatus | null>(key, (previous) =>
+        write<StreamStatus | null>(key, (previous) =>
           detail.status === null ? null : statusFromFeed(detail.status, at, previous),
         );
-        client.setQueryData(peersKey(engine, detail.network, detail.id), {
+        write(peersKey(engine, detail.network, detail.id), {
           state: "peers",
           peers: detail.peers,
         });
@@ -174,11 +187,51 @@ function useFeedData(engines: Engine[]) {
       const data = message.data as { state?: unknown } | null;
       if (message.type === "engine_removed" || data?.state !== "connected") forget(message.engine);
     };
+    /** Drops the detail of `engine`'s streams that the server does not follow (any more). */
+    const unfollow = (engine: string, followed: (stream: string) => boolean) => {
+      let changed = false;
+      for (const key of seen.current.streams.keys()) {
+        const prefix = `${engine}/`;
+        if (!key.startsWith(prefix)) continue;
+        const rest = key.slice(prefix.length);
+        const split = rest.indexOf("/");
+        if (!followed(`${rest.slice(0, split)}:${rest.slice(split + 1)}`)) {
+          seen.current.streams.delete(key);
+          changed = true;
+        }
+      }
+      if (changed) setNow(Date.now());
+    };
+    // `feed_hello` says which requested streams the server follows; `engine_streams` lists an
+    // engine's followed streams whenever that changes (other tabs can crowd ours out). A stream
+    // the server does not follow is polled at once instead of after the live timeout.
+    const onHello = (message: FeedMessage) => {
+      const streams = (message.data as { streams?: unknown } | null)?.streams;
+      if (!Array.isArray(streams)) return;
+      const notFollowed = new Map<string, Set<string>>();
+      for (const entry of streams) {
+        const item = entry as { engine?: unknown; stream?: unknown; followed?: unknown } | null;
+        if (typeof item?.engine !== "string" || typeof item.stream !== "string") continue;
+        if (item.followed !== false) continue;
+        const set = notFollowed.get(item.engine) ?? new Set<string>();
+        set.add(item.stream);
+        notFollowed.set(item.engine, set);
+      }
+      for (const [engine, set] of notFollowed) unfollow(engine, (stream) => !set.has(stream));
+    };
+    const onEngineStreams = (message: FeedMessage) => {
+      const streams = (message.data as { streams?: unknown } | null)?.streams;
+      if (!message.engine || !Array.isArray(streams)) return;
+      const followed = new Set(streams.filter((key): key is string => typeof key === "string"));
+      unfollow(message.engine, (stream) => followed.has(stream));
+    };
     const stops = [
       feed.on("snapshot", onSnapshot),
       feed.on("stream", onStream),
       feed.on("engine_status", onLink),
       feed.on("engine_removed", onLink),
+      feed.on("feed_hello", onHello),
+      feed.on("engine_streams", onEngineStreams),
     ];
     return () => {
       for (const stop of stops) stop();
@@ -198,16 +251,22 @@ function useFeedData(engines: Engine[]) {
 
   const linked = (engineId: string) => engineStreams(state.connection, state.engines[engineId]);
   const fresh = (at: number | undefined) => at !== undefined && now - at < LIVE_TIMEOUT_MS;
+  // The feed drops a snapshot identical to the last one before it reaches the listener above, so
+  // an idle engine's freshness comes from the feed's own arrival time. The listener's stamp
+  // still has to exist: it proves this monitor wrote the engine's list into the cache.
+  const engineFresh = (engineId: string) => {
+    const written = seen.current.engines.get(engineId);
+    if (written === undefined) return false;
+    return fresh(Math.max(written, state.lastSnapshotAt(engineId) ?? 0));
+  };
   return {
     /** The server follows the engine's `/events`: its streams can be asked for detail. */
     linked,
     /** The engine's list and sessions come from the feed. */
-    engineLive: (engineId: string) => linked(engineId) && fresh(seen.current.engines.get(engineId)),
+    engineLive: (engineId: string) => linked(engineId) && engineFresh(engineId),
     /** The stream's status and peers come from the feed. */
     streamLive: (engineId: string, key: string) =>
-      linked(engineId) &&
-      fresh(seen.current.engines.get(engineId)) &&
-      fresh(seen.current.streams.get(key)),
+      linked(engineId) && engineFresh(engineId) && fresh(seen.current.streams.get(key)),
   };
 }
 

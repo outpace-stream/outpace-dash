@@ -199,6 +199,15 @@ function ChartPanel({ panel, samples }: { panel: Panel; samples: readonly Histor
   );
 }
 
+/** Where the samples come from right now. */
+export function updateSource(row: Pick<StreamRow, "live" | "stale" | "status" | "statusError">) {
+  if (row.live) return "live from the event feed every second";
+  if (row.status === null) return "paused: the stream has ended";
+  if (row.stale) return "paused while the engine does not answer (gaps show as breaks)";
+  if (row.statusError) return "paused: the last status check failed (gaps show as breaks)";
+  return "polled every two seconds";
+}
+
 const EMPTY_VIEW: HistoryView = { key: null, samples: [] };
 const noSubscribe = () => () => {};
 const emptyView = () => EMPTY_VIEW;
@@ -233,7 +242,7 @@ export function ChartsTab({ row }: { row: StreamRow }) {
       </div>
       <p className="text-xs text-muted-foreground">
         The last {minutes} minutes, kept in this browser tab while the stream is selected,{" "}
-        {row.live ? "live from the event feed every second" : "polled every two seconds"}.
+        {updateSource(row)}.
       </p>
     </div>
   );

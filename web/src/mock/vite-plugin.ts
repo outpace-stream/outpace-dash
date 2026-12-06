@@ -7,6 +7,7 @@ import { mockFeedSession } from "./events.ts";
 interface MockRequest {
   url?: string;
   method?: string;
+  headers?: Record<string, string | string[] | undefined>;
   on: (event: "close", listener: () => void) => void;
 }
 
@@ -34,7 +35,11 @@ export function mockApi(): Plugin {
       res.statusCode = 200;
       res.setHeader("Content-Type", "text/event-stream");
       res.setHeader("Cache-Control", "no-store");
-      const session = mockFeedSession(url);
+      // Tests set the cookie `outpace-dash-mock-feed=idle` for a feed whose data never changes.
+      const cookie = String(req.headers?.cookie ?? "");
+      const session = mockFeedSession(url, {
+        idle: /(?:^|;\s*)outpace-dash-mock-feed=idle/.test(cookie),
+      });
       res.write(session.greeting());
       const timer = setInterval(() => res.write(session.tick()), 1_000);
       req.on("close", () => clearInterval(timer));

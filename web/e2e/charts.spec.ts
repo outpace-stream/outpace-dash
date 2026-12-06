@@ -51,6 +51,28 @@ test.describe("live updates", () => {
     expect(polled.slice(before)).toEqual([]);
   });
 
+  test("an idle engine (identical snapshots) is not polled either", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await context.addCookies([{ name: "outpace-dash-mock-feed", value: "idle", url: baseURL }]);
+    const polled: string[] = [];
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (/^\/e\/home\/(streams|engine)$/.test(path)) polled.push(path);
+    });
+    await page.goto("/streams?engine=home");
+    const detail = page.getByRole("region", { name: "Stream detail" });
+    await detail.getByRole("tab", { name: "Charts" }).click();
+    await expect(detail).toContainText("live from the event feed", { timeout: 10_000 });
+    // Past the 3.5 s live timeout: repeats the feed client drops must still count as live.
+    const before = polled.length;
+    await page.waitForTimeout(6_000);
+    expect(polled.slice(before)).toEqual([]);
+    await expect(detail).toContainText("live from the event feed");
+  });
+
   test("the polled engine keeps polling", async ({ page }) => {
     const polled: string[] = [];
     page.on("request", (request) => {

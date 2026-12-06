@@ -370,13 +370,23 @@ it when the dashboard server follows that engine through the engine's own `/even
   polling its status. So does everything of an engine the server polls itself (`unsupported`,
   older engines without `/events`): the browser keeps polling it as before rather than asking the
   server to poll it too.
-- When the feed reconnects, the server loses the engine, or no snapshot (or detail) has arrived
-  for 3.5 seconds, the monitor falls back to polling at once, from the data the feed last gave,
-  and switches back when the feed delivers again. Nothing is fetched twice while the feed is live.
+- An engine stays live while its snapshots keep arriving, including snapshots identical to the
+  previous one (an idle engine sends the same snapshot every second; the app does not re-process
+  it, but it still counts as a sign of life). A stream stays live while its `stream` messages keep
+  arriving.
+- The monitor falls back to polling, from the data the feed last gave, when the browser's feed
+  reconnects, when `engine_status` says the server lost the engine, when no snapshot (or, for one
+  stream, no `stream` message) has arrived for 3.5 seconds, and at once for a stream the server
+  says it does not follow (`followed: false` in `feed_hello`, or missing from `engine_streams`,
+  for example when other tabs fill the engine's 8 slots). It switches back as soon as the engine's
+  next snapshot arrives (for one stream, its next `stream` message). A poll still in flight when
+  the feed takes over is cancelled, so its older answer never replaces feed data. Nothing is
+  fetched twice while the feed is live.
 
 The development mock (`OUTPACE_DASH_MOCK=1`) serves a moving feed on `/api/events`: `home` is
 followed live (a snapshot and the requested streams' detail every second), `nas` is polled and
-`office` is unreachable.
+`office` is unreachable. With the cookie `outpace-dash-mock-feed=idle` every message repeats its
+first data exactly, like an engine where nothing changes (the end-to-end tests use it).
 
 ## Using the dashboard
 
@@ -415,7 +425,10 @@ followed live (a snapshot and the requested streams' detail every second), `nas`
   small chart each with a tooltip and the latest, lowest and highest values written out. The
   history is kept in the browser tab (at most 600 samples, one per second), sampled whichever
   detail tab is showing; it starts over when another stream is selected, when the stream's session
-  restarts, and when its engine restarts, and it is lost on reload. The charts library is loaded
+  restarts, and when its engine restarts, and it is lost on reload. A pause of more than 5
+  seconds between updates (the engine stopped answering, the browser tab was hidden) shows as a
+  break in the lines, and the note under the charts says whether updates are live, polled or
+  paused. The charts library is loaded
   only when the tab is first opened. Engines on the live feed update every second (see
   [Live updates](#live-updates)); other engines' lists refresh every 3 seconds and the selected
   stream every 2, only

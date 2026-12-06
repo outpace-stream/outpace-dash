@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  HISTORY_BREAK_MS,
   HISTORY_CAPACITY,
+  HISTORY_MIN_GAP_MS,
   HISTORY_WINDOW_MS,
   type HistorySample,
   StreamHistory,
@@ -83,10 +85,24 @@ describe("StreamHistory", () => {
     history.push("a", sample(0));
     history.push("a", sample(HISTORY_WINDOW_MS / 2));
     history.push("a", sample(HISTORY_WINDOW_MS + 1_000));
-    expect(history.getView().samples.map((s) => s.t)).toEqual([
-      HISTORY_WINDOW_MS / 2,
-      HISTORY_WINDOW_MS + 1_000,
+    // Each long pause leaves an empty sample just after the last one, drawn as a break.
+    expect(history.getView().samples.map((s) => [s.t, s.down])).toEqual([
+      [HISTORY_WINDOW_MS / 2, 1_000],
+      [HISTORY_WINDOW_MS / 2 + HISTORY_MIN_GAP_MS, null],
+      [HISTORY_WINDOW_MS + 1_000, 1_000],
     ]);
+  });
+
+  it("marks an outage longer than five seconds as a break, not a bridged line", () => {
+    const history = new StreamHistory();
+    history.push("a", sample(1_000));
+    history.push("a", sample(2_000));
+    history.push("a", sample(2_000 + HISTORY_BREAK_MS));
+    expect(history.getView().samples.map((s) => s.down)).toEqual([1_000, 1_000, 1_000]);
+    history.push("a", sample(3_000 + 2 * HISTORY_BREAK_MS));
+    const samples = history.getView().samples;
+    expect(samples.map((s) => s.down)).toEqual([1_000, 1_000, 1_000, null, 1_000]);
+    expect(summarize(samples, "down")).toEqual({ latest: 1_000, min: 1_000, max: 1_000 });
   });
 
   it("starts over for another stream, a reset, or a restarted session", () => {
