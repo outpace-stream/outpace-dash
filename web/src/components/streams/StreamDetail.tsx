@@ -120,6 +120,15 @@ function Overview({ row }: { row: StreamRow }) {
             { label: "Upload", value: formatRate(status.uploadRate) },
             { label: "Uploaded", value: formatBytes(status.uploaded) },
             { label: "Network path", value: status.networkPath ?? NONE },
+            {
+              label: "Outputs",
+              value:
+                status.outputs === null
+                  ? NONE
+                  : status.outputs.length === 0
+                    ? "none"
+                    : status.outputs.join(", "),
+            },
           ]}
         />
         <FieldGroup

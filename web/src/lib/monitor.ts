@@ -185,13 +185,16 @@ function useFeedData(engines: Engine[]) {
     };
   }, [feed, client, ids]);
 
-  // Silence ends liveness even without a message saying so: re-check once a second while open.
-  const open = state.connection === "open";
+  // Silence ends liveness even without a message saying so: re-check once a second while an
+  // engine in scope is followed through the feed (no timer when every engine is polled).
+  const following = engines.some((engine) =>
+    engineStreams(state.connection, state.engines[engine.id]),
+  );
   useEffect(() => {
-    if (!open) return;
+    if (!following) return;
     const timer = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(timer);
-  }, [open]);
+  }, [following]);
 
   const linked = (engineId: string) => engineStreams(state.connection, state.engines[engineId]);
   const fresh = (at: number | undefined) => at !== undefined && now - at < LIVE_TIMEOUT_MS;

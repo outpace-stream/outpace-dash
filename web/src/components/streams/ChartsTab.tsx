@@ -146,6 +146,8 @@ function ChartPanel({ panel, samples }: { panel: Panel; samples: readonly Histor
       <div aria-hidden className="h-32 min-w-0">
         <ChartContainer config={panel.config} className="h-full w-full">
           <LineChart
+            // The text summary is the accessible view; the plot itself is not focusable.
+            accessibilityLayer={false}
             data={samples as HistorySample[]}
             margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
           >

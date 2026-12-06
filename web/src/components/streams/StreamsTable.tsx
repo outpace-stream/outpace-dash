@@ -9,8 +9,14 @@ import {
 } from "@/components/streams/parts";
 import { formatBitrate, formatCount, formatRate, NONE } from "@/lib/format";
 import type { StreamRow } from "@/lib/monitor";
-import { downloadRate, shortId, streamName } from "@/lib/streams";
+import { downloadRate, type StreamStatus, shortId, streamName } from "@/lib/streams";
 import { cn } from "@/lib/utils";
+
+/** How the stream is watched (`ts, hls`), `none` when nothing is attached, null when unknown. */
+export function outputsText(status: StreamStatus | null | undefined): string | null {
+  if (!status?.outputs) return null;
+  return status.outputs.length === 0 ? "none" : status.outputs.join(", ");
+}
 
 export function peersText(row: StreamRow): string {
   const peers = row.status?.peers ?? null;
@@ -171,10 +177,10 @@ export function StreamsTable({
                 </td>
                 <td className={cn(td, "text-right tabular-nums")}>{formatLag(status?.lag)}</td>
                 <td
-                  className={cn(td, "text-muted-foreground")}
-                  title="Not reported by the engine yet"
+                  className={cn(td, !status?.outputs?.length && "text-muted-foreground")}
+                  title={outputsText(status) ?? "Not reported by this engine"}
                 >
-                  {NONE}
+                  {outputsText(status) ?? NONE}
                 </td>
                 <td className="px-1 py-1">
                   <StreamActions

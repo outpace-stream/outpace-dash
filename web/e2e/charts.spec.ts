@@ -40,6 +40,12 @@ test.describe("live updates", () => {
     // The mock feed sends detail every second: once samples flow the monitor is on the feed.
     await expect.poll(() => samples(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
     await expect(detail).toContainText("live from the event feed");
+    // The feed reports how each stream is watched.
+    await expect(
+      page
+        .getByRole("table", { name: "Streams" })
+        .locator("tr", { hasText: "Synthetic channel A" }),
+    ).toContainText("ts");
     const before = polled.length;
     await page.waitForTimeout(4_000);
     expect(polled.slice(before)).toEqual([]);
@@ -84,6 +90,8 @@ for (const viewport of [
         "Mb/s",
       );
       await expect(scope.locator('[data-chart="peers"] [data-series="peers"]')).toContainText("28");
+      // The text summary is the accessible view: the plots take no keyboard focus.
+      await expect(scope.locator('[data-chart] [tabindex]:not([tabindex="-1"])')).toHaveCount(0);
       await expectNoHorizontalOverflow(page);
 
       // Switching tabs does not lose the history.

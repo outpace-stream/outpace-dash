@@ -386,7 +386,8 @@ followed live (a snapshot and the requested streams' detail every second), `nas`
   release.
 - **Streams:** totals (download, upload, peers and peers served, sessions against the admission
   limit, viewers, memory; summed in the All engines view), then every stream with its state,
-  viewers, peers, rates, bitrate, buffer and how far it is behind live. On a desktop the streams
+  viewers, peers, rates, bitrate, buffer, how far it is behind live and how it is watched (outputs:
+  `ts`, `hls`, `timeshift`, `cast`, on engines that report them). On a desktop the streams
   are a table and the selected stream's detail sits below it; on a phone and tablet they are
   cards that open the detail in a bottom sheet. The detail has an Overview tab (every status
   field, including the typed failure code), a Viewers tab (each viewer's address and when it

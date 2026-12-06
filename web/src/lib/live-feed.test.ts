@@ -136,6 +136,8 @@ describe("statusFromFeed", () => {
     expect(status.uploadRate).toBe(1_000);
     expect(status.bitrate).toBe(800);
     expect(status.fetchedAt).toBe(5);
+    expect(status.outputs).toBeNull();
+    expect(statusFromFeed({ outputs: ["ts", "cast", 3] }, 5).outputs).toEqual(["ts", "cast"]);
   });
 
   it("falls back to download_bps and to the uploaded counter", () => {
