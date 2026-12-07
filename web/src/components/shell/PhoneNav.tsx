@@ -25,7 +25,10 @@ const tabActiveClass = "text-primary";
 
 export function PhoneTopBar() {
   return (
-    <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b bg-background/90 px-4 py-2.5 backdrop-blur md:hidden">
+    <header
+      data-phone-topbar
+      className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b bg-background/90 px-4 py-2.5 backdrop-blur md:hidden"
+    >
       <Brand />
       <EngineSwitcher variant="compact" />
     </header>
@@ -44,6 +47,7 @@ export function PhoneTabBar() {
   return (
     <nav
       aria-label="Tabs"
+      data-phone-tabbar
       className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 gap-1 border-t bg-card px-2 pb-[env(safe-area-inset-bottom)] md:hidden"
     >
       {tabs.map(({ path, label, shortLabel, icon: Icon }) => (

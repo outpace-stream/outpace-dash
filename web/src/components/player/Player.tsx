@@ -1,6 +1,6 @@
 import type Hls from "hls.js";
 import type { BufferCodecsData, ErrorData, HlsConfig } from "hls.js";
-import { LoaderCircle, RotateCcw, Router, X } from "lucide-react";
+import { LoaderCircle, PictureInPicture2, RotateCcw, Router, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CopyButton } from "@/components/player/CopyButton";
@@ -187,6 +187,17 @@ export interface PlayerProps {
   returnFocus?: () => HTMLElement | null;
   /** Cover the whole screen on a phone (below the `sm` breakpoint). Default true. */
   phoneFullscreen?: boolean;
+  /**
+   * `popup`: shown in the shared player's pop-up, which brings its own header; fallbacks stay
+   * compact. Changing it never reloads the stream.
+   */
+  variant?: "inline" | "popup";
+  /** Shows a Pop out control in the inline header. */
+  onPopOut?: () => void;
+  /** Receives the media element, for controls outside the player (mute, fullscreen). */
+  onVideo?: (video: HTMLVideoElement | null) => void;
+  /** Receives the heading shown for the stream (its status title once known). */
+  onHeading?: (heading: string) => void;
   className?: string;
 }
 
@@ -203,9 +214,15 @@ export function Player({
   title,
   onClose,
   returnFocus,
-  phoneFullscreen = true,
+  phoneFullscreen: phoneFullscreenProp = true,
+  variant = "inline",
+  onPopOut,
+  onVideo,
+  onHeading,
   className,
 }: PlayerProps) {
+  const popup = variant === "popup";
+  const phoneFullscreen = phoneFullscreenProp && !popup;
   const videoRef = useRef<HTMLVideoElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const [instance] = useState(() => nextPlayerId++);
@@ -489,6 +506,15 @@ export function Player({
   }, [phoneFullscreen, closable]);
 
   const heading = title ?? status.data?.title ?? selector;
+  const onHeadingRef = useRef(onHeading);
+  onHeadingRef.current = onHeading;
+  useEffect(() => onHeadingRef.current?.(heading), [heading]);
+  const onVideoRef = useRef(onVideo);
+  onVideoRef.current = onVideo;
+  useEffect(() => {
+    onVideoRef.current?.(videoRef.current);
+    return () => onVideoRef.current?.(null);
+  }, []);
   const loadingText =
     view.state === "loading"
       ? ((phase && !isTerminal(phase) ? PHASE_TEXT[phase] : null) ?? "Starting the stream")
@@ -505,49 +531,69 @@ export function Player({
     <section
       aria-label="Player"
       data-testid="player"
+      data-variant={variant}
       className={cn(
         "flex min-w-0 flex-col overflow-hidden bg-card text-card-foreground",
-        phoneFullscreen
-          ? "fixed inset-0 z-50 h-dvh sm:static sm:z-auto sm:h-auto sm:rounded-xl sm:border"
-          : "rounded-xl border",
+        popup
+          ? "max-h-[calc(100dvh-10rem)]"
+          : phoneFullscreen
+            ? "fixed inset-0 z-50 h-dvh sm:static sm:z-auto sm:h-auto sm:rounded-xl sm:border"
+            : "rounded-xl border",
         className,
       )}
     >
-      <div className="flex min-w-0 items-center gap-2 border-b px-3 py-2">
-        <p className="min-w-0 flex-1 truncate text-sm font-medium" title={heading}>
-          {heading}
-        </p>
-        <span className="shrink-0 text-xs text-muted-foreground">{engine.name}</span>
-        {direct ? (
-          <span
-            data-testid="direct-video"
-            title="Video comes straight from the engine's public URL"
-            className="shrink-0 rounded border px-1.5 text-xs text-muted-foreground"
-          >
-            direct
-          </span>
-        ) : null}
-        {onClose ? (
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            ref={closeRef}
-            aria-label="Close player"
-            onClick={onClose}
-          >
-            <X aria-hidden />
-          </Button>
-        ) : null}
-      </div>
+      {/* The pop-up brings its own header. The video below keeps its place either way. */}
+      {popup ? null : (
+        <div className="flex min-w-0 items-center gap-2 border-b px-3 py-2">
+          <p className="min-w-0 flex-1 truncate text-sm font-medium" title={heading}>
+            {heading}
+          </p>
+          <span className="shrink-0 text-xs text-muted-foreground">{engine.name}</span>
+          {direct ? (
+            <span
+              data-testid="direct-video"
+              title="Video comes straight from the engine's public URL"
+              className="shrink-0 rounded border px-1.5 text-xs text-muted-foreground"
+            >
+              direct
+            </span>
+          ) : null}
+          {onPopOut ? (
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              aria-label="Pop out player"
+              title="Pop out: keep playing while you browse"
+              onClick={onPopOut}
+            >
+              <PictureInPicture2 aria-hidden />
+            </Button>
+          ) : null}
+          {onClose ? (
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              ref={closeRef}
+              aria-label="Close player"
+              onClick={onClose}
+            >
+              <X aria-hidden />
+            </Button>
+          ) : null}
+        </div>
+      )}
       <div
         className={cn(
           "relative min-h-0 bg-black",
           view.state === "fallback" || view.state === "direct-blocked"
             ? "hidden"
-            : phoneFullscreen
-              ? "flex-1 sm:aspect-video sm:max-h-[70dvh] sm:flex-none"
-              : "aspect-video max-h-[70dvh]",
+            : popup
+              ? "aspect-video"
+              : phoneFullscreen
+                ? "flex-1 sm:aspect-video sm:max-h-[70dvh] sm:flex-none"
+                : "aspect-video max-h-[70dvh]",
         )}
       >
         {/* biome-ignore lint/a11y/useMediaCaption: live streams carry no caption track */}

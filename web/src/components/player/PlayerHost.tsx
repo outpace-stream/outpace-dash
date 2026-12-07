@@ -1,0 +1,418 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { Expand, GripVertical, Maximize2, Square, Volume2, VolumeX, X } from "lucide-react";
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
+
+import { Player } from "@/components/player/Player";
+import { usePlayer } from "@/components/player/PlayerProvider";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { killStream } from "@/lib/engine-api";
+import {
+  type Box,
+  type Corner,
+  clampPoint,
+  cornerForKey,
+  cornerPoint,
+  nearestCorner,
+  popupArea,
+  readCorner,
+  type Size,
+  saveCorner,
+} from "@/lib/player-popup";
+import { cn } from "@/lib/utils";
+
+/**
+ * Moves `node` into `target`. `moveBefore` keeps media state by definition where it exists; a
+ * plain `appendChild` of a connected node also keeps a playing video, since it never leaves the
+ * document between two tasks.
+ */
+function moveInto(target: HTMLElement, node: HTMLElement) {
+  const movable = target as HTMLElement & { moveBefore?: (node: Node, child: Node | null) => void };
+  if (node.isConnected && target.isConnected && typeof movable.moveBefore === "function") {
+    try {
+      movable.moveBefore(node, null);
+      return;
+    } catch {
+      // Fall through.
+    }
+  }
+  target.appendChild(node);
+}
+
+function visibleRect(selector: string): DOMRect | null {
+  const element = document.querySelector(selector);
+  if (!element) return null;
+  const rect = element.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0 ? rect : null;
+}
+
+/** The free area for the pop-up: the viewport minus the phone top bar and tab bar. */
+function currentArea(): Box {
+  return popupArea(
+    { width: window.innerWidth, height: window.innerHeight },
+    {
+      topBarBottom: visibleRect("[data-phone-topbar]")?.bottom ?? null,
+      tabBarTop: visibleRect("[data-phone-tabbar]")?.top ?? null,
+    },
+  );
+}
+
+function sizeOf(element: HTMLElement): Size {
+  return { width: element.offsetWidth, height: element.offsetHeight };
+}
+
+/**
+ * The shared player and its pop-up. The player renders through a portal into one container
+ * element that is moved, never re-rendered elsewhere, between the page's slot and the pop-up, so
+ * the `<video>` element and its hls.js instance survive navigation.
+ */
+export default function PlayerHost() {
+  const controller = usePlayer();
+  const { state, mode, close, popOut, dock, parkRef, returnFocusRef } = controller;
+  const current = state.current;
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [container] = useState(() => {
+    const element = document.createElement("div");
+    element.className = "min-w-0";
+    element.dataset.testid = "player-container";
+    return element;
+  });
+  const frameRef = useRef<HTMLElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const handleRef = useRef<HTMLButtonElement>(null);
+  const [video, setVideo] = useState<HTMLVideoElement | null>(null);
+  const [muted, setMuted] = useState(false);
+  const [heading, setHeading] = useState<string | null>(null);
+  const [corner, setCorner] = useState<Corner>(readCorner);
+  const [dragging, setDragging] = useState(false);
+  const dragRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const focusHandleRef = useRef(false);
+  const [confirmStop, setConfirmStop] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [stopError, setStopError] = useState<string | null>(null);
+  const hintId = useId();
+  const popup = mode === "popup";
+
+  // The container lives in the slot when docked and in the pop-up otherwise.
+  useLayoutEffect(() => {
+    const target = mode === "inline" ? state.slot : bodyRef.current;
+    if (target && container.parentNode !== target) moveInto(target, container);
+  }, [mode, state.slot, container]);
+
+  useLayoutEffect(() => {
+    parkRef.current = (from) => {
+      const body = bodyRef.current;
+      if (body && container.parentNode === from) moveInto(body, container);
+    };
+    return () => {
+      parkRef.current = null;
+      container.remove();
+    };
+  }, [parkRef, container]);
+
+  const place = useCallback(() => {
+    const frame = frameRef.current;
+    if (!frame || dragRef.current) return;
+    const point = cornerPoint(corner, sizeOf(frame), currentArea());
+    frame.style.left = `${point.left}px`;
+    frame.style.top = `${point.top}px`;
+  }, [corner]);
+
+  useLayoutEffect(() => {
+    if (!popup) return;
+    place();
+    window.addEventListener("resize", place);
+    const frame = frameRef.current;
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
+    if (frame) observer?.observe(frame);
+    return () => {
+      window.removeEventListener("resize", place);
+      observer?.disconnect();
+    };
+  }, [popup, place]);
+
+  // After Pop out, focus moves to the pop-up (after the player's own focus restore).
+  useEffect(() => {
+    if (popup && focusHandleRef.current) handleRef.current?.focus();
+    focusHandleRef.current = false;
+  }, [popup]);
+
+  useEffect(() => {
+    if (!video) return;
+    const sync = () => setMuted(video.muted);
+    sync();
+    video.addEventListener("volumechange", sync);
+    return () => video.removeEventListener("volumechange", sync);
+  }, [video]);
+
+  if (!current) return null;
+  const title = heading ?? current.title ?? current.selector;
+
+  const focusMain = () => document.getElementById("main")?.focus();
+
+  const onPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
+    const frame = frameRef.current;
+    if (!frame || event.button !== 0) return;
+    const rect = frame.getBoundingClientRect();
+    dragRef.current = {
+      x: event.clientX - rect.left,
+      y: event.clientY - rect.top,
+      left: rect.left,
+      top: rect.top,
+    };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    setDragging(true);
+  };
+  const onPointerMove = (event: PointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    const frame = frameRef.current;
+    if (!drag || !frame) return;
+    const point = clampPoint(
+      { left: event.clientX - drag.x, top: event.clientY - drag.y },
+      sizeOf(frame),
+      currentArea(),
+    );
+    drag.left = point.left;
+    drag.top = point.top;
+    frame.style.left = `${point.left}px`;
+    frame.style.top = `${point.top}px`;
+  };
+  const endDrag = () => {
+    const drag = dragRef.current;
+    const frame = frameRef.current;
+    if (!drag || !frame) return;
+    dragRef.current = null;
+    setDragging(false);
+    const next = nearestCorner(drag, sizeOf(frame), currentArea());
+    saveCorner(next);
+    if (next === corner) place();
+    else setCorner(next);
+  };
+  const onHandleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const next = cornerForKey(corner, event.key);
+    if (!next) return;
+    event.preventDefault();
+    saveCorner(next);
+    setCorner(next);
+  };
+  const onFrameKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (!(event.target instanceof Node) || !frameRef.current?.contains(event.target)) return;
+    event.preventDefault();
+    focusMain();
+  };
+
+  const expand = () => {
+    if (state.slot) dock();
+    else void navigate({ to: "/play" });
+  };
+  const closePlayer = () => {
+    close();
+    focusMain();
+  };
+  const toggleMute = () => {
+    if (video) video.muted = !video.muted;
+  };
+  const fullscreen = () => {
+    if (!video) return;
+    if (typeof video.requestFullscreen === "function") {
+      video.requestFullscreen().catch(() => {});
+    } else {
+      (
+        video as HTMLVideoElement & { webkitEnterFullscreen?: () => void }
+      ).webkitEnterFullscreen?.();
+    }
+  };
+  const stopStream = async () => {
+    setStopping(true);
+    setStopError(null);
+    try {
+      await killStream(current.engine.id, current.network, current.selector);
+    } catch (error) {
+      setStopError(error instanceof Error ? error.message : "unknown error");
+      setStopping(false);
+      return;
+    }
+    void queryClient.invalidateQueries({ queryKey: ["engine", current.engine.id] });
+    setStopping(false);
+    setConfirmStop(false);
+    closePlayer();
+  };
+
+  return (
+    <>
+      {createPortal(
+        <Player
+          key={current.token}
+          engine={current.engine}
+          network={current.network}
+          selector={current.selector}
+          title={current.title}
+          variant={popup ? "popup" : "inline"}
+          onClose={close}
+          onPopOut={() => {
+            focusHandleRef.current = true;
+            popOut();
+          }}
+          returnFocus={() => returnFocusRef.current?.() ?? null}
+          onVideo={setVideo}
+          onHeading={setHeading}
+        />,
+        container,
+      )}
+      <section
+        ref={frameRef}
+        aria-label="Pop-up player"
+        data-testid="player-popup"
+        // Docked, the frame stays in the DOM as the place the player is parked while moving.
+        hidden={!popup}
+        onKeyDown={onFrameKeyDown}
+        className={cn(
+          "fixed z-40 w-[min(22rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border bg-card text-card-foreground shadow-2xl",
+          popup ? "flex" : "hidden",
+          !dragging && "motion-safe:transition-[left,top] motion-safe:duration-200",
+        )}
+      >
+        <div className="flex min-w-0 items-center gap-1 border-b py-1 pr-1 pl-1">
+          <button
+            ref={handleRef}
+            type="button"
+            aria-label={`Move player: ${title}`}
+            aria-describedby={hintId}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
+            onKeyDown={onHandleKeyDown}
+            data-testid="player-popup-handle"
+            className={cn(
+              "flex min-w-0 flex-1 touch-none items-center gap-1 rounded-md py-1 pr-1 text-left outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+              dragging ? "cursor-grabbing" : "cursor-grab",
+            )}
+          >
+            <GripVertical aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium">{title}</span>
+              <span className="block truncate text-xs text-muted-foreground">
+                {current.engine.name}
+              </span>
+            </span>
+          </button>
+          <span id={hintId} className="sr-only">
+            Drag, or use the arrow keys, to move the player to another corner.
+          </span>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-8"
+            aria-label="Expand player"
+            title="Back to the Play page"
+            onClick={expand}
+          >
+            <Maximize2 aria-hidden />
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-8"
+            aria-label={muted ? "Unmute" : "Mute"}
+            aria-pressed={muted}
+            disabled={!video}
+            onClick={toggleMute}
+          >
+            {muted ? <VolumeX aria-hidden /> : <Volume2 aria-hidden />}
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-8"
+            aria-label="Fullscreen"
+            disabled={!video}
+            onClick={fullscreen}
+          >
+            <Expand aria-hidden />
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-8 text-destructive hover:bg-destructive/15 hover:text-destructive"
+            aria-label="Stop stream"
+            title="Stop the stream on the engine"
+            onClick={() => {
+              setStopError(null);
+              setConfirmStop(true);
+            }}
+          >
+            <Square aria-hidden />
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-8"
+            aria-label="Close player"
+            title="Close: stop playing here"
+            onClick={closePlayer}
+          >
+            <X aria-hidden />
+          </Button>
+        </div>
+        <div ref={bodyRef} className="min-w-0" />
+      </section>
+      <AlertDialog
+        open={confirmStop}
+        onOpenChange={(open) => (open || stopping ? undefined : setConfirmStop(false))}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="break-words">Stop {title}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This force-stops the stream on {current.engine.name} for every viewer, then closes the
+              player. Close only stops playing it here.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {stopError ? (
+            <p role="alert" className="break-words text-sm text-destructive">
+              Could not stop the stream: {stopError}
+            </p>
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={stopping}>Cancel</AlertDialogCancel>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={stopping}
+              onClick={() => void stopStream()}
+            >
+              {stopping ? "Stopping…" : "Stop stream"}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}

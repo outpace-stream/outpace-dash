@@ -2,6 +2,7 @@ import { Outlet } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
 import { useEffect } from "react";
 
+import { PlayerProvider } from "@/components/player/PlayerProvider";
 import { PhoneTabBar, PhoneTopBar } from "@/components/shell/PhoneNav";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { useEngines } from "@/lib/engines";
@@ -52,22 +53,25 @@ function ConfigBanner() {
 export function AppShell() {
   useScopeSync();
   return (
-    <div className="flex min-h-dvh">
-      <a
-        href="#main"
-        className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
-      >
-        Skip to content
-      </a>
-      <Sidebar />
-      <div className="flex min-w-0 flex-1 flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
-        <PhoneTopBar />
-        <main id="main" tabIndex={-1} className="min-w-0 flex-1 p-4 outline-none md:p-6">
-          <ConfigBanner />
-          <Outlet />
-        </main>
+    // The shared player lives here, above the pages, so playback survives navigation.
+    <PlayerProvider>
+      <div className="flex min-h-dvh">
+        <a
+          href="#main"
+          className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+        >
+          Skip to content
+        </a>
+        <Sidebar />
+        <div className="flex min-w-0 flex-1 flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
+          <PhoneTopBar />
+          <main id="main" tabIndex={-1} className="min-w-0 flex-1 p-4 outline-none md:p-6">
+            <ConfigBanner />
+            <Outlet />
+          </main>
+        </div>
+        <PhoneTabBar />
       </div>
-      <PhoneTabBar />
-    </div>
+    </PlayerProvider>
   );
 }
