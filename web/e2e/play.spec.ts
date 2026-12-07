@@ -178,6 +178,51 @@ for (const viewport of viewports) {
       await expect(popup).toBeHidden();
     });
 
+    test("Pop out on the stream's tab leaves a way back, and Close focuses the input", async ({
+      page,
+    }) => {
+      await page.goto("/play?engine=home");
+      await streamInput(page).fill(ID);
+      await formButton(page, "Watch in browser").click();
+      await page.getByRole("button", { name: "Pop out player" }).click();
+      const popup = page.getByRole("region", { name: "Pop-up player" });
+      await expect(popup).toBeVisible();
+      const placeholder = page.getByTestId("stream-popped-out");
+      await expect(placeholder).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      await placeholder.getByRole("button", { name: "Show it here" }).click();
+      await expect(page.getByTestId("player-slot").getByTestId("player")).toBeVisible();
+      await expect(placeholder).toBeHidden();
+      await page.getByRole("button", { name: "Close player" }).click();
+      await expect(page.getByTestId("player")).toBeHidden();
+      await expect(streamInput(page)).toBeVisible();
+      await expect(streamInput(page)).toBeFocused();
+    });
+
+    test("coming back with the player in the pop-up shows Play", async ({ page }) => {
+      await page.goto("/play?engine=home");
+      await streamInput(page).fill(ID);
+      await formButton(page, "Watch in browser").click();
+      await expect(page.getByTestId("player-slot").getByTestId("player")).toBeVisible();
+      if (viewport.width < 640) await page.getByRole("button", { name: "Pop out player" }).click();
+      const nav =
+        viewport.width < 640
+          ? page.getByRole("navigation", { name: "Tabs" })
+          : page.getByRole("navigation", { name: "Sections" });
+      await nav.getByRole("link", { name: /^Broadcast/ }).click();
+      await expect(page).toHaveURL(/\/broadcasts/);
+      await nav.getByRole("link", { name: /^Play/ }).click();
+      await expect(page.getByRole("region", { name: "Pop-up player" })).toBeVisible();
+      await expect(page.getByRole("tab", { name: "Play" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await expect(streamInput(page)).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      await page.getByTestId("stream-tab").click();
+      await expect(page.getByTestId("player-slot").getByTestId("player")).toBeVisible();
+    });
+
     test("an engine without search disables its tab", async ({ page }) => {
       await page.goto("/play?engine=nas");
       await expect(page.getByRole("tab", { name: "Search" })).toBeDisabled();

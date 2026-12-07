@@ -91,7 +91,8 @@ describe("shared player", () => {
     await navigate(router, "/play");
     await screen.findByRole("textbox", { name: "Stream" });
     expect(popup()).toContainElement(video);
-    expect(screen.getByTestId("player-slot")).toBeEmptyDOMElement();
+    // The Play tab shows; the stream's tab (and its slot) waits until it is chosen.
+    expect(screen.queryByTestId("player-slot")).toBeNull();
     expect(FakeHls.instances).toHaveLength(1);
   });
 

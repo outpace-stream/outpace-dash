@@ -1,5 +1,5 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { MonitorPlay } from "lucide-react";
+import { Maximize2, MonitorPlay } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { HistoryPane } from "@/components/play/HistoryPane";
@@ -7,6 +7,7 @@ import { SearchPanel } from "@/components/play/SearchPanel";
 import { StartPanel } from "@/components/play/StartPanel";
 import { type StreamAction, StreamActions } from "@/components/play/StreamActions";
 import { PlayerSlot, usePlayer } from "@/components/player/PlayerProvider";
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Notice } from "@/features/ops/components";
 import { type Engine, useEngines } from "@/lib/engines";
@@ -176,22 +177,39 @@ export function PlayPage() {
         : !searchOn
           ? `Search is off on ${engine.name} (OUTPACE_COMPAT_ACESTREAM_SERVICES=1 turns it on)`
           : undefined;
-  // Without a `tab` param the open stream's tab shows while a stream is open, else Play.
+  const poppedOut = player.mode === "popup";
+  // Without a `tab` param the open stream's tab shows while the stream is docked; a player in the
+  // pop-up (after Pop out, or after leaving this page) stays there, so Play shows instead.
   const tab: PlayTab =
     search.tab === "stream"
       ? current
         ? "stream"
         : "play"
-      : (search.tab ?? (current ? "stream" : "play"));
+      : (search.tab ?? (current && !player.state.poppedOut ? "stream" : "play"));
+  const { dock } = player;
   const setTab = useCallback(
-    (next: PlayTab) =>
+    (next: PlayTab) => {
+      // Choosing the stream's tab brings the player back from the pop-up, like Expand.
+      if (next === "stream") dock();
       void navigate({
         to: ".",
         search: (prev: PlaySearch) => ({ engine: prev.engine, tab: next }),
         replace: true,
-      }),
-    [navigate],
+      });
+    },
+    [navigate, dock],
   );
+
+  // Closing the player shows the Play tab again; focus goes back to its input once it is visible
+  // (it was hidden with its tab when the player asked for it).
+  const hadStream = useRef(false);
+  useEffect(() => {
+    const active = document.activeElement;
+    if (hadStream.current && !current && tab === "play" && (!active || active === document.body)) {
+      inputRef.current?.focus();
+    }
+    hadStream.current = current !== null;
+  }, [current, tab]);
 
   const play = (target: Target) => {
     setLinkProblem(null);
@@ -371,6 +389,7 @@ export function PlayPage() {
           {tab === "play" ? startPanel : null}
 
           <HistoryPane
+            active={tab === "play"}
             startPending={pending}
             onAction={(rowEngine, entry, action) =>
               act(
@@ -401,7 +420,23 @@ export function PlayPage() {
           ) : null}
         </TabsContent>
 
-        <TabsContent value="stream">{current ? <PlayerSlot /> : null}</TabsContent>
+        <TabsContent value="stream" className="flex flex-col gap-3">
+          {current && poppedOut ? (
+            <div
+              data-testid="stream-popped-out"
+              className="flex min-w-0 flex-col items-start gap-2 rounded-xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <p className="text-sm text-muted-foreground">
+                {streamLabel} is playing in the pop-up player.
+              </p>
+              <Button type="button" size="sm" variant="outline" onClick={dock}>
+                <Maximize2 aria-hidden />
+                Show it here
+              </Button>
+            </div>
+          ) : null}
+          {current ? <PlayerSlot /> : null}
+        </TabsContent>
       </Tabs>
     </div>
   );

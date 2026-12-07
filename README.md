@@ -59,12 +59,12 @@ only the static `outpace-dash` binary (the web app is embedded in it), and runs 
 | `--config <PATH>` | | Config file; overrides `OUTPACE_DASH_CONFIG` |
 | `OUTPACE_DASH_CONFIG` | `/config/dash.toml` | Config file. A missing file at the default path is fine; a path set with `--config` or this variable must exist at startup |
 | `OUTPACE_DASH_ENGINE` | | Single-engine shortcut: the URL of one engine, listed with id `default` and named after its host. Used only when the config file does not exist |
+| `OUTPACE_DASH_HISTORY_DB` | `$XDG_STATE_HOME/outpace-dash/history.sqlite3`, else `$HOME/.local/state/outpace-dash/history.sqlite3` | The play history database (SQLite), created with its directory on first start; `off` turns history off. The container image sets `/data/history.sqlite3`, see [Play history](#play-history) |
 | `OUTPACE_DASH_ALLOWED_HOSTS` | | Extra `Host` names the dashboard answers, comma-separated: `dash.example.com`, `*.example.com` (subdomains only), or `*` to turn the DNS-rebinding guard off. No ports. See [Security](#security) |
 | `OUTPACE_DASH_HOST_CHECK` | `default` | `strict` stops trusting single-label names and `.local`, `.internal`, `.home.arpa`, `.lan`, `.localdomain` names without an `OUTPACE_DASH_ALLOWED_HOSTS` entry |
 | `OUTPACE_DASH_MAX_PROXY_CONNECTIONS` | `256` | Most proxied requests in flight at once (1 to 65536); a playing video or an open event feed holds one for as long as it runs |
 | `OUTPACE_DASH_MAX_PROXY_CONNECTIONS_PER_CLIENT` | `32` | Most proxied requests in flight from one client address (an IPv4 address or an IPv6 /64), 1 to 65536. Behind a reverse proxy every browser shares the proxy's address, so raise it to the global cap there |
 | `OUTPACE_DASH_MAX_EVENT_SUBSCRIBERS` | `64` | Most open `/api/events` feeds at once (1 to 4096), see [Event feed](#event-feed) |
-| `OUTPACE_DASH_HISTORY_DB` | `$XDG_STATE_HOME/outpace-dash/history.sqlite3`, else `$HOME/.local/state/outpace-dash/history.sqlite3` | The play history database (SQLite), created with its directory on first start; `off` turns history off. The container image sets `/data/history.sqlite3`, see [Play history](#play-history) |
 
 Invalid values of the last five stop startup with an error.
 

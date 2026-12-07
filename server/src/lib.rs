@@ -1,8 +1,7 @@
 //! outpace-dash server: serves the dashboard single-page app, its health route, the read-only
 //! engine list built from the config file (with the dashboard's own address towards each
-//! engine), the engine proxy, over an accept loop with a header-read timeout ([`serve`]).
-//!
-//! the merged event feed ([`events`]) and the play history ([`history`]).
+//! engine), the engine proxy, the merged event feed ([`events`]) and the play history
+//! ([`history`]), over an accept loop with a header-read timeout ([`serve`]).
 
 pub mod app;
 pub mod assets;

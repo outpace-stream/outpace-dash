@@ -13,11 +13,14 @@ import { relativeTime } from "@/lib/stream-log";
 export function HistoryPane({
   onAction,
   startPending,
+  active,
 }: {
   onAction: (engine: Engine, entry: HistoryEntry, action: StreamAction) => void;
   startPending: boolean;
+  /** The pane is on screen; it is not refreshed while its tab is hidden. */
+  active: boolean;
 }) {
-  const history = useHistory();
+  const history = useHistory(active);
   const engines = useEngines().data?.engines ?? [];
   const now = Date.now();
   const error = history.error instanceof HistoryError ? history.error : null;
