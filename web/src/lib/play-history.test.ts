@@ -54,6 +54,16 @@ describe("removing history", () => {
     );
   });
 
+  it("encodes a space as %20 and a plus as %2B, as the server decodes them", () => {
+    expect(historyDeleteUrl({ engine: "home", target: { network: "ace", id: "a b+c" } })).toBe(
+      "/api/history?engine=home&network=ace&id=a%20b%2Bc",
+    );
+    const long = "a".repeat(256);
+    expect(historyDeleteUrl({ engine: "home", target: { network: "ace", id: long } })).toBe(
+      `/api/history?engine=home&network=ace&id=${long}`,
+    );
+  });
+
   it("drops one entry, or every entry of one engine", () => {
     const entries = [
       entry("home", "ace", ID),
@@ -68,10 +78,12 @@ describe("removing history", () => {
     expect(withoutRemoved(entries, { engine: "other" })).toEqual(entries);
   });
 
-  it("sends DELETE and treats a missing entry as removed", async () => {
+  it("sends DELETE and reports a missing entry as missing", async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 404 }));
     vi.stubGlobal("fetch", fetchMock);
-    await deleteHistory({ engine: "home", target: { network: "ace", id: ID } });
+    expect(await deleteHistory({ engine: "home", target: { network: "ace", id: ID } })).toBe(
+      "missing",
+    );
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining("/api/history?engine=home"),
       expect.objectContaining({ method: "DELETE" }),

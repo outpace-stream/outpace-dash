@@ -43,8 +43,9 @@ const QUEUE: usize = 256;
 /// Changes applied in one transaction.
 const BATCH: usize = 64;
 const MAX_ENGINE_ID_LEN: usize = 63;
-/// Longest stream id or network a delete accepts; real ids are far shorter.
-const MAX_STREAM_ID_LEN: usize = 256;
+/// Longest stream id or network recorded or deleted; real ids are far shorter. The recorder
+/// skips streams past it, so every stored row can be deleted one at a time.
+pub(crate) const MAX_STREAM_ID_LEN: usize = 256;
 const NO_STORE: HeaderValue = HeaderValue::from_static("no-store");
 
 /// A stream seen on an engine.
@@ -297,14 +298,17 @@ fn engine_id(value: &str) -> Result<String, String> {
     }
 }
 
-/// A percent-decoded `id` or `network` value: non-empty, bounded, no control characters.
+/// Whether `text` can be a stream id or network in the history: non-empty, at most
+/// [`MAX_STREAM_ID_LEN`] bytes, no control characters. The recorder and `DELETE` share it.
+pub(crate) fn valid_stream_part(text: &str) -> bool {
+    !text.is_empty() && text.len() <= MAX_STREAM_ID_LEN && !text.chars().any(char::is_control)
+}
+
+/// A percent-decoded `id` or `network` value (see [`valid_stream_part`]).
 fn stream_part(name: &str, value: &str) -> Result<String, String> {
     let decoded = crate::events::streams::percent_decode(value)
         .ok_or_else(|| format!("{name} is not valid percent-encoded text"))?;
-    if decoded.is_empty()
-        || decoded.len() > MAX_STREAM_ID_LEN
-        || decoded.chars().any(char::is_control)
-    {
+    if !valid_stream_part(&decoded) {
         return Err(format!(
             "{name} must be 1 to {MAX_STREAM_ID_LEN} bytes of printable text"
         ));
@@ -460,8 +464,22 @@ mod tests {
         ] {
             assert!(parse_delete_query(bad).is_err(), "{bad}");
         }
+        let longest = format!("engine=home&id={}", "a".repeat(MAX_STREAM_ID_LEN));
+        assert_eq!(
+            parse_delete_query(&longest).unwrap().1.unwrap().id.len(),
+            MAX_STREAM_ID_LEN
+        );
         let long = format!("engine=home&id={}", "a".repeat(MAX_STREAM_ID_LEN + 1));
         assert!(parse_delete_query(&long).is_err());
+        // `%20` is a space; `+` stays a plus, as the web encodes ids with encodeURIComponent.
+        assert_eq!(
+            parse_delete_query("engine=home&id=a%20b+c")
+                .unwrap()
+                .1
+                .unwrap()
+                .id,
+            "a b+c"
+        );
     }
 
     #[tokio::test]

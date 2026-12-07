@@ -1,5 +1,5 @@
 import { LoaderCircle, Trash2Icon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { ListPane, ListRow } from "@/components/play/ListPane";
 import { type StreamAction, StreamActions } from "@/components/play/StreamActions";
@@ -20,12 +20,15 @@ import {
   type HistoryRemoval,
   useHistory,
   useHistoryCount,
+  usePendingRemovals,
   useRemoveHistory,
+  withoutPending,
 } from "@/lib/play-history";
 import { useEngineScope } from "@/lib/scope";
 import { relativeTime } from "@/lib/stream-log";
 
 const plural = (count: number) => `${count} ${count === 1 ? "entry" : "entries"}`;
+const rowKey = (entry: HistoryEntry) => `${entry.engine}/${entry.network}/${entry.id}`;
 
 /**
  * Every stream the configured engines played, newest first, from the dashboard server's history
@@ -42,20 +45,52 @@ export function HistoryPane({
   const engines = useEngines().data?.engines ?? [];
   const { engine: selected } = useEngineScope();
   const remove = useRemoveHistory();
+  // Rows whose removal is still waiting for the server stay hidden, whatever a refetch says.
+  const pending = usePendingRemovals();
+  const visible = history.data ? withoutPending(history.data, pending) : [];
   const [confirming, setConfirming] = useState(false);
-  // What the last failed removal tried, for its message.
-  const [failed, setFailed] = useState<string | null>(null);
+  // The last failed removal: what it tried and why it failed.
+  const [failed, setFailed] = useState<{ what: string; message: string } | null>(null);
+  // Read by screen readers: what the last removal did.
+  const [announcement, setAnnouncement] = useState("");
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const clearRef = useRef<HTMLButtonElement>(null);
+  // Set when the dialog closes because Clear was confirmed, so focus goes to the heading.
+  const clearedRef = useRef(false);
   const now = Date.now();
   const error = history.error instanceof HistoryError ? history.error : null;
-  const selectedCount = selected
-    ? (history.data?.filter((entry) => entry.engine === selected.id).length ?? 0)
-    : 0;
 
   const count = useHistoryCount(selected?.id ?? null, confirming);
 
-  const run = (removal: HistoryRemoval, what: string) => {
+  const run = (removal: HistoryRemoval, what: string, done: string) => {
     setFailed(null);
-    remove.mutate(removal, { onError: () => setFailed(what) });
+    setAnnouncement("");
+    // `mutateAsync` settles once per call, even while another removal is in flight.
+    remove.mutateAsync(removal).then(
+      (outcome) =>
+        setAnnouncement(outcome === "missing" ? `${what} was no longer in the history` : done),
+      (reason: unknown) =>
+        setFailed({
+          what,
+          message: reason instanceof Error ? reason.message : "request failed",
+        }),
+    );
+  };
+
+  /**
+   * Moves focus off a row about to go: to the next row's remove button, else the previous
+   * row's, else the list heading.
+   */
+  const focusAfter = (index: number) => {
+    const neighbour = visible[index + 1] ?? visible[index - 1];
+    const key = neighbour ? rowKey(neighbour) : null;
+    const button = key
+      ? Array.from(
+          listRef.current?.querySelectorAll<HTMLButtonElement>("[data-history-remove]") ?? [],
+        ).find((item) => item.dataset.historyRemove === key)
+      : undefined;
+    (button ?? headingRef.current)?.focus();
   };
 
   return (
@@ -63,10 +98,12 @@ export function HistoryPane({
       title="History"
       label="Play history"
       testId="history"
+      headingRef={headingRef}
       description="Every stream the dashboard's engines played, whoever watched it, newest first."
       actions={
-        selected && selectedCount > 0 ? (
+        selected && !error?.unavailable ? (
           <Button
+            ref={clearRef}
             type="button"
             size="sm"
             variant="outline"
@@ -78,23 +115,41 @@ export function HistoryPane({
         ) : null
       }
     >
-      {failed && remove.error ? (
+      <p role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+      {failed ? (
         <p role="alert" className="break-words p-2 text-sm text-destructive">
-          Could not remove {failed}: {remove.error.message}
+          Could not remove {failed.what}: {failed.message}
         </p>
       ) : null}
       <AlertDialog open={confirming && selected !== null} onOpenChange={setConfirming}>
-        <AlertDialogContent>
+        <AlertDialogContent
+          onCloseAutoFocus={(event) => {
+            // The Clear button is not a dialog trigger, so Radix has nowhere to return focus.
+            event.preventDefault();
+            if (clearedRef.current) {
+              // The rows it cleared are gone: start from the list.
+              clearedRef.current = false;
+              headingRef.current?.focus();
+            } else {
+              clearRef.current?.focus();
+            }
+          }}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>Clear the history of {selected?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {count.data !== undefined
-                ? `This removes ${plural(count.data)} that ${selected?.name} played from the dashboard's history.`
-                : count.isError
-                  ? `This removes every entry that ${selected?.name} played from the dashboard's history.`
-                  : "Counting the entries…"}{" "}
-              Other engines keep theirs; streams still running are listed again when the dashboard
-              next reconnects to the engine.
+              {count.data === 0
+                ? `${selected?.name} has no entries in the dashboard's history, so there is nothing to clear.`
+                : count.data !== undefined
+                  ? `This removes ${plural(count.data)} that ${selected?.name} played from the dashboard's history.`
+                  : count.isError
+                    ? `This removes every entry that ${selected?.name} played from the dashboard's history.`
+                    : "Counting the entries…"}
+              {count.data === 0
+                ? null
+                : " Other engines keep theirs; streams still running are listed again when the dashboard next reconnects to the engine."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -102,13 +157,22 @@ export function HistoryPane({
             <Button
               type="button"
               variant="destructive"
-              disabled={count.isPending}
+              disabled={count.isPending || count.data === 0}
               onClick={() => {
+                if (!selected) return;
+                const cleared = count.data;
+                clearedRef.current = true;
                 setConfirming(false);
-                if (selected) run({ engine: selected.id }, `the history of ${selected.name}`);
+                run(
+                  { engine: selected.id },
+                  `the history of ${selected.name}`,
+                  cleared !== undefined
+                    ? `Cleared ${plural(cleared)} of ${selected.name}`
+                    : `Cleared the history of ${selected.name}`,
+                );
               }}
             >
-              {count.data !== undefined ? `Clear ${plural(count.data)}` : "Clear history"}
+              {count.data ? `Clear ${plural(count.data)}` : "Clear history"}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -124,17 +188,17 @@ export function HistoryPane({
             ? `History is off on the dashboard server: ${error.message}`
             : `History could not be loaded: ${error?.message ?? "request failed"}.`}
         </p>
-      ) : history.data.length === 0 ? (
+      ) : visible.length === 0 ? (
         <p className="p-2 text-sm text-muted-foreground">
           Nothing played yet. Streams appear here once an engine starts them.
         </p>
       ) : (
-        <ul aria-label="Played streams" className="flex min-w-0 flex-col">
-          {history.data.map((entry) => {
+        <ul ref={listRef} aria-label="Played streams" className="flex min-w-0 flex-col">
+          {visible.map((entry, index) => {
             const engine = engines.find((item) => item.id === entry.engine) ?? null;
             const title = entry.name ?? entry.id;
             return (
-              <ListRow key={`${entry.engine}/${entry.network}/${entry.id}`} testId="history-row">
+              <ListRow key={rowKey(entry)} testId="history-row">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium" title={title}>
                     {entry.name ?? "Unnamed stream"}
@@ -168,16 +232,19 @@ export function HistoryPane({
                     variant="ghost"
                     aria-label={`Remove ${title} from history`}
                     title="Remove from history"
+                    data-history-remove={rowKey(entry)}
                     className="px-2 text-muted-foreground hover:text-destructive"
-                    onClick={() =>
+                    onClick={() => {
+                      focusAfter(index);
                       run(
                         {
                           engine: entry.engine,
                           target: { network: entry.network, id: entry.id },
                         },
                         title,
-                      )
-                    }
+                        `Removed ${title}`,
+                      );
+                    }}
                   >
                     <Trash2Icon aria-hidden />
                   </Button>

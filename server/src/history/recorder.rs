@@ -25,7 +25,7 @@ use serde::Deserialize;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-use super::{Change, History, Sighting, now_ms};
+use super::{Change, History, Sighting, now_ms, valid_stream_part};
 use crate::config::Engine;
 use crate::config::store::{ConfigHandle, Snapshot};
 use crate::events::backoff::{self, Jitter};
@@ -229,6 +229,9 @@ impl Tracker {
                 let Ok(stream) = serde_json::from_slice::<StreamRef>(data) else {
                     return Vec::new();
                 };
+                if !recordable(&stream.network, &stream.id) {
+                    return Vec::new();
+                }
                 let key = (stream.network, stream.id);
                 let name = self.running.get(&key).cloned().flatten();
                 if !self.running.contains_key(&key) && self.running.len() < MAX_TRACKED {
@@ -250,7 +253,12 @@ impl Tracker {
                 self.seen_snapshot = true;
                 let mut changes = Vec::new();
                 let mut running = HashMap::with_capacity(snapshot.streams.len());
-                for stream in snapshot.streams.into_iter().take(MAX_TRACKED) {
+                for stream in snapshot
+                    .streams
+                    .into_iter()
+                    .filter(|s| recordable(&s.network, &s.id))
+                    .take(MAX_TRACKED)
+                {
                     let key = (stream.network, stream.id);
                     let name = stream
                         .metadata
@@ -281,6 +289,13 @@ impl Tracker {
             _ => Vec::new(),
         }
     }
+}
+
+/// Whether a stream can be stored. One whose id or network `DELETE /api/history` would refuse
+/// (too long, control characters) is skipped rather than truncated: a cut id would no longer
+/// name the engine's stream.
+fn recordable(network: &str, id: &str) -> bool {
+    valid_stream_part(network) && valid_stream_part(id)
 }
 
 /// `text` cut to at most [`MAX_NAME_BYTES`] on a character boundary.
@@ -394,6 +409,23 @@ mod tests {
             t.on_event("peer_joined", started().as_bytes(), 1)
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn streams_a_delete_would_refuse_are_not_recorded() {
+        let long = "a".repeat(super::super::MAX_STREAM_ID_LEN + 1);
+        let mut t = Tracker::new("home");
+        t.on_event("snapshot", br#"{"streams":[]}"#, 1);
+        for (network, id) in [("ace", long.as_str()), ("ace", "a\\nb"), ("", "x")] {
+            let event = format!(r#"{{"network":"{network}","id":"{id}"}}"#);
+            assert!(t.on_event("stream_started", event.as_bytes(), 2).is_empty());
+            let snapshot = format!(r#"{{"streams":[{{"network":"{network}","id":"{id}"}}]}}"#);
+            assert!(t.on_event("snapshot", snapshot.as_bytes(), 3).is_empty());
+        }
+        // The longest id a delete accepts is still recorded.
+        let longest = "a".repeat(super::super::MAX_STREAM_ID_LEN);
+        let event = format!(r#"{{"network":"ace","id":"{longest}"}}"#);
+        assert_eq!(t.on_event("stream_started", event.as_bytes(), 4).len(), 1);
     }
 
     #[test]

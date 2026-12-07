@@ -454,7 +454,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn history_delete_removes_one_entry() {
         let (router, history) = app_with_history();
-        // The id arrives percent-encoded, as the web's URLSearchParams sends it.
+        // The id arrives percent-encoded, as the web's encodeURIComponent sends it.
         let (status, response) = delete_history(
             router.clone(),
             "engine=home&network=ace&id=cid%3A0123456789abcdef0123456789abcdef01234567",
@@ -473,6 +473,38 @@ pub(crate) mod tests {
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(error_code(response).await, "not_found");
+    }
+
+    #[tokio::test]
+    async fn history_delete_removes_ids_with_spaces_and_the_longest_ids() {
+        use crate::history::{Change, Sighting, Store, sqlite::SqliteStore};
+        let longest = "a".repeat(256);
+        let mut store = SqliteStore::open_in_memory().unwrap();
+        let played = |id: &str, at_ms| {
+            Change::Played(Sighting {
+                engine: "home".to_owned(),
+                network: "ace".to_owned(),
+                id: id.to_owned(),
+                name: None,
+                at_ms,
+            })
+        };
+        store
+            .apply(&[played("a b", 1), played("a+b", 2), played(&longest, 3)])
+            .unwrap();
+        let history = History::new(Box::new(store));
+        let mut services = services(MemoryAssets::default());
+        services.history = history.clone();
+        let router = router(services);
+
+        let (status, _) = delete_history(router.clone(), "engine=home&network=ace&id=a%20b").await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, _) = delete_history(router.clone(), "engine=home&network=ace&id=a%2Bb").await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let query = format!("engine=home&network=ace&id={longest}");
+        let (status, _) = delete_history(router, &query).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert!(ids(&history, "home").await.is_empty());
     }
 
     #[tokio::test]

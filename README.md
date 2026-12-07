@@ -246,10 +246,12 @@ malformed query is `400 invalid_query`; history that is off or could not be open
 `503 history_unavailable` with the reason in `message`.
 
 `DELETE /api/history?engine=<id>&network=<network>&id=<stream>` removes one entry (the `id` is
-percent-encoded, for example `cid%3A0123456789abcdef0123456789abcdef01234567`; without `network`
-the id is removed on every network). `DELETE /api/history?engine=<id>` clears every entry of that
-engine. `engine` is required, so no request clears every engine at once, and it may name an engine
-that is no longer configured. Answers:
+percent-encoded, for example `cid%3A0123456789abcdef0123456789abcdef01234567`; a space is `%20`
+and a `+` stays a plus; without `network` the id is removed on every network). `id` and `network`
+are at most 256 bytes; the recorder skips streams whose id or network is longer or holds control
+characters, so every recorded entry can be removed. `DELETE /api/history?engine=<id>` clears
+every entry of that engine. `engine` is required, so no request clears every engine at once, and it
+may name an engine that is no longer configured. Answers:
 
 - `204` when done (clearing an engine with no entries is still `204`);
 - `404 not_found` when the named entry does not exist;
@@ -686,10 +688,11 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   [Play history](#play-history)), newest first, with its name, engine, when it was last played and
   how often, refreshed every 10 seconds. A row of an engine no longer configured keeps its place
   but has no actions. Each row has a remove button (its accessible name is "Remove <stream> from
-  history"), and **Clear history** beside the list header clears the selected engine's entries
-  after a confirmation that names the engine and how many entries go. The list updates at once and
-  refetches afterwards; a removal the server refuses comes back with the reason shown above the
-  list.
+  history"), and **Clear history** beside the list header (shown whenever an engine is selected)
+  clears that engine's entries after a confirmation that names the engine and how many entries
+  go. Focus moves to the next row after a removal, and to the list heading after a clear. The list
+  updates at once and refetches afterwards; a removal the server refuses comes back with the
+  reason shown above the list.
 - **Now playing** (`/watch`): the stream playing in the browser, with its name, its engine and the
   docked player. Every Watch in browser (Play, its history, Search, the Overview's Play)
   opens it. Leaving it moves the player into the pop-up; coming back (the Now playing entry, or
@@ -776,8 +779,8 @@ OUTPACE_MEDIA_CORS_ORIGINS=https://dash.example.com
 
 There is no authentication yet. Anyone who can reach the dashboard can control every
 configured engine through the proxy: stop streams, start broadcasts, cast, and see viewer
-addresses. They can also remove the dashboard's play history. They cannot add engines or change where the dashboard connects. Keep it on loopback
-or a trusted network.
+addresses. They can also remove the dashboard's play history. They cannot add engines or change
+where the dashboard connects. Keep it on loopback or a trusted network.
 
 The dashboard protects itself against other web pages open in the same browser:
 
@@ -793,8 +796,8 @@ The dashboard protects itself against other web pages open in the same browser:
   names explicitly. These are the same rules as the engine's `OUTPACE_ALLOWED_HOSTS` and
   `OUTPACE_HOST_CHECK`.
 - **Cross-site requests.** Proxied `POST`, `PUT` and `DELETE` requests, and `DELETE
-  /api/history`, must come from the dashboard's own origin (see [Engine proxy](#engine-proxy)). The engine's own cross-site check
-  cannot help here, because the proxy does not forward `Origin`.
+  /api/history`, must come from the dashboard's own origin (see [Engine proxy](#engine-proxy)).
+  The engine's own cross-site check cannot help here, because the proxy does not forward `Origin`.
 - **No open proxy.** Only configured engines, only native engine routes, never a redirect to
   another host. Engine URLs with `.`, `..`, empty or encoded-dot segments in their path are
   rejected when the config is loaded.

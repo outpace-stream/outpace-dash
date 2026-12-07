@@ -3,7 +3,7 @@
  * played, recorded from the engines' event feeds, most recently played first. Entries are removed
  * one at a time or cleared per engine with `DELETE /api/history`.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 
 export interface HistoryEntry {
   engine: string;
@@ -81,13 +81,17 @@ export interface HistoryRemoval {
   target?: { network: string; id: string };
 }
 
+/**
+ * The `DELETE` URL for `removal`. Parts are encoded with `encodeURIComponent`, not
+ * URLSearchParams: the server keeps `+` literal, so a space must travel as `%20`.
+ */
 export function historyDeleteUrl({ engine, target }: HistoryRemoval): string {
-  const params = new URLSearchParams({ engine });
+  const parts = [`engine=${encodeURIComponent(engine)}`];
   if (target) {
-    params.set("network", target.network);
-    params.set("id", target.id);
+    parts.push(`network=${encodeURIComponent(target.network)}`);
+    parts.push(`id=${encodeURIComponent(target.id)}`);
   }
-  return `/api/history?${params}`;
+  return `/api/history?${parts.join("&")}`;
 }
 
 /** `entries` without the ones `removal` names. */
@@ -102,36 +106,72 @@ export function withoutRemoved(
   );
 }
 
-/** Removes entries on the server. An entry that is already gone (404) counts as removed. */
-export async function deleteHistory(removal: HistoryRemoval): Promise<void> {
+/**
+ * What a removal did: `removed`, or `missing` when the server had no such entry (a single-row
+ * delete answered 404), so the list on screen was out of date.
+ */
+export type RemovalOutcome = "removed" | "missing";
+
+/** Removes entries on the server. */
+export async function deleteHistory(removal: HistoryRemoval): Promise<RemovalOutcome> {
   const response = await fetch(historyDeleteUrl(removal), {
     method: "DELETE",
     headers: { Accept: "application/json" },
   });
-  if (response.ok || (response.status === 404 && removal.target)) return;
+  if (response.ok) return "removed";
+  if (response.status === 404 && removal.target) return "missing";
   throw await failure(response);
 }
 
+export const REMOVE_HISTORY_KEY = [...HISTORY_KEY, "remove"] as const;
+
 /**
- * Removes history entries optimistically: the list drops them at once, comes back if the server
- * refuses, and refetches either way.
+ * Removes history entries. The cached list keeps a row until the server confirms; meanwhile
+ * {@link usePendingRemovals} hides every pending removal, so a refetch or another removal cannot
+ * bring the row back, and a refused removal reappears by itself. The list refetches once the
+ * last removal settles, or at once when the server had no such entry.
  */
 export function useRemoveHistory() {
   const client = useQueryClient();
   return useMutation({
+    mutationKey: REMOVE_HISTORY_KEY,
     mutationFn: deleteHistory,
-    onMutate: async (removal) => {
-      // A refetch in flight would overwrite the optimistic list.
-      await client.cancelQueries({ queryKey: HISTORY_KEY });
-      const previous = client.getQueryData<HistoryEntry[]>(HISTORY_KEY);
-      if (previous) client.setQueryData(HISTORY_KEY, withoutRemoved(previous, removal));
-      return { previous };
+    onSuccess: async (_outcome, removal) => {
+      // A refetch in flight may have read the row before the server removed it.
+      await client.cancelQueries({ queryKey: HISTORY_KEY, exact: true });
+      client.setQueryData<HistoryEntry[]>(
+        HISTORY_KEY,
+        (current) => current && withoutRemoved(current, removal),
+      );
     },
-    onError: (_error, _removal, context) => {
-      if (context?.previous) client.setQueryData(HISTORY_KEY, context.previous);
+    onSettled: (outcome) => {
+      // This mutation still counts as one in flight.
+      const last = client.isMutating({ mutationKey: REMOVE_HISTORY_KEY }) === 1;
+      if (last || outcome === "missing") {
+        // Not awaited: the mutation leaves the pending state at once.
+        void client.invalidateQueries({ queryKey: HISTORY_KEY });
+      }
     },
-    onSettled: () => client.invalidateQueries({ queryKey: HISTORY_KEY }),
   });
+}
+
+/** The removals still waiting for the server. */
+export function usePendingRemovals(): HistoryRemoval[] {
+  return useMutationState({
+    filters: { mutationKey: REMOVE_HISTORY_KEY, status: "pending" },
+    select: (mutation) => mutation.state.variables as HistoryRemoval,
+  });
+}
+
+/** `entries` without every pending removal. */
+export function withoutPending(
+  entries: readonly HistoryEntry[],
+  pending: readonly HistoryRemoval[],
+): HistoryEntry[] {
+  return pending.reduce<HistoryEntry[]>(
+    (rest, removal) => withoutRemoved(rest, removal),
+    entries.slice(),
+  );
 }
 
 /** The history, refreshed while the list is on screen. */

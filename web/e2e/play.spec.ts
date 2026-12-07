@@ -207,9 +207,9 @@ for (const viewport of viewports) {
       await expectNoHorizontalOverflow(page);
       await dialog.getByRole("button", { name: "Clear 1 entry" }).click();
       await expect(dialog).toBeHidden();
-      // The NAS entry stays; nothing of the home engine is left to clear.
+      // The NAS entry stays; focus starts again from the list heading.
       await expect(rows).toHaveCount(1);
-      await expect(history.getByRole("button", { name: "Clear history" })).toHaveCount(0);
+      await expect(history.getByRole("heading", { name: "History" })).toBeFocused();
       await expectNoHorizontalOverflow(page);
     });
 
