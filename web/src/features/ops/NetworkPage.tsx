@@ -360,7 +360,8 @@ function EngineNetwork({ engineId }: { engineId: string }) {
     summary.isError && (summary.error as { kind?: string }).kind === "unsupported";
 
   return (
-    <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
+    // Cards flow down columns (masonry-like) so short cards do not leave gaps beside tall ones.
+    <div className="min-w-0 gap-4 lg:columns-2 2xl:columns-3 [&>*]:mb-4 [&>*]:break-inside-avoid [&>*:last-child]:mb-0">
       <PolicyCard engineId={engineId} />
       {summary.isPending ? (
         <SectionCard title="Listen addresses">

@@ -28,7 +28,7 @@ function FieldGroup({ title, fields }: { title: string; fields: Field[] }) {
         {title}
       </h3>
       {/* Labels keep at least 7rem; long values truncate (with a title) instead of squeezing them. */}
-      <dl className="grid grid-cols-[minmax(7rem,1fr)_minmax(0,auto)] gap-x-3 gap-y-1 text-sm">
+      <dl className="grid grid-cols-[minmax(7rem,1fr)_minmax(0,auto)] gap-x-3 gap-y-0.5 text-sm">
         {fields.map((field) => (
           <div key={field.label} className="contents">
             <dt className="min-w-0 break-words text-muted-foreground">{field.label}</dt>
@@ -70,7 +70,8 @@ function Overview({ row }: { row: StreamRow }) {
   const metadata = status.metadata ?? row.entry.metadata;
   const failure = status.error;
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    // Columns follow the panel's width (not the window's), so the sheet and the split both fit.
+    <div className="@container flex min-w-0 flex-col gap-3">
       {failure ? (
         <div
           data-testid="stream-failure"
@@ -84,7 +85,7 @@ function Overview({ row }: { row: StreamRow }) {
           ) : null}
         </div>
       ) : null}
-      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-x-6 gap-y-4 @xl:grid-cols-2 @4xl:grid-cols-4">
         <FieldGroup
           title="Session"
           fields={[
@@ -259,6 +260,10 @@ const LogTab = lazy(() =>
   loadDetailTab("Log", () => import("@/components/streams/LogTab").then((module) => module.LogTab)),
 );
 
+/** A tab panel that scrolls inside a filled detail; the inset ring shows keyboard focus. */
+const PANEL_FILL =
+  "min-h-0 flex-auto overflow-y-auto rounded-md focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset";
+
 /** Tab triggers: tighter below `sm`, and a fixed height so a wrapped row stays even. */
 const TRIGGER = "h-7 px-1.5 text-[13px] sm:px-3 sm:text-sm";
 
@@ -343,6 +348,7 @@ export function StreamDetail({
   onKill,
   onCast,
   headerActions = true,
+  fill = false,
 }: {
   row: StreamRow;
   showEngine: boolean;
@@ -350,10 +356,16 @@ export function StreamDetail({
   /** Opens the cast picker; left out when the engine reports casting off. */
   onCast?: () => void;
   headerActions?: boolean;
+  /**
+   * Fills a parent of bounded height: the header and tab row stay put and only the active tab's
+   * content scrolls (the tab panel is focusable and labelled by its tab).
+   */
+  fill?: boolean;
 }) {
   const name = streamName(row.entry, row.status);
+  const panel = fill ? PANEL_FILL : undefined;
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <div className={cn("flex min-w-0 flex-col gap-3", fill && "min-h-0 flex-auto")}>
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-2">
@@ -369,9 +381,9 @@ export function StreamDetail({
           <StreamActions name={name} stream={row.entry} onKill={onKill} onCast={onCast} labels />
         ) : null}
       </div>
-      <Tabs defaultValue="overview">
+      <Tabs defaultValue="overview" className={fill ? "min-h-0 flex-auto" : undefined}>
         {/* Five tabs do not fit a phone sheet in one row at full padding: tighter, then wrap. */}
-        <TabsList className="h-auto min-h-9 flex-wrap">
+        <TabsList className="h-auto min-h-9 shrink-0 flex-wrap">
           <TabsTrigger className={TRIGGER} value="overview">
             Overview
           </TabsTrigger>
@@ -394,28 +406,28 @@ export function StreamDetail({
             Log
           </TabsTrigger>
         </TabsList>
-        <TabsContent value="overview">
+        <TabsContent value="overview" className={panel}>
           <Overview row={row} />
         </TabsContent>
-        <TabsContent value="viewers">
+        <TabsContent value="viewers" className={panel}>
           <Viewers row={row} />
         </TabsContent>
-        <TabsContent value="peers">
+        <TabsContent value="peers" className={panel}>
           <Suspense fallback={<Loading what="peers" />}>
             <PeersTab row={row} />
           </Suspense>
         </TabsContent>
-        <TabsContent value="charts">
+        <TabsContent value="charts" className={panel}>
           <Suspense fallback={<Loading what="charts" />}>
             <ChartsTab row={row} />
           </Suspense>
         </TabsContent>
-        <TabsContent value="pieces">
+        <TabsContent value="pieces" className={panel}>
           <Suspense fallback={<Loading what="pieces" />}>
             <PiecesTab row={row} />
           </Suspense>
         </TabsContent>
-        <TabsContent value="log">
+        <TabsContent value="log" className={panel}>
           <Suspense fallback={<Loading what="log" />}>
             <LogTab row={row} />
           </Suspense>

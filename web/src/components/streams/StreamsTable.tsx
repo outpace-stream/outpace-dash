@@ -68,9 +68,12 @@ export function StreamsTable({
   canCast?: (row: StreamRow) => boolean;
 }) {
   return (
-    <div className="overflow-hidden rounded-xl border bg-card">
+    // Framed and scrolled by the split's table pane (StreamsSplit). The header stays in view while
+    // rows scroll: it sits above the rows' action buttons (z-10) and draws its rule as a shadow,
+    // because a sticky header's own border scrolls away with border-collapse.
+    <div>
       <table aria-label="Streams" className="w-full table-fixed border-collapse text-xs">
-        <thead className="border-b">
+        <thead className="sticky top-0 z-20 bg-card shadow-[inset_0_-1px_0_var(--color-border)]">
           <tr>
             <th scope="col" className={th}>
               Stream

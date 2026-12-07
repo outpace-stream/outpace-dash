@@ -89,19 +89,23 @@ export function Sparkline({ values: samples }: { values: (number | null)[] }) {
   );
 }
 
-/** Engine totals: 2x2 on a phone, three across on tablets, six across on desktop. */
+/**
+ * Engine totals: 2x2 on a phone, three across on tablets, six across on desktop. Where the page
+ * scrolls in the main area (tablets) the strip sticks to its top; on desktop it sits above the
+ * split, which scrolls instead.
+ */
 export function TotalsStrip({ totals = placeholderTotals }: { totals?: Total[] }) {
   return (
     <section
       aria-label="Totals"
-      className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 xl:grid-cols-6"
+      className="grid shrink-0 grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 md:max-xl:sticky md:max-xl:top-0 md:max-xl:z-20 md:max-xl:-my-2 md:max-xl:bg-background md:max-xl:py-2 xl:grid-cols-6"
     >
       {totals.map((total) => (
         <div
           key={total.key}
           data-total={total.key}
           className={cn(
-            "min-w-0 rounded-xl border bg-card px-3 py-2.5",
+            "min-w-0 rounded-xl border bg-card px-3 py-2.5 xl:py-2",
             !total.phone && "hidden sm:block",
           )}
         >
@@ -109,7 +113,7 @@ export function TotalsStrip({ totals = placeholderTotals }: { totals?: Total[] }
           <div className="mt-0.5 flex min-w-0 items-baseline gap-1.5">
             <span
               className={cn(
-                "truncate text-lg font-semibold tabular-nums",
+                "truncate text-lg font-semibold tabular-nums xl:text-base",
                 total.value === null && "text-muted-foreground",
               )}
             >

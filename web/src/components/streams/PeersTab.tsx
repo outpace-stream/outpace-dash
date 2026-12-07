@@ -150,10 +150,12 @@ function PeersTable({
 }) {
   return (
     // Columns drop by priority as the container narrows (see `Column.show`); long text truncates
-    // with a title. The scroll container is a last resort and never scrolls the page.
-    <div className="@container overflow-x-auto rounded-lg border">
+    // with a title. Sideways scrolling is a last resort and never scrolls the page. Vertically the
+    // wrapper scrolls inside the detail's tab panel with the header kept in view (its rule is a
+    // shadow, because a sticky header's own border scrolls away with border-collapse).
+    <div className="@container max-h-full min-h-0 overflow-auto rounded-lg border">
       <table aria-label="Peers" className="w-full border-collapse text-xs">
-        <thead className="border-b">
+        <thead className="sticky top-0 z-10 bg-card shadow-[inset_0_-1px_0_var(--color-border)]">
           <tr>
             {COLUMNS.slice(0, 2).map((column) => (
               <SortHeader key={column.key} column={column} sort={sort} onSort={onSort} />
@@ -377,11 +379,15 @@ export function PeersTab({ row }: { row: StreamRow }) {
   }
   const hidden = peers.every((peer) => peer.address === null);
   return (
-    <div className="flex min-w-0 flex-col gap-2" data-peer-count={peers.length}>
+    // On desktop the table fills the tab panel's height and scrolls itself, so its header stays.
+    <div
+      className="flex min-w-0 flex-col gap-2 xl:h-full xl:min-h-0"
+      data-peer-count={peers.length}
+    >
       {query.error ? (
         <p className="text-xs text-warning">Last refresh failed: {query.error.message}</p>
       ) : null}
-      <div className="hidden xl:block">
+      <div className="hidden min-h-0 xl:flex xl:flex-col">
         <PeersTable peers={peers} sort={sort} onSort={(key) => setSort(nextSort(sort, key))} />
       </div>
       <div className="flex min-w-0 flex-col gap-2 xl:hidden">

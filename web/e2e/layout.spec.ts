@@ -392,15 +392,22 @@ test.describe("streams monitor", () => {
 test.describe("desktop shell", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test("the sidebar stays in view on a long page", async ({ page }) => {
-    await page.goto("/streams?engine=home");
-    await expect(page.getByRole("region", { name: "Stream detail" })).toBeVisible();
-    // Make sure the page is taller than the viewport, then scroll to the bottom.
-    await page.evaluate(() => {
-      document.getElementById("main")?.style.setProperty("min-height", "3000px");
-      window.scrollTo(0, document.documentElement.scrollHeight);
+  test("the main area scrolls a long page while the sidebar stays in view", async ({ page }) => {
+    await page.goto("/engine?engine=home");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    // Make sure the page is taller than the viewport, then scroll the main area to the bottom.
+    const scrolled = await page.evaluate(() => {
+      const main = document.getElementById("main") as HTMLElement;
+      const filler = document.createElement("div");
+      // The main area is a flex column: keep the filler from shrinking to fit.
+      filler.style.flex = "none";
+      filler.style.height = "3000px";
+      main.append(filler);
+      main.scrollTop = main.scrollHeight;
+      return { main: main.scrollTop, window: window.scrollY };
     });
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+    expect(scrolled.main).toBeGreaterThan(1000);
+    expect(scrolled.window).toBe(0);
     const box = await page
       .locator("aside")
       .first()
@@ -418,6 +425,171 @@ test.describe("desktop shell", () => {
     await expect(page.locator('[data-total="download"] svg[data-sparkline]')).toBeVisible({
       timeout: 10_000,
     });
+  });
+});
+
+test.describe("streams page fits the viewport", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  /** Vertical scroll metrics of the document, the main area and an element. */
+  async function scrollOf(page: Page, selector?: string) {
+    return page.evaluate((target) => {
+      const doc = document.scrollingElement as HTMLElement;
+      const main = document.getElementById("main") as HTMLElement;
+      const element = target ? (document.querySelector(target) as HTMLElement | null) : null;
+      return {
+        doc: { scroll: doc.scrollHeight, client: window.innerHeight, top: doc.scrollTop },
+        main: { scroll: main.scrollHeight, client: main.clientHeight, top: main.scrollTop },
+        element: element
+          ? { scroll: element.scrollHeight, client: element.clientHeight, top: element.scrollTop }
+          : null,
+      };
+    }, selector);
+  }
+
+  test("1280x800: table and detail tabs show without page scrolling", async ({ page }) => {
+    await page.goto("/streams");
+    const detail = page.getByRole("region", { name: "Stream detail" });
+    await expect(page.getByRole("table", { name: "Streams" }).getByRole("row")).not.toHaveCount(0);
+    await expect(detail.getByRole("tab", { name: "Overview" })).toBeVisible();
+    const metrics = await scrollOf(page);
+    expect(metrics.doc.scroll).toBeLessThanOrEqual(metrics.doc.client);
+    expect(metrics.main.scroll).toBeLessThanOrEqual(metrics.main.client);
+    const tabs = await detail.getByRole("tablist").boundingBox();
+    expect((tabs?.y ?? Infinity) + (tabs?.height ?? 0)).toBeLessThanOrEqual(800);
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test("the detail tab scrolls inside its panel", async ({ page }) => {
+    await page.goto("/streams?engine=home");
+    const detail = page.getByRole("region", { name: "Stream detail" });
+    await detail.getByRole("tab", { name: "Log" }).click();
+    await expect(
+      detail.getByRole("list", { name: "Stream log" }).getByRole("listitem"),
+    ).not.toHaveCount(0);
+    const panel = detail.getByRole("tabpanel");
+    await panel.evaluate((element) => element.setAttribute("data-e2e", "panel"));
+    const before = await scrollOf(page, '[data-e2e="panel"]');
+    expect(before.element?.scroll).toBeGreaterThan(before.element?.client ?? Infinity);
+    // Keyboard users scroll the focused panel.
+    await panel.focus();
+    await page.keyboard.press("End");
+    await expect
+      .poll(async () => (await scrollOf(page, '[data-e2e="panel"]')).element?.top)
+      .toBeGreaterThan(0);
+    const after = await scrollOf(page, '[data-e2e="panel"]');
+    expect(after.main.top).toBe(0);
+    expect(after.doc.top).toBe(0);
+    expect(after.main.scroll).toBeLessThanOrEqual(after.main.client);
+  });
+
+  test("the separator resizes the table pane, which then scrolls, and is remembered", async ({
+    page,
+  }) => {
+    await page.goto("/streams?engine=home");
+    const separator = page.getByRole("separator", { name: "Resize the streams table" });
+    await expect(separator).toHaveAttribute("aria-valuenow", "40");
+    const pane = page.getByRole("region", { name: "Streams table" });
+    await expect(pane.getByRole("row")).toHaveCount(4);
+    await separator.focus();
+    // Steps start from the reported value, also from the default.
+    await page.keyboard.press("ArrowDown");
+    await expect(separator).toHaveAttribute("aria-valuenow", "45");
+    await page.keyboard.press("Home");
+    await expect(separator).toHaveAttribute("aria-valuenow", "15");
+    await pane.evaluate((element) => element.setAttribute("data-e2e", "pane"));
+    const shrunk = await scrollOf(page, '[data-e2e="pane"]');
+    expect(shrunk.element?.scroll).toBeGreaterThan(shrunk.element?.client ?? Infinity);
+    await pane.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    expect((await scrollOf(page, '[data-e2e="pane"]')).element?.top).toBeGreaterThan(0);
+    // The header row stays in view while the rows scroll under it.
+    const header = await pane.getByRole("columnheader", { name: "Stream" }).boundingBox();
+    const box = await pane.boundingBox();
+    expect(header?.y ?? 0).toBeGreaterThanOrEqual((box?.y ?? 0) - 1);
+    expect(shrunk.main.scroll).toBeLessThanOrEqual(shrunk.main.client);
+    await page.keyboard.press("ArrowDown");
+    await expect(separator).toHaveAttribute("aria-valuenow", "20");
+    await page.reload();
+    await expect(page.getByRole("separator", { name: "Resize the streams table" })).toHaveAttribute(
+      "aria-valuenow",
+      "20",
+    );
+  });
+
+  for (const size of [
+    { width: 1280, height: 600 },
+    { width: 1440, height: 500 },
+  ]) {
+    test(`${size.width}x${size.height}: no page scroll at the default and the largest split`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(size);
+      await page.goto("/streams");
+      const detail = page.getByRole("region", { name: "Stream detail" });
+      await expect(detail.getByRole("tab", { name: "Overview" })).toBeVisible();
+      const separator = page.getByRole("separator", { name: "Resize the streams table" });
+      for (const key of [null, "End"]) {
+        if (key) {
+          await separator.focus();
+          await page.keyboard.press(key);
+          await expect(separator).toHaveAttribute("aria-valuenow", "70");
+        }
+        const metrics = await scrollOf(page);
+        expect(metrics.doc.scroll).toBeLessThanOrEqual(metrics.doc.client);
+        expect(metrics.main.scroll).toBeLessThanOrEqual(metrics.main.client);
+        const tabs = await detail.getByRole("tablist").boundingBox();
+        expect((tabs?.y ?? Infinity) + (tabs?.height ?? 0)).toBeLessThanOrEqual(size.height);
+      }
+    });
+  }
+
+  test("the peers table scrolls under its header inside the tab", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await page.goto("/streams?engine=home");
+    const detail = page.getByRole("region", { name: "Stream detail" });
+    await detail.getByRole("tab", { name: /Peers/ }).click();
+    const table = detail.getByRole("table", { name: "Peers" });
+    await expect(table.getByRole("row")).toHaveCount(7);
+    const wrapper = await table.evaluate((element) => {
+      const box = element.parentElement as HTMLElement;
+      box.scrollTop = box.scrollHeight;
+      return {
+        scroll: box.scrollHeight,
+        client: box.clientHeight,
+        top: box.scrollTop,
+        y: box.getBoundingClientRect().top,
+      };
+    });
+    expect(wrapper.scroll).toBeGreaterThan(wrapper.client);
+    expect(wrapper.top).toBeGreaterThan(0);
+    const header = await table.getByRole("columnheader", { name: "Peer" }).boundingBox();
+    expect(header?.y ?? 0).toBeGreaterThanOrEqual(wrapper.y - 1);
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test("phone 360px: the sheet has one scroller, its tab content", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.goto("/streams?engine=home");
+    await page
+      .getByRole("list", { name: "Streams" })
+      .getByRole("button", { name: /^Synthetic channel A/ })
+      .click();
+    const sheet = page.getByRole("dialog", { name: "Stream detail" });
+    const panel = sheet.getByRole("tabpanel");
+    await expect(panel).toBeVisible();
+    const sizes = await sheet.evaluate((element) => {
+      const tabpanel = element.querySelector('[role="tabpanel"]') as HTMLElement;
+      return {
+        sheet: { scroll: element.scrollHeight, client: element.clientHeight },
+        panel: { scroll: tabpanel.scrollHeight, client: tabpanel.clientHeight },
+      };
+    });
+    expect(sizes.sheet.scroll).toBeLessThanOrEqual(sizes.sheet.client);
+    expect(sizes.panel.scroll).toBeGreaterThan(sizes.panel.client);
+    await expect(sheet.getByRole("button", { name: /Kill/ })).toBeInViewport();
+    await expectNoHorizontalOverflow(page);
   });
 });
 
