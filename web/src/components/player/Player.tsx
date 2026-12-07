@@ -564,6 +564,7 @@ export function Player({
               size="icon"
               variant="ghost"
               aria-label="Pop out player"
+              data-player-action="pop-out"
               title="Pop out: keep playing while you browse"
               onClick={onPopOut}
             >

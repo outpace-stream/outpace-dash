@@ -48,7 +48,7 @@ describe("player controller state", () => {
     const left = playerReducer(docked, { type: "unslot", element: slot });
     expect(playerMode(left)).toBe("popup");
     expect(left.current?.token).toBe(docked.current?.token);
-    // Coming back to the page docks it again.
+    // A slot alone docks it (the shell pops it out when the viewer leaves the Play page).
     expect(playerMode(playerReducer(left, { type: "slot", element: slot }))).toBe("inline");
   });
 
@@ -64,7 +64,7 @@ describe("player controller state", () => {
     expect(state.slot).toBe(second);
   });
 
-  it("pops out and docks while the slot stays mounted; leaving forgets Pop out", () => {
+  it("stays popped out across the slot unmounting and remounting until docked or played", () => {
     const slot = document.createElement("div");
     const popped = run(
       { type: "play", request },
@@ -73,8 +73,17 @@ describe("player controller state", () => {
     );
     expect(playerMode(popped)).toBe("popup");
     expect(playerMode(playerReducer(popped, { type: "dock" }))).toBe("inline");
-    const left = playerReducer(popped, { type: "unslot", element: slot });
-    expect(playerMode(playerReducer(left, { type: "slot", element: slot }))).toBe("inline");
+    const back = run(
+      { type: "play", request },
+      { type: "slot", element: slot },
+      { type: "popOut" },
+      { type: "unslot", element: slot },
+      { type: "slot", element: slot },
+    );
+    expect(playerMode(back)).toBe("popup");
+    expect(playerMode(playerReducer(back, { type: "dock" }))).toBe("inline");
+    expect(playerMode(playerReducer(back, { type: "play", request }))).toBe("inline");
+    expect(playerReducer(back, { type: "play", request }).current?.token).toBe(back.current?.token);
   });
 
   it("keeps the same stream and replaces another one", () => {
@@ -111,10 +120,15 @@ describe("pop-up placement", () => {
   it("clamps a drag to the free area", () => {
     expect(clampPoint({ left: -50, top: 900 }, size, phone)).toEqual({ left: 12, top: 476 });
     expect(clampPoint({ left: 5000, top: -10 }, size, desktop)).toEqual({ left: 968, top: 12 });
-    // Too big to fit: the top-left edge stays on screen.
+    // Too tall for the free area: the tab bar stays uncovered, the top bar may be overlapped.
+    expect(clampPoint({ left: 40, top: 40 }, { width: 300, height: 640 }, phone)).toEqual({
+      left: 40,
+      top: 36,
+    });
+    // Taller than the viewport: the top edge stays on screen.
     expect(clampPoint({ left: 40, top: 40 }, { width: 400, height: 900 }, phone)).toEqual({
       left: 12,
-      top: 64,
+      top: 0,
     });
   });
 

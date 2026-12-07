@@ -22,7 +22,11 @@ export interface PlayerState {
   current: CurrentStream | null;
   /** The mounted inline slot, if a page shows one. */
   slot: HTMLElement | null;
-  /** The viewer popped the player out while its slot is still mounted. */
+  /**
+   * The player stays in the pop-up even where a slot is mounted: after Pop out, and after leaving
+   * the Play page, so coming back to it does not re-open the (phone full-screen) inline player.
+   * Expand and starting playback dock it again.
+   */
   poppedOut: boolean;
   nextToken: number;
 }
@@ -72,8 +76,7 @@ export function playerReducer(state: PlayerState, action: PlayerAction): PlayerS
     case "slot":
       return state.slot === action.element ? state : { ...state, slot: action.element };
     case "unslot":
-      // Leaving the page forgets Pop out: coming back docks the player again.
-      return state.slot === action.element ? { ...state, slot: null, poppedOut: false } : state;
+      return state.slot === action.element ? { ...state, slot: null } : state;
     case "popOut":
       return state.current ? { ...state, poppedOut: true } : state;
     case "dock":

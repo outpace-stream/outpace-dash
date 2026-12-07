@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { Expand, GripVertical, Maximize2, Square, Volume2, VolumeX, X } from "lucide-react";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { CornerUpLeft, GripVertical, Maximize, Square, Volume2, VolumeX, X } from "lucide-react";
 import {
   type KeyboardEvent,
   type PointerEvent,
@@ -96,6 +96,7 @@ export default function PlayerHost() {
   const { state, mode, close, popOut, dock, parkRef, returnFocusRef } = controller;
   const current = state.current;
   const navigate = useNavigate();
+  const pathname = useRouterState({ select: (router) => router.location.pathname });
   const queryClient = useQueryClient();
   const [container] = useState(() => {
     const element = document.createElement("div");
@@ -113,6 +114,8 @@ export default function PlayerHost() {
   const [dragging, setDragging] = useState(false);
   const dragRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const focusHandleRef = useRef(false);
+  /** Set by Expand: once docked, focus goes to the inline player's Pop out button. */
+  const focusDockedRef = useRef(false);
   const [confirmStop, setConfirmStop] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [stopError, setStopError] = useState<string | null>(null);
@@ -125,7 +128,10 @@ export default function PlayerHost() {
     if (target && container.parentNode !== target) moveInto(target, container);
   }, [mode, state.slot, container]);
 
-  useLayoutEffect(() => {
+  // Passive, not layout: React tears down layout effects when a Suspense boundary above hides
+  // its content, and removing the container then would detach (and pause) the video. Passive
+  // effect cleanups run only when the host really unmounts.
+  useEffect(() => {
     parkRef.current = (from) => {
       const body = bodyRef.current;
       if (body && container.parentNode === from) moveInto(body, container);
@@ -135,6 +141,16 @@ export default function PlayerHost() {
       container.remove();
     };
   }, [parkRef, container]);
+
+  // Leaving the Play page pops the player out, and it stays out when the viewer comes back, until
+  // Expand or a new Play docks it. Only the move away counts, so Expand can dock it before its
+  // navigation to the Play page lands.
+  const lastPathRef = useRef<string | null>(null);
+  useEffect(() => {
+    const previous = lastPathRef.current;
+    lastPathRef.current = pathname;
+    if (pathname !== "/play" && (previous === null || previous === "/play")) popOut();
+  }, [pathname, popOut]);
 
   const place = useCallback(() => {
     const frame = frameRef.current;
@@ -157,11 +173,17 @@ export default function PlayerHost() {
     };
   }, [popup, place]);
 
-  // After Pop out, focus moves to the pop-up (after the player's own focus restore).
+  // After Pop out, focus moves to the pop-up; after Expand, to the docked player. These run
+  // after the player's own focus handling (child effects run first).
   useEffect(() => {
-    if (popup && focusHandleRef.current) handleRef.current?.focus();
-    focusHandleRef.current = false;
-  }, [popup]);
+    if (popup && focusHandleRef.current) {
+      focusHandleRef.current = false;
+      handleRef.current?.focus();
+    } else if (!popup && focusDockedRef.current) {
+      focusDockedRef.current = false;
+      container.querySelector<HTMLElement>('[data-player-action="pop-out"]')?.focus();
+    }
+  }, [popup, container]);
 
   useEffect(() => {
     if (!video) return;
@@ -175,6 +197,12 @@ export default function PlayerHost() {
   const title = heading ?? current.title ?? current.selector;
 
   const focusMain = () => document.getElementById("main")?.focus();
+  /** After Close or Stop: the control that started playback when it is still there, else main. */
+  const returnFocus = () => {
+    const target = returnFocusRef.current?.() ?? null;
+    if (target?.isConnected) target.focus();
+    else focusMain();
+  };
 
   const onPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
     const frame = frameRef.current;
@@ -233,12 +261,14 @@ export default function PlayerHost() {
   };
 
   const expand = () => {
-    if (state.slot) dock();
-    else void navigate({ to: "/play" });
+    focusDockedRef.current = true;
+    dock();
+    if (!state.slot) void navigate({ to: "/play" });
   };
   const closePlayer = () => {
+    // Focus moves first, while the player's controls are still there to leave from.
+    returnFocus();
     close();
-    focusMain();
   };
   const toggleMute = () => {
     if (video) video.muted = !video.muted;
@@ -279,7 +309,7 @@ export default function PlayerHost() {
           selector={current.selector}
           title={current.title}
           variant={popup ? "popup" : "inline"}
-          onClose={close}
+          onClose={closePlayer}
           onPopOut={() => {
             focusHandleRef.current = true;
             popOut();
@@ -298,12 +328,13 @@ export default function PlayerHost() {
         hidden={!popup}
         onKeyDown={onFrameKeyDown}
         className={cn(
-          "fixed z-40 w-[min(22rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border bg-card text-card-foreground shadow-2xl",
+          "fixed z-40 w-[min(22rem,calc(100vw-1.5rem),max(16rem,calc((100dvh-14rem)*16/9)))] flex-col overflow-hidden rounded-xl border bg-card text-card-foreground shadow-2xl",
           popup ? "flex" : "hidden",
           !dragging && "motion-safe:transition-[left,top] motion-safe:duration-200",
         )}
       >
-        <div className="flex min-w-0 items-center gap-1 border-b py-1 pr-1 pl-1">
+        {/* On touch screens the buttons get 44 px targets on a row of their own. */}
+        <div className="flex min-w-0 items-center gap-1 border-b p-1 pointer-coarse:flex-wrap pointer-coarse:justify-between">
           <button
             ref={handleRef}
             type="button"
@@ -316,7 +347,7 @@ export default function PlayerHost() {
             onKeyDown={onHandleKeyDown}
             data-testid="player-popup-handle"
             className={cn(
-              "flex min-w-0 flex-1 touch-none items-center gap-1 rounded-md py-1 pr-1 text-left outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+              "flex min-w-0 flex-1 touch-none items-center pointer-coarse:basis-full gap-1 rounded-md py-1 pr-1 text-left outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
               dragging ? "cursor-grabbing" : "cursor-grab",
             )}
           >
@@ -335,18 +366,18 @@ export default function PlayerHost() {
             type="button"
             size="icon"
             variant="ghost"
-            className="size-8"
+            className="size-8 pointer-coarse:size-11"
             aria-label="Expand player"
             title="Back to the Play page"
             onClick={expand}
           >
-            <Maximize2 aria-hidden />
+            <CornerUpLeft aria-hidden />
           </Button>
           <Button
             type="button"
             size="icon"
             variant="ghost"
-            className="size-8"
+            className="size-8 pointer-coarse:size-11"
             aria-label={muted ? "Unmute" : "Mute"}
             aria-pressed={muted}
             disabled={!video}
@@ -358,18 +389,18 @@ export default function PlayerHost() {
             type="button"
             size="icon"
             variant="ghost"
-            className="size-8"
+            className="size-8 pointer-coarse:size-11"
             aria-label="Fullscreen"
             disabled={!video}
             onClick={fullscreen}
           >
-            <Expand aria-hidden />
+            <Maximize aria-hidden />
           </Button>
           <Button
             type="button"
             size="icon"
             variant="ghost"
-            className="size-8 text-destructive hover:bg-destructive/15 hover:text-destructive"
+            className="size-8 pointer-coarse:size-11 text-destructive hover:bg-destructive/15 hover:text-destructive"
             aria-label="Stop stream"
             title="Stop the stream on the engine"
             onClick={() => {
@@ -383,7 +414,7 @@ export default function PlayerHost() {
             type="button"
             size="icon"
             variant="ghost"
-            className="size-8"
+            className="size-8 pointer-coarse:size-11"
             aria-label="Close player"
             title="Close: stop playing here"
             onClick={closePlayer}

@@ -48,10 +48,13 @@ export function popupArea(
   };
 }
 
-/** Keeps a box of `size` at `point` inside `area`; the top-left wins when it cannot fit. */
+/**
+ * Keeps a box of `size` at `point` inside `area`. When it is too tall, the bottom edge wins (the
+ * phone tab bar stays uncovered; the top bar may be overlapped), but never above the viewport.
+ */
 export function clampPoint(point: Point, size: Size, area: Box): Point {
   const left = Math.max(area.left, Math.min(point.left, area.right - size.width));
-  const top = Math.max(area.top, Math.min(point.top, area.bottom - size.height));
+  const top = Math.max(0, Math.min(area.bottom - size.height, Math.max(area.top, point.top)));
   return { left, top };
 }
 

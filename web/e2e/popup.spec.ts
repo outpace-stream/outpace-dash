@@ -208,6 +208,105 @@ for (const viewport of viewports) {
   });
 }
 
+test.describe("pop-up on a touch phone 360px", () => {
+  test.use({ viewport: { width: 360, height: 760 }, hasTouch: true, isMobile: true });
+
+  test("44 px targets that fit, and a touch drag that snaps", async ({ page }) => {
+    await playOnPlayPage(page);
+    await goToBroadcasts(page, true);
+    expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+    const popup = page.getByRole("region", { name: "Pop-up player" });
+    const frame = await expectInside(page, popup);
+    for (const name of ["Expand player", "Mute", "Fullscreen", "Stop stream", "Close player"]) {
+      const rect = await box(popup.getByRole("button", { name, exact: true }));
+      expect(rect.width).toBeGreaterThanOrEqual(44);
+      expect(rect.height).toBeGreaterThanOrEqual(44);
+      expect(rect.x).toBeGreaterThanOrEqual(frame.x);
+      expect(rect.x + rect.width).toBeLessThanOrEqual(frame.x + frame.width);
+    }
+    await expectNoHorizontalOverflow(page);
+    if (process.env.SCREENSHOTS) {
+      await page.screenshot({ path: "test-results/screenshots/popup-touch-phone.png" });
+    }
+
+    // A real touch stream (pointerType "touch"), dragged up and to the left.
+    const handle = await box(page.getByTestId("player-popup-handle"));
+    const cdp = await page.context().newCDPSession(page);
+    const at = (x: number, y: number) => [{ x, y, id: 1 }];
+    const x0 = handle.x + 30;
+    const y0 = handle.y + handle.height / 2;
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(x0, y0) });
+    for (let step = 1; step <= 8; step += 1) {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: at(x0 - step * 40, y0 - step * 60),
+      });
+    }
+    await expectInside(page, popup);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect.poll(async () => Math.round((await box(popup)).x)).toBe(12);
+    const moved = await expectInside(page, popup);
+    expect(moved.y).toBeLessThan(frame.y);
+    // Below the phone top bar.
+    const header = await box(page.locator("header:has(~ #main)"));
+    expect(moved.y).toBeGreaterThanOrEqual(header.y + header.height);
+  });
+});
+
+test.describe("pop-up placement after a resize", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("re-places on window resize and phone orientation change", async ({ page }) => {
+    await playOnPlayPage(page);
+    await goToBroadcasts(page, false);
+    const popup = page.getByRole("region", { name: "Pop-up player" });
+    const edges = async () => {
+      const rect = await box(popup);
+      return { right: Math.round(rect.x + rect.width), bottom: Math.round(rect.y + rect.height) };
+    };
+    await expect.poll(edges).toEqual({ right: 1268, bottom: 788 });
+    await page.setViewportSize({ width: 900, height: 600 });
+    await expect.poll(edges).toEqual({ right: 888, bottom: 588 });
+    // A phone in portrait, then turned to landscape: still in its corner, above the tab bar.
+    await page.setViewportSize({ width: 360, height: 760 });
+    await expect.poll(async () => (await edges()).right).toBe(348);
+    await expectInside(page, popup);
+    await page.setViewportSize({ width: 760, height: 360 });
+    await expect.poll(async () => (await edges()).right).toBe(748);
+    await expectInside(page, popup);
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test("moves without animation when reduced motion is asked for", async ({ page }) => {
+    await playOnPlayPage(page);
+    await goToBroadcasts(page, false);
+    const popup = page.getByRole("region", { name: "Pop-up player" });
+    const duration = () =>
+      popup.evaluate((element) => getComputedStyle(element).transitionDuration);
+    expect(await duration()).toBe("0.2s");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await duration()).toBe("0s");
+  });
+
+  test("Expand puts focus on the docked player", async ({ page }) => {
+    await playOnPlayPage(page);
+    await goToBroadcasts(page, false);
+    await page
+      .getByRole("region", { name: "Pop-up player" })
+      .getByRole("button", { name: "Expand player" })
+      .click();
+    await expect(page.getByRole("button", { name: "Pop out player" })).toBeFocused();
+    // Coming back by the navigation alone keeps the pop-up.
+    await goToBroadcasts(page, false);
+    await page
+      .getByRole("navigation", { name: "Sections" })
+      .getByRole("link", { name: /^Play/ })
+      .click();
+    await expect(page).toHaveURL(/\/play/);
+    await expect(page.getByRole("region", { name: "Pop-up player" })).toBeVisible();
+  });
+});
+
 test.describe("pop-up fallback 360px", () => {
   test.use({ viewport: { width: 360, height: 760 } });
 

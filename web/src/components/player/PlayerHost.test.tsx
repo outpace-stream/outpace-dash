@@ -86,10 +86,43 @@ describe("shared player", () => {
     expect(within(popup()).getByText("Home server")).toBeInTheDocument();
     expect(within(popup()).getByRole("button", { name: /^Move player:/ })).toBeInTheDocument();
 
-    // Back on the Play page it docks inline again, still the same instance.
+    // Back on the Play page through the navigation it stays in the pop-up (no surprise jump into
+    // the phone's full-screen player), still the same instance.
     await navigate(router, "/play");
+    await screen.findByRole("textbox", { name: "Stream" });
+    expect(popup()).toContainElement(video);
+    expect(screen.getByTestId("player-slot")).toBeEmptyDOMElement();
+    expect(FakeHls.instances).toHaveLength(1);
+  });
+
+  it("docks again when a /play?id= link opens the stream", async () => {
+    const { router, video } = await playInline();
+    await navigate(router, "/streams");
+    expect(popup()).toContainElement(video);
+    await act(async () => {
+      await router.navigate({
+        to: "/play",
+        search: { engine: "home", network: "ace", id: `cid:${ID}` } as never,
+      });
+    });
     await waitFor(() => expect(screen.getByTestId("player-slot")).toContainElement(video));
     expect(screen.queryByRole("region", { name: "Pop-up player" })).toBeNull();
+    expect(FakeHls.instances).toHaveLength(1);
+  });
+
+  it("docks again when playback starts from the Play page", async () => {
+    const { router, video } = await playInline();
+    await navigate(router, "/broadcasts");
+    await navigate(router, "/play");
+    const input = await screen.findByRole("textbox", { name: "Stream" });
+    expect(popup()).toContainElement(video);
+    fireEvent.change(input, { target: { value: ID } });
+    fireEvent.click(
+      within(screen.getByRole("form", { name: "Play a stream" })).getByRole("button", {
+        name: "Play",
+      }),
+    );
+    await waitFor(() => expect(screen.getByTestId("player-slot")).toContainElement(video));
     expect(FakeHls.instances).toHaveLength(1);
   });
 
@@ -100,15 +133,42 @@ describe("shared player", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/play"));
     await waitFor(() => expect(screen.getByTestId("player-slot")).toContainElement(video));
     expect(FakeHls.instances).toHaveLength(1);
+    // Focus lands on the docked player, not on the page body.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Pop out player" })),
+    );
   });
 
-  it("pops out on the Play page and docks back", async () => {
+  it("pops out on the Play page and docks back, moving focus along", async () => {
     const { video } = await playInline();
     fireEvent.click(screen.getByRole("button", { name: "Pop out player" }));
     expect(popup()).toContainElement(video);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(popup()).getByRole("button", { name: /^Move player:/ }),
+      ),
+    );
     fireEvent.click(within(popup()).getByRole("button", { name: "Expand player" }));
     expect(screen.getByTestId("player-slot")).toContainElement(video);
     expect(FakeHls.instances).toHaveLength(1);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Pop out player" })),
+    );
+  });
+
+  it("closing the docked player returns focus to the stream input", async () => {
+    const { hls } = await playInline();
+    fireEvent.click(screen.getByRole("button", { name: "Close player" }));
+    await waitFor(() => expect(hls.destroyed).toBe(true));
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Stream" }));
+  });
+
+  it("closing the pop-up on another page moves focus to the main content", async () => {
+    const { router, hls } = await playInline();
+    await navigate(router, "/broadcasts");
+    fireEvent.click(within(popup()).getByRole("button", { name: "Close player" }));
+    await waitFor(() => expect(hls.destroyed).toBe(true));
+    expect(document.activeElement).toBe(document.getElementById("main"));
   });
 
   it("Close tears down hls.js without stopping the stream on the engine", async () => {
@@ -132,6 +192,8 @@ describe("shared player", () => {
     const deletes = fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE");
     expect(deletes.map(([url]) => url)).toEqual([`/e/home/streams/ace/cid%3A${ID}`]);
     expect(screen.queryByRole("region", { name: "Pop-up player" })).toBeNull();
+    // The stream input is gone with the Play page: focus goes to the main content.
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById("main")));
   });
 
   it("moves between corners with the keyboard and remembers it", async () => {
