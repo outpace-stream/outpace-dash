@@ -31,11 +31,18 @@ function SearchSection({
       </p>
     );
   }
+  if (features.data.search === null) {
+    return (
+      <p data-testid="search-off" className="text-sm text-muted-foreground">
+        {engine.name} does not report whether search is available, so search is hidden.
+      </p>
+    );
+  }
   if (!features.data.search) {
     return (
       <p data-testid="search-off" className="text-sm text-muted-foreground">
-        Search is off on {engine.name}. Set OUTPACE_COMPAT_ACESTREAM_SERVICES=1 on the engine to
-        enable it.
+        Search is off on {engine.name}. It needs OUTPACE_COMPAT_ACESTREAM_SERVICES=1 on the engine
+        and is unavailable in private mode.
       </p>
     );
   }
@@ -56,6 +63,9 @@ export function SearchPage() {
   // Fetch the shared player's chunk while the viewer searches, so Watch does not wait for it.
   useEffect(() => {
     void import("@/components/player/PlayerHost");
+    // Watch lands on Play; with its chunk loaded the player docks there at once instead of
+    // showing as the pop-up over this page first.
+    void import("@/pages/PlayPage");
   }, []);
 
   const watch = (target: StreamTarget) => {

@@ -234,7 +234,8 @@ export function usePlayStatus(
 }
 
 export interface EngineFeatures {
-  search: boolean;
+  /** Whether search is on; null when the engine does not say. */
+  search: boolean | null;
   /** Whether casting is on; null when the engine does not say (older engines). */
   cast: boolean | null;
   managedHls: boolean;
@@ -253,7 +254,7 @@ export function parseEngineFeatures(body: unknown): EngineFeatures {
       : {}
   ) as Record<string, unknown>;
   return {
-    search: features.search === true,
+    search: typeof features.search === "boolean" ? features.search : null,
     cast: typeof features.cast === "boolean" ? features.cast : null,
     managedHls: features.managed_hls === true,
     audioNormalization: audio.enabled === true,

@@ -302,7 +302,7 @@ export function PlayPage() {
             </p>
           </form>
 
-          {startPanel}
+          {tab === "play" ? startPanel : null}
 
           <HistoryPane
             active={tab === "play"}
