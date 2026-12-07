@@ -165,7 +165,7 @@ function Filters({
   for (const entry of entries) counts.set(entry.category, (counts.get(entry.category) ?? 0) + 1);
   const shown = LOG_CATEGORIES.filter((category) => counts.has(category) || hidden.has(category));
   const chip =
-    "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
+    "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring";
   return (
     <fieldset className="flex min-w-0 flex-wrap gap-1.5">
       <legend className="sr-only">Show event types</legend>

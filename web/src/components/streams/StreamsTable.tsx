@@ -142,7 +142,7 @@ export function StreamsTable({
                     aria-pressed={selected}
                     onClick={() => onSelect(row.entry.key)}
                     onKeyDown={moveFocus}
-                    className="block w-full min-w-0 rounded-sm text-left outline-none after:absolute after:inset-0 focus-visible:after:rounded-sm focus-visible:after:ring-2 focus-visible:after:ring-ring/60 focus-visible:after:ring-inset"
+                    className="block w-full min-w-0 rounded-sm text-left outline-none after:absolute after:inset-0 focus-visible:after:rounded-sm focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
                   >
                     <span className="block truncate text-sm font-medium">{name}</span>
                     <span className="block truncate font-mono text-[11px] text-muted-foreground">

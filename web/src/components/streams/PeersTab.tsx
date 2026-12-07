@@ -232,7 +232,7 @@ function SortHeader({
         type="button"
         onClick={() => onSort(column.key)}
         className={cn(
-          "inline-flex items-center gap-1 rounded outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50",
+          "inline-flex items-center gap-1 rounded outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring",
           active && "text-foreground",
           column.numeric && "flex-row-reverse",
         )}

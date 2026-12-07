@@ -84,7 +84,7 @@ function StopViewerForm({ engineId }: { engineId: string }) {
           autoComplete="off"
           spellCheck={false}
           placeholder="/origin-hls/<token>"
-          className="h-9 w-full min-w-0 rounded-md sm:flex-1 border bg-background px-3 font-mono text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="h-9 w-full min-w-0 rounded-md sm:flex-1 border bg-background px-3 font-mono text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
         />
         {armedToken ? (
           <span ref={focus.groupRef} className="inline-flex flex-wrap gap-1.5">

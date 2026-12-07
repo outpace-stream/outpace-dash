@@ -15,23 +15,30 @@
   --popover: #171b24;
   --popover-foreground: #e6e8ee;
   --panel2: #171b24;
-  --primary: #7c5cff;
-  --primary-foreground: #ffffff;
+  /* Outpace brand orange (logo #fd582c). White fails AA on it, so labels on it are dark. */
+  --primary: #fd582c;
+  --primary-foreground: #0b0d12;
   --secondary: #171b24;
   --secondary-foreground: #e6e8ee;
   --muted: #171b24;
   --muted-foreground: #8a91a3;
   --accent: #1c2130;
   --accent-foreground: #e6e8ee;
-  --destructive: #ff5d6c;
+  /* Rose rather than red so it stays distinct from the orange accent. */
+  --destructive: #ff5c8a;
+  --destructive-foreground: #0b0d12;
   --border: #232836;
   --input: #232836;
-  --ring: #7c5cff;
+  --ring: #fd582c;
   --success: #2ecc8f;
-  --warning: #f5b84b;
-  /* Chart series, checked for color-vision deficiency and 3:1 contrast on the card. */
-  --chart-1: #7c5cff;
-  --chart-2: #e76624;
+  /* Yellow rather than amber so it stays distinct from the accent. */
+  --warning: #facc15;
+  /*
+   * Chart series, checked for color-vision deficiency and 3:1 contrast on the card. Contrast for
+   * every accent and state pairing is computed by `web/scripts/check-contrast.py`.
+   */
+  --chart-1: #fd582c;
+  --chart-2: #38bdf8;
   --radius: 0.75rem;
   color-scheme: dark;
 }
@@ -44,7 +51,8 @@
   --popover: #ffffff;
   --popover-foreground: #161922;
   --panel2: #eef0f6;
-  --primary: #6a4cf0;
+  /* Darker brand orange: AA for text on white, on the background and on primary tints. */
+  --primary: #ad3a11;
   --primary-foreground: #ffffff;
   --secondary: #eef0f6;
   --secondary-foreground: #161922;
@@ -52,14 +60,15 @@
   --muted-foreground: #5a6175;
   --accent: #e8e9f3;
   --accent-foreground: #161922;
-  --destructive: #d92d43;
+  --destructive: #b81a52;
+  --destructive-foreground: #ffffff;
   --border: #dde1ea;
   --input: #dde1ea;
-  --ring: #6a4cf0;
+  --ring: #ad3a11;
   --success: #12936a;
-  --warning: #a86a0c;
-  --chart-1: #6a4cf0;
-  --chart-2: #c2610f;
+  --warning: #7a6000;
+  --chart-1: #d94a1a;
+  --chart-2: #0369a1;
   color-scheme: light;
 }
 
@@ -79,6 +88,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -94,7 +104,7 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   html,
   body {
