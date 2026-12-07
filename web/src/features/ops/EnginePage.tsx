@@ -107,9 +107,9 @@ function engineStats(
     { key: "viewers", label: "Viewers", value: sessions?.viewers ?? "–" },
     {
       key: "inbound",
-      label: "Inbound peers",
+      label: "Peers accepted",
       value: inbound?.enabled ? (inbound.acceptedTotal ?? "–") : inbound ? "off" : "–",
-      hint: inbound?.enabled ? "accepted" : undefined,
+      hint: inbound?.enabled ? "since start" : undefined,
       title: "Peers that dialled in since the engine started",
     },
     {
