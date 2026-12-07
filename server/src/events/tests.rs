@@ -243,6 +243,7 @@ async fn dash(config: ConfigHandle, settings: Settings) -> Dash {
         proxy: Proxy::new(config, &tls, proxy::Settings::default()),
         events: hub.clone(),
         history: crate::history::History::unavailable("test".to_owned()),
+        geoip: crate::geoip::GeoIp::unavailable("test".to_owned()),
         host_guard: HostGuard::from_env(None, None).unwrap(),
     });
     Dash {
@@ -1044,6 +1045,7 @@ async fn shutdown_does_not_wait_for_a_browser_that_stopped_reading() {
         proxy: Proxy::new(config, &tls, proxy::Settings::default()),
         events: hub.clone(),
         history: crate::history::History::unavailable("test".to_owned()),
+        geoip: crate::geoip::GeoIp::unavailable("test".to_owned()),
         host_guard: HostGuard::from_env(None, None).unwrap(),
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

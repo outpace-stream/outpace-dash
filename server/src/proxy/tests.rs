@@ -304,6 +304,7 @@ async fn dash_with(config: &str, tls: &crate::upstream::Tls, settings: Settings)
         proxy: Proxy::new(config.clone(), tls, settings),
         events: crate::events::Hub::new(config, tls, crate::events::Settings::default()),
         history: crate::history::History::unavailable("test".to_owned()),
+        geoip: crate::geoip::GeoIp::unavailable("test".to_owned()),
         host_guard: HostGuard::from_env(None, None).unwrap(),
     });
     Dash {
