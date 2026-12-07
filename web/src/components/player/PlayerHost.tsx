@@ -179,6 +179,10 @@ export default function PlayerHost() {
   const onPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
     const frame = frameRef.current;
     if (!frame || event.button !== 0) return;
+    // No text selection or native drag: either would cancel the pointer stream mid-drag.
+    event.preventDefault();
+    window.getSelection()?.removeAllRanges();
+    event.currentTarget.focus();
     const rect = frame.getBoundingClientRect();
     dragRef.current = {
       x: event.clientX - rect.left,
