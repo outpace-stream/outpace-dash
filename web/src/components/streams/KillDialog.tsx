@@ -41,7 +41,7 @@ export function KillDialog({
     <AlertDialog open={target !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle className="break-words">Kill {name}?</AlertDialogTitle>
+          <AlertDialogTitle>Kill {name}?</AlertDialogTitle>
           <AlertDialogDescription>
             This force-stops the stream on {target?.engine.name}
             {viewers > 0

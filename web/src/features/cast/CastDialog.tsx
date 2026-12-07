@@ -155,8 +155,8 @@ export function CastDialog({
     >
       <DialogContent showCloseButton={!pending}>
         <DialogHeader>
-          <DialogTitle className="pr-6 wrap-anywhere">Cast {subject?.name}</DialogTitle>
-          <DialogDescription className="wrap-anywhere">
+          <DialogTitle>Cast {subject?.name}</DialogTitle>
+          <DialogDescription>
             Pick a renderer on {subject?.engineName}'s network. The engine streams to it directly.
           </DialogDescription>
         </DialogHeader>

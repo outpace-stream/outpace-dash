@@ -434,7 +434,7 @@ export default function PlayerHost() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="break-words">Stop {title}?</AlertDialogTitle>
+            <AlertDialogTitle>Stop {title}?</AlertDialogTitle>
             <AlertDialogDescription>
               This force-stops the stream on {current.engine.name} for every viewer, then closes the
               player. Close only stops playing it here.
