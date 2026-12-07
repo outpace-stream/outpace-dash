@@ -501,10 +501,12 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   or when that engine is no longer configured, the first reachable engine is shown.
 - **Broadcasts:** lists the selected engine's broadcasts with
   their state, active producer, pull source status, catalog registration, served peer count,
-  content id and key name. The peer count (or **Peers** in a broadcast's menu) opens the peers
+  content id and key name. Click the Name, Status (ingesting first) or Peers header to sort, and
+  again to reverse; on a phone a **Sort by** picker does the same. The choice is remembered in
+  this browser. The peer count (or **Peers** in a broadcast's menu) opens the peers
   the engine serves that broadcast to (`GET /broadcast/{name}/peers`, polled every 2 seconds
   while open): address, client, choke and interest flags, upload rate, bytes uploaded and
-  connection time, sortable by column. Only peers fetching directly from the engine are listed,
+  connection time, sortable by column (a **Sort by** picker on a phone). Only peers fetching directly from the engine are listed,
   not viewers further down the swarm, and the engine reports only IPv4 addresses, none in private
   peer mode. An engine without the route shows a dash for
   the count and a notice in the dialog. You can create a broadcast (an empty `PUT /broadcast/{name}`, which creates the identity

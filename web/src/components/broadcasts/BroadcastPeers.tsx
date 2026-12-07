@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 
 import { ErrorText } from "@/components/broadcasts/dialogs";
 import { useBroadcastPeers } from "@/components/broadcasts/queries";
+import { SortPicker, type SortPickerOption } from "@/components/SortPicker";
 import { AddressText, Flags } from "@/components/streams/PeersTab";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,6 +35,13 @@ const COLUMNS: { key: SortKey; label: string; numeric?: boolean; show?: string }
   { key: "uploadRate", label: "Up", numeric: true },
   { key: "uploaded", label: "Uploaded", numeric: true },
   { key: "connected", label: "Connected", numeric: true, show: "hidden min-[480px]:table-cell" },
+];
+
+const PICKER_OPTIONS: SortPickerOption<SortKey>[] = [
+  { key: "uploadRate", label: "Upload rate", kind: "number" },
+  { key: "uploaded", label: "Uploaded", kind: "number" },
+  { key: "connected", label: "Connected", kind: "number" },
+  { key: "address", label: "Address", kind: "text" },
 ];
 
 const th = "px-2 py-1.5 font-medium text-muted-foreground whitespace-nowrap";
@@ -142,7 +150,7 @@ function ServedCards({ peers }: { peers: Peer[] }) {
   return (
     <ul
       aria-label="Served peers"
-      className="flex max-h-[50dvh] min-w-0 flex-col divide-y overflow-y-auto rounded-lg border sm:hidden"
+      className="flex max-h-[50dvh] min-w-0 flex-col divide-y overflow-y-auto rounded-lg border"
     >
       {peers.map((peer, index) => (
         <li
@@ -206,7 +214,10 @@ function PeersBody({ engineId, broadcast }: { engineId: string; broadcast: Broad
         <p className="text-xs text-warning">Last refresh failed: {describeError(query.error)}</p>
       ) : null}
       <ServedTable peers={peers} sort={sort} onSort={(key) => setSort(nextSort(sort, key))} />
-      <ServedCards peers={peers} />
+      <div className="flex min-w-0 flex-col gap-2 sm:hidden">
+        <SortPicker options={PICKER_OPTIONS} sort={sort} onChange={setSort} />
+        <ServedCards peers={peers} />
+      </div>
       <p className="text-xs text-muted-foreground">
         {hidden
           ? "Hidden addresses are IPv6 peers, or every peer in private peer mode: the engine reports neither. "
