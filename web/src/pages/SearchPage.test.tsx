@@ -50,18 +50,18 @@ describe("Search page", () => {
     );
   });
 
-  it("watches a result in the Play page's stream tab, keeping the engine", async () => {
+  it("watches a result on the Now playing page, keeping the engine", async () => {
     stubApi();
     const { router } = renderApp("/search?engine=home");
     const results = await search("synthetic");
     fireEvent.click(
       within(results[0] as HTMLElement).getByRole("button", { name: /^Watch in browser/ }),
     );
-    await waitFor(() => expect(router.state.location.pathname).toBe("/play"));
-    expect(router.state.location.search).toEqual({ engine: "home", tab: "stream" });
+    await waitFor(() => expect(router.state.location.pathname).toBe("/watch"));
+    expect(router.state.location.search).toEqual({ engine: "home" });
     await screen.findByTestId("player");
-    expect(screen.getByTestId("stream-tab")).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByTestId("stream-tab")).toHaveTextContent("Synthetic Demo Channel 1");
+    expect(screen.getByTestId("watch-title")).toHaveTextContent("Synthetic Demo Channel 1");
+    expect(screen.getByTestId("now-playing")).toHaveTextContent("Synthetic Demo Channel 1");
   });
 
   it("follows a headless start on the page", async () => {
@@ -91,6 +91,6 @@ describe("Search page", () => {
     renderApp("/play?engine=home");
     await screen.findByRole("textbox", { name: "Stream" });
     expect(screen.queryByRole("tab", { name: "Search" })).toBeNull();
-    expect(screen.getByRole("tab", { name: "Play" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("tablist")).toBeNull();
   });
 });

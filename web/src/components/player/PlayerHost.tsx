@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { CornerUpLeft, GripVertical, Maximize, Square, Volume2, VolumeX, X } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -39,6 +39,9 @@ import {
   saveCorner,
 } from "@/lib/player-popup";
 import { cn } from "@/lib/utils";
+
+/** The Now playing page, where the player docks. */
+const WATCH_PATH = "/watch";
 
 /**
  * Moves `node` into `target`. `moveBefore` keeps media state by definition where it exists; a
@@ -97,7 +100,6 @@ export default function PlayerHost() {
   const reportHeading = controller.setHeading;
   const current = state.current;
   const navigate = useNavigate();
-  const pathname = useRouterState({ select: (router) => router.location.pathname });
   const queryClient = useQueryClient();
   const [container] = useState(() => {
     const element = document.createElement("div");
@@ -142,16 +144,6 @@ export default function PlayerHost() {
       container.remove();
     };
   }, [parkRef, container]);
-
-  // Leaving the Play page pops the player out, and it stays out when the viewer comes back, until
-  // Expand or a new Play docks it. Only the move away counts, so Expand can dock it before its
-  // navigation to the Play page lands.
-  const lastPathRef = useRef<string | null>(null);
-  useEffect(() => {
-    const previous = lastPathRef.current;
-    lastPathRef.current = pathname;
-    if (pathname !== "/play" && (previous === null || previous === "/play")) popOut();
-  }, [pathname, popOut]);
 
   const place = useCallback(() => {
     const frame = frameRef.current;
@@ -264,7 +256,7 @@ export default function PlayerHost() {
   const expand = () => {
     focusDockedRef.current = true;
     dock();
-    if (!state.slot) void navigate({ to: "/play" });
+    if (!state.slot) void navigate({ to: WATCH_PATH });
   };
   const closePlayer = () => {
     // Focus moves first, while the player's controls are still there to leave from.
@@ -372,7 +364,7 @@ export default function PlayerHost() {
             variant="ghost"
             className="size-8 pointer-coarse:size-11"
             aria-label="Expand player"
-            title="Back to the Play page"
+            title="Back to the Now playing page"
             onClick={expand}
           >
             <CornerUpLeft aria-hidden />
@@ -434,7 +426,7 @@ export default function PlayerHost() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="break-words">Stop {title}?</AlertDialogTitle>
+            <AlertDialogTitle>Stop {title}?</AlertDialogTitle>
             <AlertDialogDescription>
               This force-stops the stream on {current.engine.name} for every viewer, then closes the
               player. Close only stops playing it here.

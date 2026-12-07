@@ -192,7 +192,7 @@ describe("Streams monitor", () => {
       { name: "Play Synthetic channel A" },
     );
     const hrefs = plays.map((link) => link.getAttribute("href"));
-    expect(hrefs).toEqual([`/play?engine=home&network=ace&id=${ENCODED}`]);
+    expect(hrefs).toEqual([`/watch?engine=home&network=ace&id=${ENCODED}`]);
   });
 
   it("hides Cast on an engine with casting off", async () => {
@@ -298,7 +298,7 @@ describe("Streams monitor", () => {
     expect(within(sheet).getByRole("button", { name: "Kill" })).toBeInTheDocument();
     expect(within(sheet).getByRole("link", { name: "Play" })).toHaveAttribute(
       "href",
-      `/play?engine=nas&network=ace&id=${ENCODED}`,
+      `/watch?engine=nas&network=ace&id=${ENCODED}`,
     );
     expect(within(sheet).getByText(ID, { exact: false })).toBeInTheDocument();
   });

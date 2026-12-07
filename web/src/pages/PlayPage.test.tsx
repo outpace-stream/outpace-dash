@@ -102,15 +102,18 @@ describe("Play page", () => {
         return undefined;
       },
     });
-    renderApp("/play?engine=home");
+    const { router } = renderApp("/play?engine=home");
     await enterStream();
     fireEvent.click(formButton("Start headless"));
     await screen.findByLabelText("Starting");
     // Play abandons the start in flight; a second start begins a new attempt.
     fireEvent.click(formButton("Watch in browser"));
     await screen.findByTestId("player");
-    // Watching opens the stream's tab; back on Play, a second start begins a new attempt.
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Play" }));
+    // Watching opens the Now playing page; back on Play, a second start begins a new attempt.
+    await act(async () => {
+      await router.navigate({ to: "/play" });
+    });
+    await enterStream();
     fireEvent.click(formButton("Start headless"));
     const panel = await screen.findByTestId("start-panel");
     await within(panel).findByRole("list", { name: "Start progress" });
@@ -182,83 +185,47 @@ describe("Play page", () => {
     expect(within(panel).queryByTestId("managed-hls")).toBeNull();
   });
 
-  it("on a phone, focuses Close, closes on Escape and returns focus", async () => {
+  it("on a phone, focuses Close, closes on Escape and returns to the stream input", async () => {
     phoneViewport(true);
     stubApi();
-    renderApp("/play?engine=home");
+    const { router } = renderApp("/play?engine=home");
     await enterStream();
     const trigger = formButton("Watch in browser");
     trigger.focus();
     fireEvent.click(trigger);
     const player = await screen.findByTestId("player");
+    expect(router.state.location.pathname).toBe("/watch");
     const close = within(player).getByRole("button", { name: "Close player" });
     await waitFor(() => expect(close).toHaveFocus());
 
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("player")).toBeNull());
-    expect(trigger).toHaveFocus();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/play"));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Stream" })).toHaveFocus());
   });
 
-  it("leaves focus and Escape alone when the player is inline", async () => {
+  it("leaves Escape alone when the player is inline on a wide screen", async () => {
     stubApi();
-    renderApp("/play?engine=home");
+    const { router } = renderApp("/play?engine=home");
     await enterStream();
-    const trigger = formButton("Watch in browser");
-    trigger.focus();
-    fireEvent.click(trigger);
+    fireEvent.click(formButton("Watch in browser"));
     await screen.findByTestId("player");
-    expect(trigger).toHaveFocus();
+    expect(router.state.location.pathname).toBe("/watch");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByTestId("player")).toBeInTheDocument();
   });
 
-  it("opens the player from a link and drops the stream from the URL", async () => {
-    stubApi({
-      engine: (method, url) => (method === "GET" && url === STATUS ? status("playing") : undefined),
-    });
-    const { router } = renderApp(`/play?engine=home&network=ace&id=cid:${ID}`);
-    expect(await screen.findByRole("region", { name: "Player" })).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Stream", hidden: true })).toHaveValue(`cid:${ID}`);
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({ engine: "home", tab: "stream" }),
-    );
-    expect(screen.getByRole("tab", { name: /^cid:01234567/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    // Still open after the URL changed.
-    expect(screen.getByRole("region", { name: "Player" })).toBeInTheDocument();
-  });
-
-  it("ignores a malformed linked stream", async () => {
-    stubApi();
-    renderApp("/play?engine=home&id=has%20space");
-    expect(await screen.findByRole("textbox", { name: "Stream" })).toHaveValue("");
-    expect(screen.queryByRole("region", { name: "Player" })).toBeNull();
-  });
-
-  it("explains and clears a link to an engine that is not configured", async () => {
-    stubApi();
-    const { router } = renderApp(`/play?engine=gone&id=cid:${ID}`);
-    expect(await screen.findByText(/engine "gone" is not configured/)).toBeInTheDocument();
-    // The shell also drops the unknown scope; the stream params must go either way.
-    await waitFor(() => expect(router.state.location.search).not.toHaveProperty("id"));
-    expect(router.state.location.search).not.toHaveProperty("network");
-    expect(screen.queryByRole("region", { name: "Player" })).toBeNull();
-  });
-
-  it("explains and clears a link with an invalid network", async () => {
-    stubApi();
-    const { router } = renderApp(`/play?engine=home&network=ACE..x&id=cid:${ID}`);
-    expect(await screen.findByText(/invalid provider network/)).toBeInTheDocument();
-    await waitFor(() => expect(router.state.location.search).toEqual({ engine: "home" }));
-    expect(screen.queryByRole("region", { name: "Player" })).toBeNull();
-    expect(screen.getByRole("textbox", { name: "Stream" })).toHaveValue("");
-  });
-
-  it("lists the play history and watches a row on its own engine, in the stream's tab", async () => {
+  it("has no tabs: only the form and the history", async () => {
     stubApi();
     renderApp("/play?engine=home");
+    await screen.findByRole("textbox", { name: "Stream" });
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryByTestId("player-slot")).toBeNull();
+  });
+
+  it("lists the play history and watches a row on its own engine, on Now playing", async () => {
+    stubApi();
+    const { router } = renderApp("/play?engine=home");
     const history = await screen.findByRole("region", { name: "Play history" });
     const rows = await within(history).findAllByTestId("history-row");
     expect(rows).toHaveLength(3);
@@ -270,10 +237,11 @@ describe("Play page", () => {
       }),
     );
     await screen.findByTestId("player");
-    expect(screen.getByRole("tab", { name: "Synthetic Demo Channel" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(router.state.location.pathname).toBe("/watch");
+    expect(screen.getByTestId("watch-title")).toHaveTextContent("Synthetic Demo Channel");
+    expect(
+      within(screen.getByRole("navigation", { name: "Now playing" })).getByRole("link"),
+    ).toHaveAttribute("aria-current", "page");
   });
 
   it("says why when history is off on the server", async () => {

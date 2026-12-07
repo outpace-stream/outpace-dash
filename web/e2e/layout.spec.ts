@@ -10,6 +10,7 @@ const viewports = [
 const routes = [
   "/streams",
   "/play",
+  "/watch",
   "/search",
   "/broadcasts",
   "/support",

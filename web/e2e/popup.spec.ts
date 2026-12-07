@@ -31,8 +31,9 @@ async function expectNoHorizontalOverflow(page: Page) {
 }
 
 /**
- * Plays the placeholder stream on the Play page. The manifest request is held open (never
- * answered), so hls.js makes exactly one: a second request means the player was recreated.
+ * Plays the placeholder stream from the Play page; it docks on the Now playing page. The manifest
+ * request is held open (never answered), so hls.js makes exactly one: a second request means the
+ * player was recreated.
  */
 async function playOnPlayPage(page: Page) {
   const manifests: string[] = [];
@@ -56,7 +57,7 @@ async function playOnPlayPage(page: Page) {
   return { manifests, video };
 }
 
-/** Leaves the Play page through the shell's navigation. */
+/** Leaves the Now playing page through the shell's navigation. */
 async function goToBroadcasts(page: Page, phone: boolean) {
   if (phone) {
     // The inline player covers the phone screen: Pop out first, then use the tab bar.
@@ -109,7 +110,7 @@ for (const viewport of viewports) {
       const popup = page.getByRole("region", { name: "Pop-up player" });
       await expect(popup).toBeVisible();
       await expect(popup.getByText("Home server")).toBeVisible();
-      // The same element, moved: the marker set on the Play page is still there.
+      // The same element, moved: the marker set on the Now playing page is still there.
       const marker = await popup
         .locator("video")
         .evaluate((element) => (element as HTMLVideoElement & { marker?: string }).marker);
@@ -120,9 +121,9 @@ for (const viewport of viewports) {
       await expectInside(page, popup);
       await expectNoHorizontalOverflow(page);
 
-      // Expand docks it back on the Play page, still the same element and request.
+      // Expand docks it back on the Now playing page, still the same element and request.
       await popup.getByRole("button", { name: "Expand player" }).click();
-      await expect(page).toHaveURL(/\/play/);
+      await expect(page).toHaveURL(/\/watch/);
       await expect(popup).toBeHidden();
       const docked = page.getByTestId("player-slot").locator("video");
       expect(
@@ -296,7 +297,7 @@ test.describe("pop-up placement after a resize", () => {
       .getByRole("button", { name: "Expand player" })
       .click();
     await expect(page.getByRole("button", { name: "Pop out player" })).toBeFocused();
-    // Coming back by the navigation alone keeps the pop-up.
+    // Play has no player of its own: the pop-up stays there.
     await goToBroadcasts(page, false);
     await page
       .getByRole("navigation", { name: "Sections" })
@@ -304,6 +305,11 @@ test.describe("pop-up placement after a resize", () => {
       .click();
     await expect(page).toHaveURL(/\/play/);
     await expect(page.getByRole("region", { name: "Pop-up player" })).toBeVisible();
+    // The sidebar's Now playing entry docks it again.
+    await page.getByRole("navigation", { name: "Now playing" }).getByRole("link").click();
+    await expect(page).toHaveURL(/\/watch/);
+    await expect(page.getByRole("region", { name: "Pop-up player" })).toBeHidden();
+    await expect(page.getByTestId("player-slot").getByTestId("player")).toBeVisible();
   });
 });
 

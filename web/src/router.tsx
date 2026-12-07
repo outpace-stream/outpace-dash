@@ -8,7 +8,7 @@ import {
   retainSearchParams,
 } from "@tanstack/react-router";
 import { AppShell } from "@/components/shell/AppShell";
-import { validatePlaySearch } from "@/lib/play/search";
+import { validateWatchSearch } from "@/lib/play/search";
 import { type ScopeSearch, validateScopeSearch } from "@/lib/scope";
 import { validateSettingsSearch } from "@/lib/settings-search";
 import { NotFoundPage } from "@/pages/SectionPage";
@@ -40,9 +40,15 @@ const streamsRoute = createRoute({
 const playRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/play",
-  validateSearch: validatePlaySearch,
-  // A separate chunk, with the player and its hls.js import behind it.
   component: lazyRouteComponent(() => import("@/pages/PlayPage"), "PlayPage"),
+});
+
+/** The stream playing in the browser, with the docked player. Not a section of its own. */
+const watchRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/watch",
+  validateSearch: validateWatchSearch,
+  component: lazyRouteComponent(() => import("@/pages/WatchPage"), "WatchPage"),
 });
 
 const searchRoute = createRoute({
@@ -98,6 +104,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   streamsRoute,
   playRoute,
+  watchRoute,
   searchRoute,
   broadcastsRoute,
   supportRoute,
@@ -132,5 +139,9 @@ export function createAppRouter(history?: RouterHistory) {
 declare module "@tanstack/react-router" {
   interface Register {
     router: ReturnType<typeof createAppRouter>;
+  }
+  interface HistoryState {
+    /** Set when closing the player on `/watch` goes back to Play: focus its stream input. */
+    focusPlayInput?: boolean;
   }
 }
