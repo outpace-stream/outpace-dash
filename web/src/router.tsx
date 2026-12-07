@@ -44,6 +44,12 @@ const playRoute = createRoute({
   component: lazyRouteComponent(() => import("@/pages/PlayPage"), "PlayPage"),
 });
 
+const searchRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/search",
+  component: lazyRouteComponent(() => import("@/pages/SearchPage"), "SearchPage"),
+});
+
 const broadcastsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/broadcasts",
@@ -90,6 +96,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   streamsRoute,
   playRoute,
+  searchRoute,
   broadcastsRoute,
   supportRoute,
   castRoute,

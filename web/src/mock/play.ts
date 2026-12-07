@@ -1,7 +1,7 @@
 /**
  * Synthetic engine answers for the Play page: `GET /search`, `POST /streams/{network}/{id}`, a started stream's status, and the HLS manifest.
  * Dispatched by `answer.ts`; never bundled into the app. Only the placeholder id appears here (see
- * identifier hygiene in AGENTS.md). Feature flags come from the `GET /engine` summary in `ops.ts`.
+ * identifier hygiene in AGENTS.md). Other feature flags come from the `GET /engine` summary in `ops.ts`.
  *
  * - `home`: search on; a started stream walks resolving, connecting, buffering, playing over a few
  *   seconds; its manifest answers 503 (HLS not ready), so the player stays in its loading state.
@@ -63,6 +63,12 @@ function statusBody(id: string, startedAt: number) {
 
 function error(status: number, code: string, message: string): MockResponse {
   return { status, body: { error: { code, message } } };
+}
+
+/** The search flag of the `GET /engine` summary, for `answer.ts` to merge, or null. */
+export function mockPlayEngineSummary(engineId: string): MockResponse | null {
+  if (engineId !== "home" && engineId !== "nas") return null;
+  return { status: 200, body: { features: { search: engineId === "home" } } };
 }
 
 /** The answer for one request, or null when this mock does not handle it (`/engine` included). */

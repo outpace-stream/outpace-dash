@@ -108,7 +108,6 @@ for (const viewport of viewports) {
 
     test("origin on start, without a public URL, explains", async ({ page }) => {
       await page.goto("/play?engine=nas");
-      await expect(page.getByRole("tab", { name: "Search" })).toBeDisabled();
       await streamInput(page).fill(`ih:${ID}`);
       await formButton(page, "Start headless").click();
       const fallback = page.getByTestId("playback-fallback");
@@ -118,9 +117,8 @@ for (const viewport of viewports) {
       await expectNoHorizontalOverflow(page);
     });
 
-    test("search lists results with actions", async ({ page }) => {
-      await page.goto("/play?engine=home");
-      await page.getByRole("tab", { name: "Search" }).click();
+    test("search lists results with actions and watches in Play", async ({ page }) => {
+      await page.goto("/search?engine=home");
       await page.getByRole("searchbox", { name: "Search stream names" }).fill("synthetic");
       await page.getByRole("button", { name: "Search", exact: true }).click();
       const results = page.getByTestId("search-result");
@@ -137,8 +135,25 @@ for (const viewport of viewports) {
         .first()
         .getByRole("button", { name: /^Watch in browser/ })
         .click();
-      await expect(page.getByTestId("player")).toBeVisible();
+      await expect(page).toHaveURL(/\/play\?engine=home&tab=stream$/);
+      await expect(page.getByTestId("player-slot").getByTestId("player")).toBeVisible();
       await expect(page.getByTestId("stream-tab")).toHaveText("Synthetic Demo Channel 1");
+      await expect(page.getByRole("region", { name: "Pop-up player" })).toBeHidden();
+    });
+
+    test("the navigation has separate Play and Search entries", async ({ page }) => {
+      await page.goto("/play?engine=home");
+      const nav =
+        viewport.width < 640
+          ? page.getByRole("navigation", { name: "Tabs" })
+          : page.getByRole("navigation", { name: "Sections" });
+      await expect(page.getByRole("tab", { name: "Search" })).toHaveCount(0);
+      await nav.getByRole("link", { name: "Search", exact: true }).click();
+      await expect(page).toHaveURL(/\/search\?engine=home$/);
+      await expect(page.getByRole("searchbox", { name: "Search stream names" })).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      await nav.getByRole("link", { name: "Play", exact: true }).click();
+      await expect(streamInput(page)).toBeVisible();
     });
 
     test("search and history lists have the same size", async ({ page }) => {
@@ -147,7 +162,7 @@ for (const viewport of viewports) {
       await expect(history.getByTestId("history-row")).toHaveCount(3);
       await expectNoHorizontalOverflow(page);
       const historyBox = await history.boundingBox();
-      await page.getByRole("tab", { name: "Search" }).click();
+      await page.goto("/search?engine=home");
       const results = page.getByRole("region", { name: "Search results" });
       await expect(results).toBeVisible();
       const resultsBox = await results.boundingBox();
@@ -223,9 +238,18 @@ for (const viewport of viewports) {
       await expect(page.getByTestId("player-slot").getByTestId("player")).toBeVisible();
     });
 
-    test("an engine without search disables its tab", async ({ page }) => {
+    test("an engine without search disables its entry", async ({ page }) => {
       await page.goto("/play?engine=nas");
-      await expect(page.getByRole("tab", { name: "Search" })).toBeDisabled();
+      const nav =
+        viewport.width < 640
+          ? page.getByRole("navigation", { name: "Tabs" })
+          : page.getByRole("navigation", { name: "Sections" });
+      await expect(nav.getByRole("button", { name: /^Search/ })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+      await page.goto("/search?engine=nas");
+      await expect(page.getByTestId("search-off")).toBeVisible();
       await expectNoHorizontalOverflow(page);
     });
   });
@@ -239,12 +263,12 @@ test("play screenshots", async ({ page }) => {
     await page.goto("/play?engine=home");
     await expect(page.getByTestId("history-row")).toHaveCount(3);
     await page.screenshot({ path: `${dir}/play-history-${viewport.name}.png`, fullPage: true });
-    await page.getByRole("tab", { name: "Search" }).click();
+    await page.goto("/search?engine=home");
     await page.getByRole("searchbox", { name: "Search stream names" }).fill("synthetic");
     await page.getByRole("button", { name: "Search", exact: true }).click();
     await expect(page.getByTestId("search-result")).toHaveCount(3);
     await page.screenshot({ path: `${dir}/play-search-${viewport.name}.png`, fullPage: true });
-    await page.getByRole("tab", { name: "Play" }).click();
+    await page.goto("/play?engine=home");
     await streamInput(page).fill(ID);
     await formButton(page, "Start headless").click();
     await page.waitForTimeout(2000);

@@ -115,11 +115,12 @@ describe("parseEngineFeatures", () => {
       }),
     ).toEqual({ search: true, cast: false, managedHls: true, audioNormalization: true });
     expect(parseEngineFeatures({})).toEqual({
-      search: false,
+      search: null,
       cast: null,
       managedHls: false,
       audioNormalization: false,
     });
+    expect(parseEngineFeatures({ features: { search: false } }).search).toBe(false);
   });
 });
 

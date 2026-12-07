@@ -81,7 +81,7 @@ function ShellLayout() {
         <main
           id="main"
           tabIndex={-1}
-          className="flex min-w-0 flex-1 flex-col p-4 outline-none md:min-h-0 md:overflow-y-auto md:px-6 md:py-5"
+          className="flex min-w-0 flex-1 flex-col p-4 outline-none md:min-h-0 md:overflow-y-auto md:[scrollbar-gutter:stable] md:px-6 md:py-5"
         >
           <ConfigBanner />
           <Outlet />

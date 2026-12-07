@@ -300,11 +300,4 @@ describe("Play page", () => {
       `vlc://http://192.168.1.10:6878/streams/ace/cid:${ID}`,
     );
   });
-
-  it("disables the Search tab on an engine with search off", async () => {
-    stubApi();
-    renderApp("/play?engine=nas");
-    await waitFor(() => expect(screen.getByRole("tab", { name: "Search" })).toBeDisabled());
-    expect(screen.getByRole("tab", { name: "Play" })).toHaveAttribute("aria-selected", "true");
-  });
 });

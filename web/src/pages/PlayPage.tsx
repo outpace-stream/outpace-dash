@@ -3,82 +3,36 @@ import { Maximize2, MonitorPlay } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { HistoryPane } from "@/components/play/HistoryPane";
-import { SearchPanel } from "@/components/play/SearchPanel";
 import { StartPanel } from "@/components/play/StartPanel";
 import { type StreamAction, StreamActions } from "@/components/play/StreamActions";
 import { PlayerSlot, usePlayer } from "@/components/player/PlayerProvider";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Notice } from "@/features/ops/components";
-import { type Engine, useEngines } from "@/lib/engines";
-import { type StartOutcome, startStream, useEngineFeatures } from "@/lib/play/api";
-import { isNetworkName, type PlaySearch, type PlayTab } from "@/lib/play/search";
+import { useEngines } from "@/lib/engines";
+import { isNetworkName, PLAY_INPUT_ID, type PlaySearch, type PlayTab } from "@/lib/play/search";
 import { DEFAULT_NETWORK, describeKind, isBareHex, parseSelector } from "@/lib/play/selector";
+import { type StreamTarget as Target, useHeadlessStart } from "@/lib/play/start";
 import { useEngineScope } from "@/lib/scope";
 import { PageHeader, sectionFor } from "@/pages/SectionPage";
-
-interface Target {
-  engine: Engine;
-  selector: string;
-  /** Provider network; the default one unless a link named another. */
-  network?: string;
-  /** A name for the player's header and the stream tab, when one is known. */
-  title?: string;
-}
 
 /** A short label for a stream without a known name: its id, shortened in the middle. */
 function shortSelector(selector: string): string {
   return selector.length > 20 ? `${selector.slice(0, 12)}…${selector.slice(-6)}` : selector;
 }
 
-function SearchSection({
-  engine,
-  onPick,
-  startPending,
-}: {
-  engine: Engine;
-  onPick: (selector: string, action: StreamAction, title: string) => void;
-  startPending: boolean;
-}) {
-  const features = useEngineFeatures(engine.id);
-  if (features.isPending) return null;
-  if (features.isError) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        {engine.name} does not report its features (GET /engine), so search is hidden.
-      </p>
-    );
-  }
-  if (!features.data.search) {
-    return (
-      <p data-testid="search-off" className="text-sm text-muted-foreground">
-        Search is off on {engine.name}. Set OUTPACE_COMPAT_ACESTREAM_SERVICES=1 on the engine to
-        enable it.
-      </p>
-    );
-  }
-  return (
-    <SearchPanel key={engine.id} engine={engine} onPick={onPick} startPending={startPending} />
-  );
-}
-
 export function PlayPage() {
-  const inputId = useId();
+  const inputId = PLAY_INPUT_ID;
   const messageId = useId();
   const { engine } = useEngineScope();
   const [text, setText] = useState("");
   const [asInfohash, setAsInfohash] = useState(false);
   const [touched, setTouched] = useState(false);
   const player = usePlayer();
-  const [started, setStarted] = useState<Target | null>(null);
-  const [outcome, setOutcome] = useState<StartOutcome | null>(null);
-  const [pending, setPending] = useState(false);
+  const { started, outcome, pending, start, abandon: abandonStart } = useHeadlessStart();
   /** Why a `/play?id=...` link was not opened. */
   const [linkProblem, setLinkProblem] = useState<string | null>(null);
-  /** The latest start request. A newer start, a Play or leaving the page abandons it. */
-  const startRef = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => () => startRef.current?.abort(), []);
   // Fetch the shared player's chunk while the viewer picks a stream, so Play does not wait for it
   // before hls.js.
   useEffect(() => {
@@ -140,43 +94,31 @@ export function PlayPage() {
       return;
     }
     setLinkProblem(null);
-    startRef.current?.abort();
-    startRef.current = null;
-    setPending(false);
+    abandonStart();
     setText(linkedId);
     setAsInfohash(false);
-    setStarted(null);
     playTarget({ engine: linkedEngine, selector: linkedId, network: linkedNetwork });
     void navigate({
       to: ".",
       search: (prev: PlaySearch) => ({ engine: prev.engine, tab: "stream" as const }),
       replace: true,
     });
-  }, [linkedId, linkedEngine, linkedNetwork, linkedScope, enginesSettled, navigate, playTarget]);
+  }, [
+    linkedId,
+    linkedEngine,
+    linkedNetwork,
+    linkedScope,
+    enginesSettled,
+    navigate,
+    playTarget,
+    abandonStart,
+  ]);
 
   const bare = isBareHex(text);
   const parsed = parseSelector(text, { asInfohash: bare && asInfohash });
   const showMessage = touched || text.trim() !== "";
 
-  /** Abandons the start in flight, so its answer can no longer land on a newer view. */
-  const abandonStart = () => {
-    startRef.current?.abort();
-    startRef.current = null;
-    setPending(false);
-  };
-
   const current = player.state.current;
-  const features = useEngineFeatures(engine?.id ?? null);
-  const searchOn = features.data?.search === true;
-  const searchOffReason = !engine
-    ? "No engine selected"
-    : features.isPending
-      ? undefined
-      : features.isError
-        ? `${engine.name} does not report its features, so search is unavailable`
-        : !searchOn
-          ? `Search is off on ${engine.name} (OUTPACE_COMPAT_ACESTREAM_SERVICES=1 turns it on)`
-          : undefined;
   const poppedOut = player.mode === "popup";
   // Without a `tab` param the open stream's tab shows while the stream is docked; a player in the
   // pop-up (after Pop out, or after leaving this page) stays there, so Play shows instead.
@@ -214,39 +156,18 @@ export function PlayPage() {
   const play = (target: Target) => {
     setLinkProblem(null);
     abandonStart();
-    setStarted(null);
     playTarget(target);
     setTab("stream");
   };
 
-  const start = async (target: Target) => {
+  const startHeadless = (target: Target) => {
     setLinkProblem(null);
-    abandonStart();
-    const controller = new AbortController();
-    startRef.current = controller;
-    setStarted(target);
-    setOutcome(null);
-    setPending(true);
-    let result: StartOutcome;
-    try {
-      result = await startStream(
-        target.engine.id,
-        target.network ?? DEFAULT_NETWORK,
-        target.selector,
-        controller.signal,
-      );
-    } catch {
-      return; // Abandoned.
-    }
-    if (startRef.current !== controller) return;
-    startRef.current = null;
-    setOutcome(result);
-    setPending(false);
+    void start(target);
   };
 
   const act = (target: Target, action: StreamAction) => {
     if (action === "watch") play(target);
-    else void start(target);
+    else startHeadless(target);
   };
 
   const submit = (event: FormEvent) => {
@@ -271,7 +192,7 @@ export function PlayPage() {
       outcome={outcome}
       pending={pending}
       onPlay={() => play(started)}
-      onStartAgain={() => void start(started)}
+      onStartAgain={() => startHeadless(started)}
     />
   ) : null;
 
@@ -294,11 +215,6 @@ export function PlayPage() {
       <Tabs value={tab} onValueChange={(value) => setTab(value as PlayTab)}>
         <TabsList aria-label="Watch" className="max-w-full justify-start overflow-x-auto">
           <TabsTrigger value="play">Play</TabsTrigger>
-          <span title={searchOffReason} className="inline-flex h-full">
-            <TabsTrigger value="search" disabled={!searchOn && tab !== "search"}>
-              Search
-            </TabsTrigger>
-          </span>
           {current && streamLabel ? (
             <TabsTrigger
               value="stream"
@@ -312,8 +228,8 @@ export function PlayPage() {
           ) : null}
         </TabsList>
 
-        {/* Play and Search stay mounted (hidden) so their input and results survive a tab switch;
-            the stream tab mounts its player slot only while it shows. */}
+        {/* Play stays mounted (hidden) so its input survives a tab switch; the stream tab mounts
+            its player slot only while it shows. */}
         <TabsContent
           value="play"
           forceMount
@@ -403,21 +319,6 @@ export function PlayPage() {
               )
             }
           />
-        </TabsContent>
-
-        <TabsContent
-          value="search"
-          forceMount
-          className="flex flex-col gap-4 data-[state=inactive]:hidden"
-        >
-          {tab === "search" ? startPanel : null}
-          {engine ? (
-            <SearchSection
-              engine={engine}
-              startPending={pending}
-              onPick={(selector, action, title) => act({ engine, selector, title }, action)}
-            />
-          ) : null}
         </TabsContent>
 
         <TabsContent value="stream" className="flex flex-col gap-3">
