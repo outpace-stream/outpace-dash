@@ -32,6 +32,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { sortBroadcasts, useBroadcastSort } from "@/lib/broadcast-sort";
 import { type Broadcast, describeError } from "@/lib/broadcasts";
 import type { Engine } from "@/lib/engines";
 
@@ -65,6 +66,7 @@ export function EngineBroadcasts({ engine }: { engine: Engine }) {
   const actions = useBroadcastActions(engine.id);
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);
+  const { sort, toggle, set } = useBroadcastSort();
 
   if (!engine.reachable) {
     return (
@@ -138,8 +140,18 @@ export function EngineBroadcasts({ engine }: { engine: Engine }) {
         </Notice>
       ) : (
         <>
-          <BroadcastTable broadcasts={broadcasts} onAction={onAction} />
-          <BroadcastCards broadcasts={broadcasts} onAction={onAction} />
+          <BroadcastTable
+            broadcasts={sortBroadcasts(broadcasts, sort)}
+            onAction={onAction}
+            sort={sort}
+            onSort={toggle}
+          />
+          <BroadcastCards
+            broadcasts={sortBroadcasts(broadcasts, sort)}
+            onAction={onAction}
+            sort={sort}
+            onSortChange={set}
+          />
         </>
       )}
 

@@ -345,6 +345,63 @@ describe("Broadcasts page", () => {
     ).toHaveTextContent("–");
   });
 
+  it("sorts the table by its headers and remembers the choice", async () => {
+    stubApi();
+    const { unmount } = renderApp("/broadcasts?engine=home");
+    const list = await table();
+    const order = () =>
+      [...document.querySelectorAll("tr[data-broadcast]")].map((row) =>
+        row.getAttribute("data-broadcast"),
+      );
+    expect(order()).toEqual(["backup-feed", "my-channel", "studio.test_2", "synthetic-origin"]);
+    expect(list.getByRole("columnheader", { name: /Name/ })).toHaveAttribute(
+      "aria-sort",
+      "ascending",
+    );
+
+    fireEvent.click(list.getByRole("button", { name: "Peers" }));
+    expect(list.getByRole("columnheader", { name: /Peers/ })).toHaveAttribute(
+      "aria-sort",
+      "descending",
+    );
+    expect(order()[0]).toBe("my-channel");
+
+    fireEvent.click(list.getByRole("button", { name: "Status" }));
+    expect(order()).toEqual(["backup-feed", "my-channel", "synthetic-origin", "studio.test_2"]);
+    fireEvent.click(list.getByRole("button", { name: "Status" }));
+    expect(order()[0]).toBe("studio.test_2");
+
+    unmount();
+    renderApp("/broadcasts?engine=home");
+    await table();
+    expect(order()[0]).toBe("studio.test_2");
+  });
+
+  it("sorts the phone cards with the picker", async () => {
+    stubApi();
+    renderApp("/broadcasts?engine=home");
+    const cards = within(await screen.findByRole("list", { name: "Broadcasts" }));
+    fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "peers:desc" } });
+    expect(cards.getAllByRole("listitem")[0]).toHaveAttribute("data-broadcast", "my-channel");
+    // The table follows the same choice.
+    expect(document.querySelector("tr[data-broadcast]")).toHaveAttribute(
+      "data-broadcast",
+      "my-channel",
+    );
+  });
+
+  it("sorts a broadcast's peer cards with the picker", async () => {
+    stubApi();
+    renderApp("/broadcasts?engine=home");
+    await table();
+    await openAction("my-channel", "Peers");
+    const dialog = within(await screen.findByRole("dialog", { name: "Peers: my-channel" }));
+    const cards = within(await dialog.findByRole("list", { name: "Served peers" }));
+    expect(cards.getAllByRole("listitem")[0]).toHaveTextContent("203.0.113.24");
+    fireEvent.change(dialog.getByLabelText("Sort by"), { target: { value: "connected:asc" } });
+    expect(cards.getAllByRole("listitem")[0]).toHaveTextContent("hidden");
+  });
+
   it("deletes only after the name is typed", async () => {
     stubApi();
     renderApp("/broadcasts?engine=home");

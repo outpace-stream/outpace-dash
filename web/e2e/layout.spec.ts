@@ -683,6 +683,16 @@ test.describe("broadcasts", () => {
         await expect(list).toBeVisible();
         await expect(list.getByText("my-channel", { exact: true })).toBeVisible();
         await expectNoHorizontalOverflow(page);
+        if (phone) {
+          await page.getByLabel("Sort by").selectOption("peers:desc");
+        } else {
+          await list.getByRole("button", { name: "Peers", exact: true }).click();
+        }
+        await expect(list.locator("[data-broadcast]").first()).toHaveAttribute(
+          "data-broadcast",
+          "my-channel",
+        );
+        await expectNoHorizontalOverflow(page);
 
         await page.getByRole("button", { name: "Ingest URLs" }).click();
         await expect(page.getByRole("dialog", { name: "Ingest URLs" })).toBeVisible();
@@ -716,6 +726,13 @@ test.describe("broadcasts", () => {
         });
         await expect(served).toBeVisible();
         await expect(served.getByText("203.0.113.24")).toBeVisible();
+        if (viewport.width < 640) {
+          await peers.getByLabel("Sort by").selectOption("connected:asc");
+          await expect(served.getByRole("listitem").first()).toContainText("hidden");
+        } else {
+          await served.getByRole("button", { name: "Connected" }).click();
+          await expect(served.getByRole("row").nth(1)).toContainText("203.0.113.24");
+        }
         await page.waitForTimeout(300);
         await expectNoHorizontalOverflow(page);
         await page.keyboard.press("Escape");

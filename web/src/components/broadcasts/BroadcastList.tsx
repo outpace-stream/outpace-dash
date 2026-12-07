@@ -1,6 +1,8 @@
-import { MoreHorizontalIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsUpDown, MoreHorizontalIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { BroadcastPills, CopyValue, ShortId, SourceNote } from "@/components/broadcasts/parts";
+import { SortPicker } from "@/components/SortPicker";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -9,8 +11,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  BROADCAST_SORT_OPTIONS,
+  type BroadcastSort,
+  type BroadcastSortColumn,
+} from "@/lib/broadcast-sort";
 import type { Broadcast } from "@/lib/broadcasts";
 import { NONE } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 export type BroadcastAction =
   | "ingest"
@@ -105,31 +113,94 @@ export function PeerCount({
 }
 
 interface ListProps {
+  /** Already in `sort` order. */
   broadcasts: Broadcast[];
   onAction: (action: BroadcastAction, broadcast: Broadcast) => void;
+  sort: BroadcastSort;
+}
+
+function SortHeader({
+  column,
+  sort,
+  onSort,
+  align = "left",
+  className,
+  title,
+  children,
+}: {
+  column: BroadcastSortColumn;
+  sort: BroadcastSort;
+  onSort: (column: BroadcastSortColumn) => void;
+  align?: "left" | "right";
+  className?: string;
+  title?: string;
+  children: ReactNode;
+}) {
+  const active = sort.column === column;
+  const Icon = !active ? ChevronsUpDown : sort.direction === "asc" ? ArrowUp : ArrowDown;
+  return (
+    <th
+      scope="col"
+      aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : undefined}
+      className={cn("p-0 font-medium", className)}
+      title={title}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(column)}
+        className={cn(
+          "group flex w-full min-w-0 items-center gap-1 px-3 py-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+          align === "right" && "flex-row-reverse text-right",
+          active && "text-foreground",
+        )}
+      >
+        <span className="min-w-0">{children}</span>
+        <Icon
+          aria-hidden
+          className={cn(
+            "size-3 shrink-0",
+            !active && "opacity-0 group-hover:opacity-60 group-focus-visible:opacity-60",
+          )}
+        />
+      </button>
+    </th>
+  );
 }
 
 /** Desktop table; hidden below the `md` breakpoint, where cards take over. */
-export function BroadcastTable({ broadcasts, onAction }: ListProps) {
+export function BroadcastTable({
+  broadcasts,
+  onAction,
+  sort,
+  onSort,
+}: ListProps & { onSort: (column: BroadcastSortColumn) => void }) {
   return (
     <div className="hidden overflow-hidden rounded-lg border md:block">
       <table className="w-full table-fixed text-sm">
         <caption className="sr-only">Broadcasts</caption>
         <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
           <tr>
-            <th scope="col" className="w-[24%] px-3 py-2 font-medium">
+            <SortHeader column="name" sort={sort} onSort={onSort} className="w-[24%]">
               Name
-            </th>
-            <th scope="col" className="px-3 py-2 font-medium">
+            </SortHeader>
+            <SortHeader
+              column="status"
+              sort={sort}
+              onSort={onSort}
+              title="Ingesting broadcasts first, then by producer"
+            >
               Status
-            </th>
-            <th
-              scope="col"
-              className="w-20 px-3 py-2 text-right font-medium"
-              title="Peers the engine serves this broadcast to"
+            </SortHeader>
+            <SortHeader
+              column="peers"
+              sort={sort}
+              onSort={onSort}
+              align="right"
+              className="w-24"
+              title="Peers connected to the engine for this broadcast"
             >
               Peers
-            </th>
+            </SortHeader>
             <th scope="col" className="w-[24%] px-3 py-2 font-medium">
               Content id
             </th>
@@ -191,48 +262,63 @@ export function BroadcastTable({ broadcasts, onAction }: ListProps) {
 }
 
 /** Phone cards; hidden from the `md` breakpoint up. */
-export function BroadcastCards({ broadcasts, onAction }: ListProps) {
+export function BroadcastCards({
+  broadcasts,
+  onAction,
+  sort,
+  onSortChange,
+}: ListProps & { onSortChange: (sort: BroadcastSort) => void }) {
   return (
-    <ul className="flex flex-col gap-3 md:hidden" aria-label="Broadcasts">
-      {broadcasts.map((broadcast) => (
-        <li
-          key={broadcast.name}
-          data-broadcast={broadcast.name}
-          className="flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3"
-        >
-          <div className="flex min-w-0 items-start justify-between gap-2">
-            <h3 className="min-w-0 truncate pt-1 font-medium" title={broadcast.name}>
-              {broadcast.name}
-            </h3>
-            <ActionsMenu broadcast={broadcast} onAction={onAction} />
-          </div>
-          <BroadcastPills broadcast={broadcast} />
-          <SourceNote source={broadcast.source} />
-          <div className="flex min-w-0 items-center justify-between gap-2 text-sm">
-            <span className="text-xs text-muted-foreground">Peers</span>
-            <PeerCount broadcast={broadcast} onAction={onAction} />
-          </div>
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-xs text-muted-foreground">Content id</span>
-            <CopyValue value={broadcast.contentId} label={`Copy content id of ${broadcast.name}`} />
-          </div>
-          {broadcast.catalogContentId ? (
+    <div className="flex flex-col gap-3 md:hidden">
+      <SortPicker
+        options={[...BROADCAST_SORT_OPTIONS]}
+        sort={{ key: sort.column, direction: sort.direction }}
+        onChange={(next) => onSortChange({ column: next.key, direction: next.direction })}
+      />
+      <ul className="flex flex-col gap-3" aria-label="Broadcasts">
+        {broadcasts.map((broadcast) => (
+          <li
+            key={broadcast.name}
+            data-broadcast={broadcast.name}
+            className="flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3"
+          >
+            <div className="flex min-w-0 items-start justify-between gap-2">
+              <h3 className="min-w-0 truncate pt-1 font-medium" title={broadcast.name}>
+                {broadcast.name}
+              </h3>
+              <ActionsMenu broadcast={broadcast} onAction={onAction} />
+            </div>
+            <BroadcastPills broadcast={broadcast} />
+            <SourceNote source={broadcast.source} />
+            <div className="flex min-w-0 items-center justify-between gap-2 text-sm">
+              <span className="text-xs text-muted-foreground">Peers</span>
+              <PeerCount broadcast={broadcast} onAction={onAction} />
+            </div>
             <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-xs text-muted-foreground">Catalog content id</span>
+              <span className="text-xs text-muted-foreground">Content id</span>
               <CopyValue
-                value={broadcast.catalogContentId}
-                label={`Copy catalog content id of ${broadcast.name}`}
+                value={broadcast.contentId}
+                label={`Copy content id of ${broadcast.name}`}
               />
             </div>
-          ) : null}
-          {broadcast.keyName ? (
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-xs text-muted-foreground">Key name</span>
-              <CopyValue value={broadcast.keyName} label={`Copy key name of ${broadcast.name}`} />
-            </div>
-          ) : null}
-        </li>
-      ))}
-    </ul>
+            {broadcast.catalogContentId ? (
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-xs text-muted-foreground">Catalog content id</span>
+                <CopyValue
+                  value={broadcast.catalogContentId}
+                  label={`Copy catalog content id of ${broadcast.name}`}
+                />
+              </div>
+            ) : null}
+            {broadcast.keyName ? (
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-xs text-muted-foreground">Key name</span>
+                <CopyValue value={broadcast.keyName} label={`Copy key name of ${broadcast.name}`} />
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
