@@ -349,7 +349,44 @@ replaces its state with them instead of adding to it (the app drops a snapshot i
 last one it delivered for that engine). `EventSource` only delivers named events it listens for,
 so the leader relays the types the app knows plus any other type a tab subscribes to by name; a
 type no tab names is not relayed. The app uses it for the "Live updates" indicator in the sidebar (how many engines are
-followed, and how many are polled); pages still poll their data until they move to the feed.
+followed, and how many are polled) and for the Streams monitor (see [Live updates](#live-updates)); the
+other pages still poll their data.
+
+### Live updates
+
+The Streams monitor reads an engine from the merged [event feed](#event-feed) instead of polling
+it when the dashboard server follows that engine through the engine's own `/events` (`engine_status`
+`connected`, mode `sse`) and the browser's feed is open:
+
+- The stream list and the session counts come from the engine's `snapshot` every second.
+  `/engine` is still polled every 30 seconds for what snapshots lack (memory, version, uptime and
+  whether casting is on).
+- Status and peers come from `stream` messages. The monitor asks the feed for detail on the
+  streams of those engines in list order, at most 8 per engine (the engine's limit) and 32 in all;
+  the selected stream moves to the front only when its engine has more streams than that, so
+  selecting a stream does not reopen the feed. Status, Peers and Charts of a stream with detail
+  update every second and are not polled.
+- A stream without detail (past the limit, or not yet followed after the list changed) keeps
+  polling its status. So does everything of an engine the server polls itself (`unsupported`,
+  older engines without `/events`): the browser keeps polling it as before rather than asking the
+  server to poll it too.
+- An engine stays live while its snapshots keep arriving, including snapshots identical to the
+  previous one (an idle engine sends the same snapshot every second; the app does not re-process
+  it, but it still counts as a sign of life). A stream stays live while its `stream` messages keep
+  arriving.
+- The monitor falls back to polling, from the data the feed last gave, when the browser's feed
+  reconnects, when `engine_status` says the server lost the engine, when no snapshot (or, for one
+  stream, no `stream` message) has arrived for 3.5 seconds, and at once for a stream the server
+  says it does not follow (`followed: false` in `feed_hello`, or missing from `engine_streams`,
+  for example when other tabs fill the engine's 8 slots). It switches back as soon as the engine's
+  next snapshot arrives (for one stream, its next `stream` message). A poll still in flight when
+  the feed takes over is cancelled, so its older answer never replaces feed data. Nothing is
+  fetched twice while the feed is live.
+
+The development mock (`OUTPACE_DASH_MOCK=1`) serves a moving feed on `/api/events`: `home` is
+followed live (a snapshot and the requested streams' detail every second), `nas` is polled and
+`office` is unreachable. With the cookie `outpace-dash-mock-feed=idle` every message repeats its
+first data exactly, like an engine where nothing changes (the end-to-end tests use it).
 
 ## Using the dashboard
 
@@ -359,7 +396,8 @@ followed, and how many are polled); pages still poll their data until they move 
   release.
 - **Streams:** totals (download, upload, peers and peers served, sessions against the admission
   limit, viewers, memory; summed in the All engines view), then every stream with its state,
-  viewers, peers, rates, bitrate, buffer and how far it is behind live. On a desktop the streams
+  viewers, peers, rates, bitrate, buffer, how far it is behind live and how it is watched (outputs:
+  `ts`, `hls`, `timeshift`, `cast`, on engines that report them). On a desktop the streams
   are a table and the selected stream's detail sits below it; on a phone and tablet they are
   cards that open the detail in a bottom sheet. The detail has an Overview tab (every status
   field, including the typed failure code), a Viewers tab (each viewer's address and when it
@@ -378,7 +416,7 @@ followed, and how many are polled); pages still poll their data until they move 
   hides peer addresses and the tab shows them as hidden. An engine older than the peers route
   shows a "not supported by this engine" notice; a stream that stops while the tab is open shows
   as ended. The tab is loaded and polled (every 2 seconds)
-  only while it is open. A Pieces tab draws the live piece window near the live edge (from the
+  only while it is open; a stream on the live feed gets its peers from there instead. A Pieces tab draws the live piece window near the live edge (from the
   engine's `GET /streams/{network}/{id}/pieces`, at most 512 pieces) as a strip of squares,
   oldest first: played (a small square), held (downloaded, waiting for output; a solid square),
   requested (in flight; a ring), missing (a thin hollow square) and evicted (no connected peer can
@@ -402,12 +440,25 @@ followed, and how many are polled); pages still poll their data until they move 
   opens the Play page with the player on that stream and engine (a link,
   `/play?engine=<id>&network=<network>&id=<stream id>`). Cast opens a picker with the renderers
   of the stream's engine (see Cast devices); it is left out for engines that report casting off.
-  Lists refresh every 3 seconds and the selected stream every 2, only
+  The Charts tab draws the selected stream's last 10 minutes: download and upload (bits per
+  second), peers connected and served, the server-side buffer, and how far it is behind live, one
+  small chart each with a tooltip and the latest, lowest and highest values written out. The
+  history is kept in the browser tab (at most 600 samples, one per second), sampled whichever
+  detail tab is showing; it starts over when another stream is selected, when the stream's session
+  restarts, and when its engine restarts, and it is lost on reload. A pause of more than 5
+  seconds between updates (the engine stopped answering, the browser tab was hidden) shows as a
+  break in the lines, and the note under the charts says whether updates are live, polled or
+  paused. The charts library is loaded
+  only when the tab is first opened. Engines on the live feed update every second (see
+  [Live updates](#live-updates)); other engines' lists refresh every 3 seconds and the selected
+  stream every 2, only
   while the tab is visible. An engine that does not answer gets a banner and is retried every
   15 seconds; its streams stay dimmed after one failed check and disappear after two, while the
   others keep updating. The download and upload tiles draw the last few minutes of totals.
-  The download rate is the engine's measured rate; the upload rate is computed from the change in
+  The download rate is the engine's measured rate. The upload rate is the engine's own
+  `upload_bps` on engines that report it; on older engines it is computed from the change in
   each stream's uploaded bytes between refreshes, so it appears after the second refresh.
+
 - **Operations pages:** each shows one card group per engine in All engines scope, polls every
   5 seconds while the tab is visible (every 15 seconds for an engine whose last request failed),
   and isolates errors per engine. Sections for a feature an engine reports as off (in its

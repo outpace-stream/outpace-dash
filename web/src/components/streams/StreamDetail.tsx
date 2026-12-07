@@ -120,6 +120,15 @@ function Overview({ row }: { row: StreamRow }) {
             { label: "Upload", value: formatRate(status.uploadRate) },
             { label: "Uploaded", value: formatBytes(status.uploaded) },
             { label: "Network path", value: status.networkPath ?? NONE },
+            {
+              label: "Outputs",
+              value:
+                status.outputs === null
+                  ? NONE
+                  : status.outputs.length === 0
+                    ? "none"
+                    : status.outputs.join(", "),
+            },
           ]}
         />
         <FieldGroup
@@ -257,6 +266,12 @@ function Loading({ what }: { what: string }) {
   return <p className="text-sm text-muted-foreground">Loading {what}…</p>;
 }
 
+const ChartsTab = lazy(() =>
+  loadDetailTab("Charts", () =>
+    import("@/components/streams/ChartsTab").then((module) => module.ChartsTab),
+  ),
+);
+
 function since(viewer: Viewer, now: number): { relative: string; absolute: string | undefined } {
   if (viewer.since === null) return { relative: NONE, absolute: undefined };
   return {
@@ -321,7 +336,7 @@ function Viewers({ row }: { row: StreamRow }) {
   );
 }
 
-/** Selected stream: header with actions, then the Overview, Viewers, Peers, Pieces and Log tabs. */
+/** Selected stream: header with actions, then the Overview, Viewers, Peers, Charts, Pieces and Log tabs. */
 export function StreamDetail({
   row,
   showEngine,
@@ -369,6 +384,9 @@ export function StreamDetail({
           <TabsTrigger className={TRIGGER} value="peers">
             Peers
           </TabsTrigger>
+          <TabsTrigger className={TRIGGER} value="charts">
+            Charts
+          </TabsTrigger>
           <TabsTrigger className={TRIGGER} value="pieces">
             Pieces
           </TabsTrigger>
@@ -385,6 +403,11 @@ export function StreamDetail({
         <TabsContent value="peers">
           <Suspense fallback={<Loading what="peers" />}>
             <PeersTab row={row} />
+          </Suspense>
+        </TabsContent>
+        <TabsContent value="charts">
+          <Suspense fallback={<Loading what="charts" />}>
+            <ChartsTab row={row} />
           </Suspense>
         </TabsContent>
         <TabsContent value="pieces">

@@ -618,6 +618,31 @@ describe("EventFeed across tabs", () => {
     expect(seen.map((message) => message.id)).toEqual([1, 3, 4]);
   });
 
+  it("times every engine-built snapshot, identical repeats included", () => {
+    vi.useFakeTimers();
+    try {
+      const { feed, sources } = setup();
+      feed.retain([]);
+      const seen: FeedMessage[] = [];
+      feed.on("snapshot", (message) => seen.push(message));
+      const source = sources[0] as FakeSource;
+      expect(feed.lastSnapshotAt("home")).toBeUndefined();
+      source.emit("snapshot", { engine: "home", data: { streams: [] } }, "1");
+      const first = feed.lastSnapshotAt("home");
+      vi.advanceTimersByTime(1_000);
+      source.emit("snapshot", { engine: "home", data: { streams: [] } }, "2");
+      expect(seen).toHaveLength(1);
+      expect(feed.lastSnapshotAt("home")).toBe((first ?? 0) + 1_000);
+      // Snapshots the server's polling built do not count, and a link change forgets the time.
+      source.emit("snapshot", { engine: "nas", source: "poll", data: { streams: [] } }, "3");
+      expect(feed.lastSnapshotAt("nas")).toBeUndefined();
+      source.emit("engine_status", { engine: "home", data: { state: "reconnecting" } }, "4");
+      expect(feed.lastSnapshotAt("home")).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("falls back to a connection per tab without BroadcastChannel", () => {
     const sources: FakeSource[] = [];
     setup({ channel: null }, sources).feed.retain([]);

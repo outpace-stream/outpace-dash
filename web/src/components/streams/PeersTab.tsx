@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
 import { formatBytes, formatMs, formatRate, NONE } from "@/lib/format";
-import { LIST_INTERVAL_MS, SELECTED_INTERVAL_MS, type StreamRow } from "@/lib/monitor";
+import { LIST_INTERVAL_MS, peersKey, SELECTED_INTERVAL_MS, type StreamRow } from "@/lib/monitor";
 import {
   DEFAULT_SORT,
   formatClient,
@@ -21,8 +21,7 @@ import {
 import { fetchStreamRoute } from "@/lib/stream-route";
 import { cn } from "@/lib/utils";
 
-export const peersKey = (engineId: string, network: string, id: string) =>
-  ["engine", engineId, "peers", network, id] as const;
+export { peersKey };
 
 export type PeersAnswer =
   | { state: "peers"; peers: Peer[] }
@@ -333,7 +332,9 @@ function Message({ children }: { children: ReactNode }) {
 
 /**
  * The Peers tab: mounted only while selected (Radix unmounts inactive tabs), so it polls only
- * then, at the selected stream's cadence, and not while the browser tab is hidden.
+ * then, at the selected stream's cadence, and not while the browser tab is hidden. While the
+ * stream is live on the event feed its peers arrive there (into the same cache entry) and the
+ * tab does not poll.
  */
 export function PeersTab({ row }: { row: StreamRow }) {
   const [sort, setSort] = useState<PeerSort>(DEFAULT_SORT);
@@ -342,7 +343,7 @@ export function PeersTab({ row }: { row: StreamRow }) {
   const query = useQuery({
     queryKey: peersKey(engineId, network, id),
     queryFn: ({ signal }) => fetchPeers(engineId, network, id, signal),
-    enabled: !ended && !row.stale,
+    enabled: !ended && !row.stale && !row.live,
     // Unsupported latches; an ended stream is checked again at the list's pace, in case the
     // stream restarts before the list poll drops it.
     refetchInterval: (q) => {

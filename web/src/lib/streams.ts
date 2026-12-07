@@ -89,6 +89,8 @@ export interface StreamStatus {
   normalization: { state: string; failure: string | null } | null;
   metadata: StreamMetadata | null;
   resolution: { source: string | null; namespace: string | null; savedAgeS: number | null } | null;
+  /** How the stream is watched (`ts`, `hls`, `timeshift`, `cast`); null when not reported. */
+  outputs: string[] | null;
   /** Client time of this sample, milliseconds. */
   fetchedAt: number;
   /** Upload rate in bytes per second from the change of `uploaded` since the last sample. */
@@ -265,6 +267,9 @@ export function parseStatus(body: unknown, fetchedAt: number): StreamStatus {
           namespace: str(resolution.namespace),
           savedAgeS: num(resolution.saved_age_s),
         }
+      : null,
+    outputs: Array.isArray(item.outputs)
+      ? item.outputs.filter((o): o is string => typeof o === "string")
       : null,
     fetchedAt,
     uploadRate: null,

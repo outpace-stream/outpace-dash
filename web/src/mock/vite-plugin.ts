@@ -2,11 +2,12 @@ import type { Plugin } from "vite";
 
 import { type MockResponse as MockAnswer, mockAnswer } from "./answer.ts";
 import { mockEngines } from "./engines.ts";
-import { mockEventFeed } from "./events.ts";
+import { mockFeedSession } from "./events.ts";
 
 interface MockRequest {
   url?: string;
   method?: string;
+  headers?: Record<string, string | string[] | undefined>;
   on: (event: "close", listener: () => void) => void;
 }
 
@@ -18,8 +19,8 @@ interface MockResponse {
 }
 
 /**
- * Serves the synthetic engine list on `/api/engines`, `/healthz`, a greeting on the merged event
- * feed `/api/events`, and engine answers behind the
+ * Serves the synthetic engine list on `/api/engines`, `/healthz`, a moving merged event feed on
+ * `/api/events` (see `events.ts`), and engine answers behind the
  * proxy prefix `/e/{engine}/...` from the Vite dev and preview servers, so the app can be
  * developed and screenshotted without a dashboard server or engines. Enabled by
  * `OUTPACE_DASH_MOCK=1`; it never ends up in the built app.
@@ -29,12 +30,18 @@ export function mockApi(): Plugin {
     const url = req.url ?? "";
     const path = url.split("?")[0];
     if (path === "/api/events") {
-      // The merged feed's greeting, then a keep-alive comment while the page stays open.
+      // The merged feed's greeting, then once a second the live engine's snapshot and the
+      // requested streams' detail, until the page closes the connection.
       res.statusCode = 200;
       res.setHeader("Content-Type", "text/event-stream");
       res.setHeader("Cache-Control", "no-store");
-      res.write(mockEventFeed());
-      const timer = setInterval(() => res.write(": keep-alive\n\n"), 15_000);
+      // Tests set the cookie `outpace-dash-mock-feed=idle` for a feed whose data never changes.
+      const cookie = String(req.headers?.cookie ?? "");
+      const session = mockFeedSession(url, {
+        idle: /(?:^|;\s*)outpace-dash-mock-feed=idle/.test(cookie),
+      });
+      res.write(session.greeting());
+      const timer = setInterval(() => res.write(session.tick()), 1_000);
       req.on("close", () => clearInterval(timer));
       return;
     }

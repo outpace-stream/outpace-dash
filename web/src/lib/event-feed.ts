@@ -351,6 +351,11 @@ export class EventFeed {
   private settleFirst = false;
   /** The last `snapshot` delivered per engine, to drop identical repeats. */
   private delivered = new Map<string, string>();
+  /**
+   * When each engine's last engine-built (not polled) `snapshot` arrived, identical repeats
+   * included: they are dropped before reaching listeners, but still prove the engine is live.
+   */
+  private arrivals = new Map<string, number>();
 
   constructor(options: EventFeedOptions) {
     this.create = options.create ?? null;
@@ -403,6 +408,12 @@ export class EventFeed {
   }
 
   getState = (): FeedState => this.state;
+
+  /**
+   * Client time the engine's last snapshot built from its own feed arrived (identical repeats
+   * included, though listeners do not see those), or undefined since its last `engine_status`.
+   */
+  lastSnapshotAt = (engine: string): number | undefined => this.arrivals.get(engine);
 
   watch = (onChange: () => void): (() => void) => {
     this.watchers.add(onChange);
@@ -763,6 +774,10 @@ export class EventFeed {
     if (!message) return;
     if (this.role === "leader") this.track(message, data, lastEventId);
     if (message.engine) {
+      if (type === "snapshot" && !message.polled) this.arrivals.set(message.engine, Date.now());
+      else if (type === "engine_status" || type === "engine_removed") {
+        this.arrivals.delete(message.engine);
+      }
       if (type === "snapshot") {
         // A reopen (the stream list changed) or a replay to a joining tab repeats the last
         // snapshot; listeners that already have it would only do the same work again.
@@ -854,6 +869,8 @@ export const EventFeedContext = createContext<EventFeed | null>(null);
 export interface EventFeedHandle extends FeedState {
   /** Subscribe to messages of one type (`*` for all); returns the unsubscribe. */
   on: (type: string, listener: Listener) => () => void;
+  /** See {@link EventFeed.lastSnapshotAt}: freshness that identical snapshots still renew. */
+  lastSnapshotAt: (engine: string) => number | undefined;
 }
 
 /**
@@ -865,7 +882,8 @@ export interface EventFeedHandle extends FeedState {
  * the tabs' streams changes the feed is reopened and starts over, and a tab that joins gets the
  * last snapshots replayed. Both are idempotent: a consumer replaces its state with them rather
  * than adding to it. A snapshot identical to the last one delivered for its engine is dropped,
- * unless a `snapshot` (or `*`) listener was added since.
+ * unless a `snapshot` (or `*`) listener was added since; `lastSnapshotAt` still counts it, so a
+ * consumer that judges freshness by snapshots should read that rather than time its listener.
  */
 export function useEventFeed(options: { streams?: readonly string[] } = {}): EventFeedHandle {
   const feed = useContext(EventFeedContext) ?? sharedEventFeed();
@@ -873,5 +891,5 @@ export function useEventFeed(options: { streams?: readonly string[] } = {}): Eve
   useEffect(() => feed.retain(JSON.parse(key) as string[]), [feed, key]);
   const state = useSyncExternalStore(feed.watch, feed.getState, feed.getState);
   const on = useCallback((type: string, listener: Listener) => feed.on(type, listener), [feed]);
-  return useMemo(() => ({ ...state, on }), [state, on]);
+  return useMemo(() => ({ ...state, on, lastSnapshotAt: feed.lastSnapshotAt }), [state, on, feed]);
 }

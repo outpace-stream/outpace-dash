@@ -29,6 +29,9 @@
   --ring: #7c5cff;
   --success: #2ecc8f;
   --warning: #f5b84b;
+  /* Chart series, checked for color-vision deficiency and 3:1 contrast on the card. */
+  --chart-1: #7c5cff;
+  --chart-2: #e76624;
   --radius: 0.75rem;
   color-scheme: dark;
 }
@@ -55,6 +58,8 @@
   --ring: #6a4cf0;
   --success: #12936a;
   --warning: #a86a0c;
+  --chart-1: #6a4cf0;
+  --chart-2: #c2610f;
   color-scheme: light;
 }
 
