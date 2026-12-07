@@ -1,15 +1,4 @@
-import {
-  Activity,
-  Cast,
-  Cpu,
-  Network,
-  PlayCircle,
-  Radio,
-  Search,
-  Settings,
-  Tv,
-  Waves,
-} from "lucide-react";
+import { Activity, Cast, Cpu, PlayCircle, Radio, Search, Settings, Tv, Waves } from "lucide-react";
 import type * as React from "react";
 
 /** Client routes. Never use the server's own prefixes (`/api`, `/e`, `/events`, `/healthz`). */
@@ -21,7 +10,6 @@ export type SectionPath =
   | "/support"
   | "/cast"
   | "/origin-hls"
-  | "/network"
   | "/engine"
   | "/settings";
 
@@ -117,18 +105,12 @@ export const sections: Section[] = [
     description: "Origin HLS status and stop.",
   },
   {
-    path: "/network",
-    group: "system",
-    label: "Network & peers",
-    icon: Network,
-    description: "Network policy, NAT and port mapping, DHT health and listen ports.",
-  },
-  {
     path: "/engine",
     group: "system",
     label: "Engine",
     icon: Cpu,
-    description: "Version, uptime, sessions, memory and features.",
+    description:
+      "Health, sessions, network policy, listeners, NAT and port mapping, DHT, memory and features.",
   },
   {
     path: "/settings",

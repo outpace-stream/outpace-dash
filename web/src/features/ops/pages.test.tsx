@@ -159,7 +159,7 @@ describe("Origin HLS", () => {
   });
 });
 
-describe("Network", () => {
+describe("Engine network and peers", () => {
   it("shows an indefinite lease and unknown reachability", async () => {
     const summary = structuredClone(mockAnswer("GET", "/e/home/engine")?.body) as {
       network: { inbound: Record<string, unknown>; port_mapping: Record<string, unknown> };
@@ -167,7 +167,7 @@ describe("Network", () => {
     summary.network.port_mapping.lease_seconds = 0;
     summary.network.inbound.reachable = null;
     overrides.set("GET /e/home/engine", Response.json(summary));
-    renderApp("/network?engine=home");
+    renderApp("/engine?engine=home");
     const mapping = await screen.findByTestId("port-mapping-card");
     expect(await within(mapping).findByText("indefinite")).toBeInTheDocument();
     const inbound = screen.getByTestId("inbound-card");
@@ -176,7 +176,7 @@ describe("Network", () => {
   });
 
   it("shows port mapping, DHT and listen addresses", async () => {
-    renderApp("/network?engine=home");
+    renderApp("/engine?engine=home");
     const mapping = await screen.findByTestId("port-mapping-card");
     await within(mapping).findByText("mapped");
     expect(within(mapping).getByText("203.0.113.7:8621")).toBeInTheDocument();
@@ -187,7 +187,7 @@ describe("Network", () => {
   });
 
   it("degrades on an engine without network status", async () => {
-    renderApp("/network?engine=nas");
+    renderApp("/engine?engine=nas");
     const policy = await screen.findByTestId("policy-card");
     await within(policy).findByText("Allowlisted peers");
     expect(within(policy).getAllByText("private").length).toBeGreaterThan(0);
