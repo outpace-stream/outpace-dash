@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
+import { CountryFlag, CountryProvider, GeoAttribution } from "@/components/CountryFlag";
 import { formatBytes, formatMs, formatRate, NONE } from "@/lib/format";
 import { LIST_INTERVAL_MS, peersKey, SELECTED_INTERVAL_MS, type StreamRow } from "@/lib/monitor";
 import {
@@ -66,8 +67,11 @@ export function AddressText({
       hidden
     </span>
   ) : (
-    <span className="font-mono" title={peer.address}>
-      {peer.address}
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      <CountryFlag address={peer.address} />
+      <span className="truncate font-mono" title={peer.address}>
+        {peer.address}
+      </span>
     </span>
   );
 }
@@ -385,28 +389,31 @@ export function PeersTab({ row }: { row: StreamRow }) {
   }
   const hidden = peers.every((peer) => peer.address === null);
   return (
-    // On desktop the table fills the tab panel's height and scrolls itself, so its header stays.
-    <div
-      className="flex min-w-0 flex-col gap-2 xl:h-full xl:min-h-0"
-      data-peer-count={peers.length}
-    >
-      {query.error ? (
-        <p className="text-xs text-warning">Last refresh failed: {query.error.message}</p>
-      ) : null}
-      <div className="hidden min-h-0 xl:flex xl:flex-col">
-        <PeersTable peers={peers} sort={sort} onSort={(key) => setSort(nextSort(sort, key))} />
+    <CountryProvider addresses={peers.map((peer) => peer.address)}>
+      {/* On desktop the table fills the tab panel's height and scrolls itself, so its header stays. */}
+      <div
+        className="flex min-w-0 flex-col gap-2 xl:h-full xl:min-h-0"
+        data-peer-count={peers.length}
+      >
+        {query.error ? (
+          <p className="text-xs text-warning">Last refresh failed: {query.error.message}</p>
+        ) : null}
+        <div className="hidden min-h-0 xl:flex xl:flex-col">
+          <PeersTable peers={peers} sort={sort} onSort={(key) => setSort(nextSort(sort, key))} />
+        </div>
+        <div className="flex min-w-0 flex-col gap-2 xl:hidden">
+          <SortSelect sort={sort} onChange={setSort} />
+          <PeerCards peers={peers} />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {hidden
+            ? "Addresses are hidden: this engine runs in private peer mode. "
+            : "Peer addresses are visible to anyone who can reach the engine's API. "}
+          Rates are bytes per second over the last few seconds. Flags: D downloading, d choked by
+          the peer, U uploading, u peer interested but choked by us, S the broadcaster.{" "}
+          <GeoAttribution />
+        </p>
       </div>
-      <div className="flex min-w-0 flex-col gap-2 xl:hidden">
-        <SortSelect sort={sort} onChange={setSort} />
-        <PeerCards peers={peers} />
-      </div>
-      <p className="text-xs text-muted-foreground">
-        {hidden
-          ? "Addresses are hidden: this engine runs in private peer mode. "
-          : "Peer addresses are visible to anyone who can reach the engine's API. "}
-        Rates are bytes per second over the last few seconds. Flags: D downloading, d choked by the
-        peer, U uploading, u peer interested but choked by us, S the broadcaster.
-      </p>
-    </div>
+    </CountryProvider>
   );
 }

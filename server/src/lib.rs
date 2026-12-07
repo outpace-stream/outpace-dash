@@ -9,6 +9,7 @@ pub mod cli;
 pub mod config;
 pub mod engines;
 pub mod events;
+pub mod geoip;
 pub mod guard;
 pub mod healthcheck;
 pub mod history;

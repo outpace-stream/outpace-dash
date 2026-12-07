@@ -3,6 +3,7 @@ import type { Plugin } from "vite";
 import { type MockResponse as MockAnswer, mockAnswer } from "./answer.ts";
 import { mockEngines } from "./engines.ts";
 import { mockFeedSession } from "./events.ts";
+import { mockGeoip } from "./geoip.ts";
 import { mockHistory } from "./history.ts";
 
 interface MockRequest {
@@ -53,9 +54,11 @@ export function mockApi(): Plugin {
         ? { status: 200, body: mockEngines }
         : path === "/api/history"
           ? { status: 200, body: mockHistory() }
-          : path === "/healthz"
-            ? { status: 200, body: { status: "ok", version: "mock" } }
-            : null);
+          : path === "/api/geoip"
+            ? { status: 200, body: mockGeoip(url) }
+            : path === "/healthz"
+              ? { status: 200, body: { status: "ok", version: "mock" } }
+              : null);
     if (answer === null) return next();
     res.statusCode = answer.status;
     for (const [name, value] of Object.entries(answer.headers ?? {})) res.setHeader(name, value);

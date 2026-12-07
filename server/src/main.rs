@@ -6,6 +6,7 @@ use outpace_dash::cli::{self, Command, Options};
 use outpace_dash::config::{self, ConfigPath, store};
 use outpace_dash::engines::EnginesApi;
 use outpace_dash::events::{self, Hub};
+use outpace_dash::geoip::{self, GeoIp};
 use outpace_dash::guard::{self, HostGuard};
 use outpace_dash::history::{self, History};
 use outpace_dash::proxy::{self, Proxy};
@@ -137,6 +138,7 @@ async fn serve(options: Options) -> std::io::Result<()> {
         proxy: Proxy::new(loaded.handle, &tls, proxy_settings),
         events: hub.clone(),
         history: play_history,
+        geoip: GeoIp::from_env(env(geoip::DB_ENV).as_deref()),
         host_guard,
     });
     // Open event feeds never end on their own: close them so the graceful drain can finish.

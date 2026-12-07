@@ -60,6 +60,7 @@ only the static `outpace-dash` binary (the web app is embedded in it), and runs 
 | `OUTPACE_DASH_CONFIG` | `/config/dash.toml` | Config file. A missing file at the default path is fine; a path set with `--config` or this variable must exist at startup |
 | `OUTPACE_DASH_ENGINE` | | Single-engine shortcut: the URL of one engine, listed with id `default` and named after its host. Used only when the config file does not exist |
 | `OUTPACE_DASH_HISTORY_DB` | `$XDG_STATE_HOME/outpace-dash/history.sqlite3`, else `$HOME/.local/state/outpace-dash/history.sqlite3` | The play history database (SQLite), created with its directory on first start; `off` turns history off. The container image sets `/data/history.sqlite3`, see [Play history](#play-history) |
+| `OUTPACE_DASH_GEOIP_DB` | | An IP-to-country database in MaxMind DB format (`.mmdb`), such as DB-IP's free IP to Country Lite, for the peer country flags; unset or `off` shows no flags. Read once at startup. The container image sets `/usr/share/outpace-dash/dbip-country-lite.mmdb`, see [Peer countries](#peer-countries) |
 | `OUTPACE_DASH_ALLOWED_HOSTS` | | Extra `Host` names the dashboard answers, comma-separated: `dash.example.com`, `*.example.com` (subdomains only), or `*` to turn the DNS-rebinding guard off. No ports. See [Security](#security) |
 | `OUTPACE_DASH_HOST_CHECK` | `default` | `strict` stops trusting single-label names and `.local`, `.internal`, `.home.arpa`, `.lan`, `.localdomain` names without an `OUTPACE_DASH_ALLOWED_HOSTS` entry |
 | `OUTPACE_DASH_MAX_PROXY_CONNECTIONS` | `256` | Most proxied requests in flight at once (1 to 65536); a playing video or an open event feed holds one for as long as it runs |
@@ -135,6 +136,7 @@ Commands:
 | `GET /api/engines` | the configured engines and config state, see below |
 | `GET /api/events` | the merged live event feed of every engine (Server-Sent Events), see [Event feed](#event-feed) |
 | `GET /api/history` | the streams every engine played, see [Play history](#play-history) |
+| `GET /api/geoip?ip=<a>,<b>,...` | peer address countries, see [Peer countries](#peer-countries) |
 | `/e/{engine}/{route}` | the engine proxy, see [Engine proxy](#engine-proxy) |
 | `GET /assets/*` | built, content-hashed app files, cached as immutable; 404 when missing |
 | other `GET`/`HEAD` paths | a static file when one exists, else the app's `index.html` (client-side routes); paths that look like files return 404 when missing |
@@ -239,6 +241,35 @@ engines unless `engine` names one; `limit` is 1 to 1000, default 200):
 `last_played` is Unix milliseconds; `name` is `null` until the engine knows the title. A
 malformed query is `400 invalid_query`; history that is off or could not be opened is
 `503 history_unavailable` with the reason in `message`.
+
+## Peer countries
+
+The stream Peers tab and the broadcast Peers dialog show a flag before each peer address, with the
+country name as its tooltip, and credit "IP Geolocation by DB-IP" under the list.
+
+- **Lookups stay local.** The browser asks the dashboard server, which reads the database named by
+  `OUTPACE_DASH_GEOIP_DB` into memory at startup (about 8 MB for DB-IP's country file). Nothing
+  is sent anywhere else. The browser asks once per address and remembers the answer while the page
+  is open, so peer polls do not repeat lookups.
+- **No flag** for hidden addresses (private peer mode, or IPv6 peers a broadcast does not report),
+  for private, loopback, link-local, shared (CGNAT), documentation, benchmarking, multicast and
+  reserved ranges (never looked up), and for addresses the database does not know.
+- **Database.** The container image includes DB-IP's
+  [IP to Country Lite](https://db-ip.com/db/download/ip-to-country-lite) database, licensed
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), downloaded when the image is built.
+  Outside the image, download the `.mmdb` file from that page and point `OUTPACE_DASH_GEOIP_DB`
+  at it; DB-IP publishes a new one each month, and a restart picks it up. Without a readable
+  database the dashboard runs as before, logs why, shows no flags, and the route answers `503`.
+
+`GET /api/geoip?ip=<a>,<b>,...` takes up to 256 comma-separated addresses (`ip`, `ip:port` or
+`[ipv6]:port`; repeated `ip` parameters are merged) and answers each one as sent, with an ISO
+3166-1 alpha-2 code or `null`:
+
+```json
+{ "countries": { "198.51.100.7:8621": null, "[2001:db8::1]:8621": null } }
+```
+
+An empty list, more than 256 addresses or bad percent-encoding answers `400 invalid_query`.
 
 ## Engine proxy
 
@@ -462,7 +493,8 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   field, including the typed failure code), a Viewers tab (each viewer's address and when it
   joined; viewers playing through the dashboard are marked "this dashboard", see
   `dashboard_address` below), and a Peers tab: every swarm peer the stream downloads from (from
-  the engine's `GET /streams/{network}/{id}/peers`), with its address and port, direction (in or
+  the engine's `GET /streams/{network}/{id}/peers`), with its address and port (and a country
+  flag, see [Peer countries](#peer-countries)), direction (in or
   out), how it was found (discovery, PEX, source announce, warm cache, incoming), client version
   and platform codes, hops from the broadcaster, choke and interest flags both ways (D
   downloading, d choked by the peer, U uploading, u interested but choked by us, S the
@@ -558,7 +590,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   again to reverse; on a phone a **Sort by** picker does the same. The choice is remembered in
   this browser. The peer count (or **Peers** in a broadcast's menu) opens the peers
   the engine serves that broadcast to (`GET /broadcast/{name}/peers`, polled every 2 seconds
-  while open): address, client, choke and interest flags, upload rate, bytes uploaded and
+  while open): address (with a country flag, see [Peer countries](#peer-countries)), client, choke and interest flags, upload rate, bytes uploaded and
   connection time, sortable by column (a **Sort by** picker on a phone). Only peers fetching directly from the engine are listed,
   not viewers further down the swarm, and the engine reports only IPv4 addresses, none in private
   peer mode. An engine without the route shows a dash for
@@ -750,3 +782,7 @@ Contributor rules (branch names, identifier hygiene, performance) are in [AGENTS
 ## License
 
 [AGPL-3.0-or-later](LICENSE), the same license as Outpace.
+
+The container image also includes DB-IP's IP to Country Lite database, by
+[DB-IP](https://db-ip.com), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and
+the web app bundles country flags from [flag-icons](https://github.com/lipis/flag-icons) (MIT).

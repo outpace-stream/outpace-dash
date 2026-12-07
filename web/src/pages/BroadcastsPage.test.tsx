@@ -340,6 +340,52 @@ describe("Broadcasts page", () => {
     expect(peers.getAllByRole("row")[1]).toHaveTextContent("hidden");
   });
 
+  it("flags served peers by country, with the DB-IP credit", async () => {
+    const fetchMock = stubApi();
+    renderApp("/broadcasts?engine=home");
+    await table();
+    fireEvent.click(
+      row("my-channel").getByRole("button", { name: "3 peers on my-channel. Show peers" }),
+    );
+    const dialog = within(await screen.findByRole("dialog", { name: "Peers: my-channel" }));
+    const peers = within(await dialog.findByRole("table", { name: "Served peers" }));
+    const rows = peers.getAllByRole("row").slice(1);
+    expect(
+      await within(rows[0] as HTMLElement).findByRole("img", { name: "Germany" }),
+    ).toHaveAttribute("data-country", "DE");
+    expect(
+      within(rows[1] as HTMLElement).getByRole("img", { name: "Netherlands" }),
+    ).toBeInTheDocument();
+    expect(within(rows[2] as HTMLElement).queryByRole("img")).toBeNull();
+    expect(dialog.getAllByRole("link", { name: "IP Geolocation by DB-IP" })[0]).toHaveAttribute(
+      "href",
+      "https://db-ip.com",
+    );
+    // One lookup for both addresses; the 2-second peer polls do not repeat it.
+    const lookups = () =>
+      fetchMock.mock.calls.filter(([input]) => String(input).startsWith("/api/geoip"));
+    expect(lookups()).toHaveLength(1);
+    expect(decodeURIComponent(String(lookups()[0]?.[0]))).toBe(
+      "/api/geoip?ip=198.51.100.7,203.0.113.24",
+    );
+  });
+
+  it("shows no flags or credit without a country database", async () => {
+    stubApi({
+      geoip: () => Response.json({ error: "geoip_unavailable" }, { status: 503 }),
+    });
+    renderApp("/broadcasts?engine=home");
+    await table();
+    fireEvent.click(
+      row("my-channel").getByRole("button", { name: "3 peers on my-channel. Show peers" }),
+    );
+    const dialog = within(await screen.findByRole("dialog", { name: "Peers: my-channel" }));
+    await dialog.findByRole("table", { name: "Served peers" });
+    await waitFor(() => expect(dialog.getAllByText("203.0.113.24").length).toBeGreaterThan(0));
+    expect(dialog.queryByRole("img", { name: "Germany" })).toBeNull();
+    expect(dialog.queryByRole("link", { name: "IP Geolocation by DB-IP" })).toBeNull();
+  });
+
   it("shows no peers, and explains an engine without the peers route", async () => {
     stubApi({
       engine: (_method, url) =>

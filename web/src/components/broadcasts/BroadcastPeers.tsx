@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 
 import { ErrorText } from "@/components/broadcasts/dialogs";
 import { useBroadcastPeers } from "@/components/broadcasts/queries";
+import { CountryProvider, GeoAttribution } from "@/components/CountryFlag";
 import { SortPicker, type SortPickerOption } from "@/components/SortPicker";
 import { AddressText, Flags } from "@/components/streams/PeersTab";
 import { Button } from "@/components/ui/button";
@@ -209,23 +210,26 @@ function PeersBody({ engineId, broadcast }: { engineId: string; broadcast: Broad
   }
   const hidden = peers.some((peer) => peer.address === null);
   return (
-    <div className="flex min-w-0 flex-col gap-2" data-peer-count={peers.length}>
-      {query.error ? (
-        <p className="text-xs text-warning">Last refresh failed: {describeError(query.error)}</p>
-      ) : null}
-      <ServedTable peers={peers} sort={sort} onSort={(key) => setSort(nextSort(sort, key))} />
-      <div className="flex min-w-0 flex-col gap-2 sm:hidden">
-        <SortPicker options={PICKER_OPTIONS} sort={sort} onChange={setSort} />
-        <ServedCards peers={peers} />
+    <CountryProvider addresses={peers.map((peer) => peer.address)}>
+      <div className="flex min-w-0 flex-col gap-2" data-peer-count={peers.length}>
+        {query.error ? (
+          <p className="text-xs text-warning">Last refresh failed: {describeError(query.error)}</p>
+        ) : null}
+        <ServedTable peers={peers} sort={sort} onSort={(key) => setSort(nextSort(sort, key))} />
+        <div className="flex min-w-0 flex-col gap-2 sm:hidden">
+          <SortPicker options={PICKER_OPTIONS} sort={sort} onChange={setSort} />
+          <ServedCards peers={peers} />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {hidden
+            ? "Hidden addresses are IPv6 peers, or every peer in private peer mode: the engine reports neither. "
+            : ""}
+          Rates are bytes per second over the last few seconds. Flags: U uploading, u peer
+          interested but choked by us; a peer without flags is connected but not asking for pieces.{" "}
+          <GeoAttribution />
+        </p>
       </div>
-      <p className="text-xs text-muted-foreground">
-        {hidden
-          ? "Hidden addresses are IPv6 peers, or every peer in private peer mode: the engine reports neither. "
-          : ""}
-        Rates are bytes per second over the last few seconds. Flags: U uploading, u peer interested
-        but choked by us; a peer without flags is connected but not asking for pieces.
-      </p>
-    </div>
+    </CountryProvider>
   );
 }
 
