@@ -37,10 +37,13 @@ function ScopeChip() {
 
 export function PageHeader({ section }: { section: Section }) {
   return (
-    <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+    <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0">
         <h1 className="text-xl font-semibold tracking-tight">{section.label}</h1>
-        <p className="text-sm text-muted-foreground">{section.description}</p>
+        {/* On very short tablet and desktop windows the description gives its line to the content. */}
+        <p className="text-sm text-muted-foreground [@media(min-width:48rem)_and_(max-height:35rem)]:sr-only">
+          {section.description}
+        </p>
       </div>
       <ScopeChip />
     </div>

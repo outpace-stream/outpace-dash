@@ -170,7 +170,8 @@ function ConfigCard({ summary }: { summary: EngineSummary }) {
       <p className="text-xs text-muted-foreground">
         Secrets and file paths are never reported: only whether they are set, and counts.
       </p>
-      <div className="flex min-w-0 flex-col gap-2">
+      {/* Collapsed groups side by side once the card is wide enough. */}
+      <div className="grid min-w-0 grid-cols-1 items-start gap-2 @2xl:grid-cols-2 @4xl:grid-cols-3">
         {summary.listen ? (
           <details className="group min-w-0 rounded-lg border px-3 py-2">
             <summary className="cursor-pointer text-sm font-medium">Listen</summary>
@@ -272,12 +273,16 @@ function EngineDetails({ engineId }: { engineId: string }) {
     ) : null;
 
   return (
+    // Two columns on wide screens: identity on the left, memory and features stacked on the right.
     <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
-      <OverviewCard
-        engineId={engineId}
-        summary={summary.data ?? null}
-        fallbackVersion={fallbackVersion}
-      />
+      <div className="flex min-w-0 flex-col gap-4">
+        <OverviewCard
+          engineId={engineId}
+          summary={summary.data ?? null}
+          fallbackVersion={fallbackVersion}
+        />
+        {directVideo}
+      </div>
       {summary.isPending ? (
         <SectionCard title="Engine summary">
           <Notice>Loading engine summary…</Notice>
@@ -294,11 +299,12 @@ function EngineDetails({ engineId }: { engineId: string }) {
           )}
         </SectionCard>
       ) : null}
-      {directVideo}
       {summary.isPending || summary.isError ? null : (
         <>
-          <MemoryCard memory={summary.data.memory} />
-          <FeaturesCard features={summary.data.features} />
+          <div className="flex min-w-0 flex-col gap-4">
+            <MemoryCard memory={summary.data.memory} />
+            <FeaturesCard features={summary.data.features} />
+          </div>
           <div className="min-w-0 lg:col-span-2">
             <ConfigCard summary={summary.data} />
           </div>

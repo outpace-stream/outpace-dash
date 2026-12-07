@@ -137,12 +137,12 @@ export function Address({ value, label }: { value: string | null; label: string 
 
 /** Label/value rows: one column in narrow cards, two once the card is 32rem wide. */
 export function Fields({ children }: { children: ReactNode }) {
-  return <dl className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 @lg:grid-cols-2">{children}</dl>;
+  return <dl className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1.5 @lg:grid-cols-2">{children}</dl>;
 }
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 items-center justify-between gap-3 border-b border-border/60 pb-1.5">
+    <div className="flex min-w-0 items-center justify-between gap-3 border-b border-border/60 pb-1">
       <dt className="shrink-0 text-xs text-muted-foreground">{label}</dt>
       <dd className="flex min-w-0 flex-wrap items-center justify-end gap-1 text-right text-sm tabular-nums">
         {children}
@@ -214,7 +214,7 @@ export function SectionCard({
 }) {
   return (
     <Card className="min-w-0" data-testid={testId}>
-      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 pb-3">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 pb-2.5">
         <CardTitle className="min-w-0 text-sm">{title}</CardTitle>
         {action}
       </CardHeader>
