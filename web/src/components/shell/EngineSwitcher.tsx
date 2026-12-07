@@ -88,7 +88,7 @@ export function EngineSwitcher({ variant }: { variant: "sidebar" | "compact" }) 
           type="button"
           aria-label={`Engine scope: ${summary.label}, ${summary.detail}. Change engine`}
           className={cn(
-            "flex min-w-0 items-center gap-2 text-left outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            "flex min-w-0 items-center gap-2 text-left outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring",
             variant === "sidebar" &&
               "w-full rounded-xl border bg-panel2 px-3 py-2 hover:border-primary/40",
             variant === "compact" &&

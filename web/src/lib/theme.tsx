@@ -28,7 +28,10 @@ function applyTheme(theme: ResolvedTheme) {
   const root = document.documentElement;
   root.dataset.theme = theme;
   root.classList.toggle("dark", theme === "dark");
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", THEME_COLORS[theme]);
+  // index.html has one theme-color meta per colour scheme; both follow the chosen theme.
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+    meta.setAttribute("content", THEME_COLORS[theme]);
+  }
 }
 
 interface ThemeState {

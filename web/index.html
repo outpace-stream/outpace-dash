@@ -3,8 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0b0d12" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0d12" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f6fa" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <title>Outpace Dashboard</title>
     <script>
       // Applies the saved theme before first paint; keep in sync with src/lib/theme.tsx.
@@ -20,9 +23,10 @@
         const root = document.documentElement;
         root.dataset.theme = light ? "light" : "dark";
         root.classList.toggle("dark", !light);
-        document
-          .querySelector('meta[name="theme-color"]')
-          ?.setAttribute("content", light ? "#f5f6fa" : "#0b0d12");
+        // Both media-specific metas follow the chosen theme, which can differ from the OS one.
+        for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+          meta.setAttribute("content", light ? "#f5f6fa" : "#0b0d12");
+        }
       })();
     </script>
   </head>
