@@ -4,8 +4,10 @@
 Reads the dark (`:root`) and light (`:root[data-theme="light"]`) tokens, prints a Markdown table
 and exits non-zero when a pairing misses its WCAG AA threshold (4.5:1 text, 3:1 non-text). Tints
 such as `bg-primary/15` are composited over the surface they sit on. A second table reports the
-CIEDE2000 difference between the accent and each state or chart colour, also under protanopia and
-deuteranopia simulation (Machado et al. 2009, full severity), so they stay distinguishable.
+CIEDE2000 difference between the accent, the states and the chart series, also under protanopia
+and deuteranopia simulation (Machado et al. 2009, full severity). The normal-vision difference
+gates; the simulated ones are reported so that pairs which collapse get a non-hue cue (shape,
+pattern or text) wherever they appear without a label.
 
 Usage: python3 web/scripts/check-contrast.py
 """
@@ -37,6 +39,12 @@ PAIRS = [
     ("Warn text on background", "warning", "background", TEXT),
     ("Warn text on warn/15 tint (card)", "warning", "warning/0.15@card", TEXT),
     ("Warn text on warn/10 tint (background)", "warning", "warning/0.10@background", TEXT),
+    ("Ok text on card", "success", "card", TEXT),
+    ("Ok text on background", "success", "background", TEXT),
+    ("Ok text on ok/15 tint (card)", "success", "success/0.15@card", TEXT),
+    ("Ok text on ok/10 tint (background)", "success", "success/0.10@background", TEXT),
+    ("Low buffer fill on track", "warning", "muted", UI),
+    ("Normal buffer fill on track", "muted-foreground", "muted", UI),
     ("Focus ring on background", "ring", "background", UI),
     ("Focus ring on card", "ring", "card", UI),
     ("Focus ring on panel", "ring", "panel2", UI),
@@ -45,7 +53,17 @@ PAIRS = [
     ("Chart series 1 / sparkline on card", "chart-1", "card", UI),
     ("Chart series 2 on card", "chart-2", "card", UI),
 ]
-DISTINCT = ["warning", "destructive", "success", "chart-2"]
+# Colour pairs that must stay distinguishable: the accent against each state, the chart series,
+# and the states against each other.
+DISTINCT = [
+    ("primary", "warning"),
+    ("primary", "destructive"),
+    ("primary", "success"),
+    ("chart-1", "chart-2"),
+    ("success", "destructive"),
+    ("success", "warning"),
+    ("warning", "destructive"),
+]
 # Below this CIEDE2000 difference two flat colours start to read as the same hue family.
 MIN_DELTA_E = 20.0
 
@@ -174,18 +192,18 @@ def main() -> int:
             cells.append(f"{ratio:.2f}:1{'' if ok else ' FAIL'}")
         print(f"| {label} | {need:g}:1 | {cells[0]} | {cells[1]} |")
     print()
-    print(f"| Accent vs | Dark ΔE (normal / protan / deutan) | Light ΔE (normal / protan / deutan) |")
+    print("| Pair | Dark ΔE (normal / protan / deutan) | Light ΔE (normal / protan / deutan) |")
     print("| --- | --- | --- |")
-    for name in DISTINCT:
+    for first, second in DISTINCT:
         cells = []
         for theme in ("dark", "light"):
             t = themes[theme]
-            a, b = t["primary"] if name != "chart-2" else t["chart-1"], t[name]
+            a, b = t[first], t[second]
             values = [delta_e(a, b)] + [delta_e(simulate(a, k), simulate(b, k)) for k in CVD]
             # Colour-blind simulation is reported for review; the normal-vision gap gates.
             failures += values[0] < MIN_DELTA_E
             cells.append(" / ".join(f"{v:.1f}" for v in values) + ("" if values[0] >= MIN_DELTA_E else " FAIL"))
-        print(f"| {name} | {cells[0]} | {cells[1]} |")
+        print(f"| {first} / {second} | {cells[0]} | {cells[1]} |")
     return int(failures > 0)
 
 

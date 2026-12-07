@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Cast, Play, X } from "lucide-react";
+import type { CSSProperties } from "react";
 
 import { Button } from "@/components/ui/button";
 import { formatMs, NONE } from "@/lib/format";
@@ -43,19 +44,36 @@ export function formatLag(lag: Lag | null | undefined): string {
   return `${lag.headPieces} pc`;
 }
 
-/** Server-side buffer as a bar (full at 10 s) and its duration. */
+/** Below this the buffer is flagged as low. */
+export const LOW_BUFFER_MS = 2_000;
+
+/** Stripes over the low-buffer fill, so low never relies on hue alone. */
+const LOW_STRIPES: CSSProperties = {
+  backgroundImage:
+    "repeating-linear-gradient(-45deg, transparent 0 2px, color-mix(in srgb, var(--card) 55%, transparent) 2px 4px)",
+};
+
+/**
+ * Server-side buffer as a bar (full at 10 s) and its duration. A normal buffer is neutral; a low
+ * one is coloured, striped and labelled "low", so it reads without colour.
+ */
 export function BufferBar({ ms }: { ms: number | null | undefined }) {
   if (ms === null || ms === undefined) return <span className="text-muted-foreground">{NONE}</span>;
   const width = Math.min(ms / 10_000, 1) * 100;
+  const low = ms < LOW_BUFFER_MS;
   return (
-    <span className="flex min-w-0 items-center gap-1.5">
-      <span aria-hidden className="h-1.5 w-10 shrink-0 overflow-hidden rounded-full bg-muted">
+    <span data-low={low ? "" : undefined} className="flex min-w-0 items-center gap-1.5">
+      {/* The bar gives up width first, so the duration and its "low" label are never cut. */}
+      <span aria-hidden className="h-1.5 w-10 min-w-3 shrink overflow-hidden rounded-full bg-muted">
         <span
-          className={cn("block h-full rounded-full", ms < 2_000 ? "bg-warning" : "bg-primary")}
-          style={{ width: `${width}%` }}
+          className={cn("block h-full rounded-full", low ? "bg-warning" : "bg-muted-foreground")}
+          style={{ width: `${width}%`, ...(low ? LOW_STRIPES : undefined) }}
         />
       </span>
-      <span className="truncate tabular-nums">{formatMs(ms)}</span>
+      <span className={cn("shrink-0 whitespace-nowrap tabular-nums", low && "text-warning")}>
+        {formatMs(ms)}
+        {low && <span className="ml-1 text-[11px] font-medium">low</span>}
+      </span>
     </span>
   );
 }

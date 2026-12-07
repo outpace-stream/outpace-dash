@@ -154,7 +154,8 @@ function Strip({ window }: { window: PieceWindow }) {
                 i === head &&
                   i !== pos &&
                   "outline-1 outline-offset-1 outline-dashed outline-foreground",
-                i === index && i !== pos && "ring-2 ring-ring",
+                // Offset from the cell so it never reads as a requested cell's own border.
+                i === index && i !== pos && "ring-2 ring-ring ring-offset-1 ring-offset-card",
               )}
             />
           );

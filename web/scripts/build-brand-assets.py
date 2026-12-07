@@ -11,7 +11,9 @@ Outputs (committed):
   web/public/favicon-32.png        32 px PNG favicon fallback
   web/public/apple-touch-icon.png  180 px opaque icon for iOS home screens
 
-Requires librsvg (`rsvg-convert`). Run from anywhere: `python3 web/scripts/build-brand-assets.py`.
+Requires librsvg (`rsvg-convert`); the committed PNGs were rendered with rsvg-convert 2.63.4, and
+other versions may antialias slightly differently. Run from anywhere:
+`python3 web/scripts/build-brand-assets.py`.
 """
 
 import re
@@ -36,7 +38,8 @@ def mark_svg(title: str) -> str:
     svg = re.sub(r"<title.*?</title>\s*|<desc.*?</desc>\s*", "", svg, flags=re.S)
     svg = svg.replace('viewBox="0 0 1254 1254"', f'viewBox="{CROP}"', 1)
     svg = re.sub(r'\s(role|aria-labelledby)="[^"]*"', "", svg)
-    assert f'viewBox="{CROP}"' in svg, "unexpected logo viewBox; update CROP"
+    if f'viewBox="{CROP}"' not in svg:
+        raise SystemExit("unexpected viewBox in web/brand/outpace-logo.svg; re-measure and update CROP")
     # A title keeps Biome's SVG accessibility lint happy; the Brand component hides the mark anyway.
     svg = re.sub(r"(<svg[^>]*>)", rf"\1<title>{title}</title>", svg, count=1)
     # Collapse whitespace: the file ships inside the JS bundle and the favicon request.
