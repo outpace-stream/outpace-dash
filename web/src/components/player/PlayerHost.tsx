@@ -1,7 +1,18 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { CornerUpLeft, GripVertical, Maximize, Square, Volume2, VolumeX, X } from "lucide-react";
 import {
+  CornerUpLeft,
+  GripVertical,
+  Maximize,
+  MoveDiagonal,
+  MoveDiagonal2,
+  Square,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
+import {
+  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
   useCallback,
@@ -32,11 +43,20 @@ import {
   clampPoint,
   cornerForKey,
   cornerPoint,
+  DEFAULT_RATIO,
+  dragWidth,
+  fitWidth,
   nearestCorner,
   popupArea,
   readCorner,
+  readWidth,
+  resizeDirection,
+  resizeKeyDelta,
   type Size,
   saveCorner,
+  saveWidth,
+  videoRatio,
+  widthBounds,
 } from "@/lib/player-popup";
 import { cn } from "@/lib/utils";
 
@@ -116,6 +136,12 @@ export default function PlayerHost() {
   const [corner, setCorner] = useState<Corner>(readCorner);
   const [dragging, setDragging] = useState(false);
   const dragRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  /** The width the viewer chose; the shown width is this clamped to the window. */
+  const widthRef = useRef<number>(0);
+  if (widthRef.current === 0) widthRef.current = readWidth();
+  const [ratio, setRatio] = useState(DEFAULT_RATIO);
+  const [resizing, setResizing] = useState(false);
+  const resizeRef = useRef<{ x: number; y: number; width: number } | null>(null);
   const focusHandleRef = useRef(false);
   /** Set by Expand: once docked, focus goes to the inline player's Pop out button. */
   const focusDockedRef = useRef(false);
@@ -123,6 +149,7 @@ export default function PlayerHost() {
   const [stopping, setStopping] = useState(false);
   const [stopError, setStopError] = useState<string | null>(null);
   const hintId = useId();
+  const resizeHintId = useId();
   const popup = mode === "popup";
 
   // The container lives in the slot when docked and in the pop-up otherwise.
@@ -145,13 +172,25 @@ export default function PlayerHost() {
     };
   }, [parkRef, container]);
 
+  /**
+   * Sizes the pop-up (the chosen width, clamped so the whole pop-up fits the free area with its
+   * video at `ratio`) and puts it in its corner, unless it is being dragged.
+   */
   const place = useCallback(() => {
     const frame = frameRef.current;
-    if (!frame || dragRef.current) return;
-    const point = cornerPoint(corner, sizeOf(frame), currentArea());
+    if (!frame) return;
+    const area = currentArea();
+    const box = video?.parentElement;
+    const shown = box && frame.contains(box) && box.offsetHeight > 0 ? box : null;
+    // Everything but the video area: the header and any rows around the video.
+    const chrome = shown ? frame.offsetHeight - shown.offsetHeight : 0;
+    const width = fitWidth(widthRef.current, widthBounds(area, chrome, shown ? ratio : null));
+    if (frame.style.width !== `${width}px`) frame.style.width = `${width}px`;
+    if (dragRef.current) return;
+    const point = cornerPoint(corner, sizeOf(frame), area);
     frame.style.left = `${point.left}px`;
     frame.style.top = `${point.top}px`;
-  }, [corner]);
+  }, [corner, video, ratio]);
 
   useLayoutEffect(() => {
     if (!popup) return;
@@ -177,6 +216,20 @@ export default function PlayerHost() {
       container.querySelector<HTMLElement>('[data-player-action="pop-out"]')?.focus();
     }
   }, [popup, container]);
+
+  // The video's own aspect ratio, once it reports one (and whenever it changes).
+  useEffect(() => {
+    setRatio(DEFAULT_RATIO);
+    if (!video) return;
+    const sync = () => setRatio(videoRatio(video.videoWidth, video.videoHeight));
+    sync();
+    video.addEventListener("loadedmetadata", sync);
+    video.addEventListener("resize", sync);
+    return () => {
+      video.removeEventListener("loadedmetadata", sync);
+      video.removeEventListener("resize", sync);
+    };
+  }, [video]);
 
   useEffect(() => {
     if (!video) return;
@@ -246,6 +299,71 @@ export default function PlayerHost() {
     saveCorner(next);
     setCorner(next);
   };
+
+  const resize = (width: number) => {
+    widthRef.current = width;
+    place();
+  };
+  const onResizeDown = (event: PointerEvent<HTMLButtonElement>) => {
+    const frame = frameRef.current;
+    if (!frame || event.button !== 0) return;
+    event.preventDefault();
+    window.getSelection()?.removeAllRanges();
+    event.currentTarget.focus();
+    resizeRef.current = { x: event.clientX, y: event.clientY, width: frame.offsetWidth };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    setResizing(true);
+  };
+  const onResizeMove = (event: PointerEvent<HTMLButtonElement>) => {
+    const start = resizeRef.current;
+    if (!start) return;
+    resize(dragWidth(start.width, event.clientX - start.x, event.clientY - start.y, corner, ratio));
+  };
+  const endResize = () => {
+    const frame = frameRef.current;
+    if (!resizeRef.current || !frame) return;
+    resizeRef.current = null;
+    setResizing(false);
+    // Remember what shows, not how far past a limit the pointer went.
+    widthRef.current = frame.offsetWidth;
+    saveWidth(widthRef.current);
+  };
+  const onResizeKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const frame = frameRef.current;
+    const delta = resizeKeyDelta(corner, event.key, event.shiftKey);
+    if (!frame || delta === null) return;
+    event.preventDefault();
+    resize(frame.offsetWidth + delta);
+    widthRef.current = frame.offsetWidth;
+    saveWidth(widthRef.current);
+  };
+  const direction = resizeDirection(corner);
+  // The handle sits on the header's far side; its cursor points the way the pop-up grows.
+  const resizeDown = (direction.side === "left") === corner.startsWith("bottom");
+  const resizeHandle = (
+    <button
+      type="button"
+      aria-label="Resize player"
+      aria-describedby={resizeHintId}
+      onPointerDown={onResizeDown}
+      onPointerMove={onResizeMove}
+      onPointerUp={endResize}
+      onPointerCancel={endResize}
+      onKeyDown={onResizeKeyDown}
+      data-testid="player-popup-resize"
+      className={cn(
+        "flex size-8 shrink-0 touch-none items-center justify-center rounded-md text-muted-foreground outline-none select-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:size-11",
+        resizeDown ? "cursor-nwse-resize" : "cursor-nesw-resize",
+      )}
+    >
+      {resizeDown ? (
+        <MoveDiagonal2 aria-hidden className="size-4" />
+      ) : (
+        <MoveDiagonal aria-hidden className="size-4" />
+      )}
+    </button>
+  );
+
   const onFrameKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     if (!(event.target instanceof Node) || !frameRef.current?.contains(event.target)) return;
@@ -323,14 +441,17 @@ export default function PlayerHost() {
         // Docked, the frame stays in the DOM as the place the player is parked while moving.
         hidden={!popup}
         onKeyDown={onFrameKeyDown}
+        // The video area takes this ratio; the width is set by `place`.
+        style={{ "--player-ratio": String(ratio) } as CSSProperties}
         className={cn(
-          "fixed z-40 w-[min(22rem,calc(100vw-1.5rem),max(16rem,calc((100dvh-14rem)*16/9)))] flex-col overflow-hidden rounded-xl border bg-card text-card-foreground shadow-2xl",
+          "fixed z-40 w-[min(22rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border bg-card text-card-foreground shadow-2xl",
           popup ? "flex" : "hidden",
-          !dragging && "motion-safe:transition-[left,top] motion-safe:duration-200",
+          !dragging && !resizing && "motion-safe:transition-[left,top] motion-safe:duration-200",
         )}
       >
         {/* On touch screens the buttons get 44 px targets on a row of their own. */}
         <div className="flex min-w-0 items-center gap-1 border-b p-1 pointer-coarse:flex-wrap pointer-coarse:justify-between">
+          {direction.side === "left" ? resizeHandle : null}
           <button
             ref={handleRef}
             type="button"
@@ -343,7 +464,7 @@ export default function PlayerHost() {
             onKeyDown={onHandleKeyDown}
             data-testid="player-popup-handle"
             className={cn(
-              "flex min-w-0 flex-1 touch-none items-center pointer-coarse:basis-full gap-1 rounded-md py-1 pr-1 text-left outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+              "flex min-w-0 flex-1 touch-none items-center pointer-coarse:order-first pointer-coarse:basis-full gap-1 rounded-md py-1 pr-1 text-left outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
               dragging ? "cursor-grabbing" : "cursor-grab",
             )}
           >
@@ -417,6 +538,10 @@ export default function PlayerHost() {
           >
             <X aria-hidden />
           </Button>
+          {direction.side === "right" ? resizeHandle : null}
+          <span id={resizeHintId} className="sr-only">
+            Drag, or use the arrow keys, to resize the player. It keeps the video's proportions.
+          </span>
         </div>
         <div ref={bodyRef} className="min-w-0" />
       </section>

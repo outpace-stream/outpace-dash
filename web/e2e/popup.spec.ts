@@ -218,7 +218,14 @@ test.describe("pop-up on a touch phone 360px", () => {
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
     const popup = page.getByRole("region", { name: "Pop-up player" });
     const frame = await expectInside(page, popup);
-    for (const name of ["Expand player", "Mute", "Fullscreen", "Stop stream", "Close player"]) {
+    for (const name of [
+      "Expand player",
+      "Mute",
+      "Fullscreen",
+      "Stop stream",
+      "Close player",
+      "Resize player",
+    ]) {
       const rect = await box(popup.getByRole("button", { name, exact: true }));
       expect(rect.width).toBeGreaterThanOrEqual(44);
       expect(rect.height).toBeGreaterThanOrEqual(44);
@@ -356,4 +363,144 @@ test("pop-up screenshots", async ({ page }) => {
     await page.screenshot({ path: `${dir}/popup-${viewport.name}.png` });
     await page.unrouteAll({ behavior: "ignoreErrors" });
   }
+});
+
+/** The video area's size, the pop-up's box, and the stored width. */
+async function measure(page: Page) {
+  const popup = page.getByRole("region", { name: "Pop-up player" });
+  const area = await box(popup.locator("video").locator(".."));
+  return { popup: await box(popup), area };
+}
+
+/** The video area keeps 16:9 (no metadata in the mock) within a pixel. */
+function expectRatio(area: { width: number; height: number }, ratio = 16 / 9) {
+  expect(Math.abs(area.height - area.width / ratio)).toBeLessThanOrEqual(1);
+}
+
+async function dragResize(page: Page, dx: number, dy: number) {
+  await expect(page.getByTestId("player-popup-resize")).toBeVisible();
+  const handle = await box(page.getByTestId("player-popup-resize"));
+  const x = handle.x + handle.width / 2;
+  const y = handle.y + handle.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y + dy, { steps: 8 });
+  await page.mouse.up();
+}
+
+test.describe("pop-up resizing 1280px", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("resizes from the corner handle, keeping the video's ratio and the same player", async ({
+    page,
+  }) => {
+    const { manifests } = await playOnPlayPage(page);
+    await goToBroadcasts(page, false);
+    const popup = page.getByRole("region", { name: "Pop-up player" });
+    const before = await measure(page);
+    expectRatio(before.area);
+
+    // Docked bottom right: the handle is on the left, and dragging up and left grows it.
+    await dragResize(page, -200, -20);
+    const after = await measure(page);
+    expect(Math.round(after.popup.width)).toBe(Math.round(before.popup.width) + 200);
+    expectRatio(after.area);
+    // It stays in its corner.
+    expect(Math.round(after.popup.x + after.popup.width)).toBe(1268);
+    expect(Math.round(after.popup.y + after.popup.height)).toBe(788);
+
+    // Smaller again, down to the minimum.
+    await dragResize(page, 2000, 0);
+    const smallest = await measure(page);
+    expect(Math.round(smallest.popup.width)).toBe(240);
+    expectRatio(smallest.area);
+
+    // Neither the video element nor its hls.js instance was recreated.
+    const marker = await popup
+      .locator("video")
+      .evaluate((element) => (element as HTMLVideoElement & { marker?: string }).marker);
+    expect(marker).toBe("first");
+    expect(manifests).toEqual(["GET"]);
+  });
+
+  test("clamps to the viewport edge and on a window resize", async ({ page }) => {
+    await playOnPlayPage(page);
+    await goToBroadcasts(page, false);
+    const popup = page.getByRole("region", { name: "Pop-up player" });
+
+    await dragResize(page, -3000, -3000);
+    const largest = await expectInside(page, popup);
+    // As wide as the free area allows (1280 minus 12 px margins), or as tall.
+    const widest = Math.round(largest.width) === 1256;
+    const tallest = Math.round(largest.y) <= 12;
+    expect(widest || tallest).toBe(true);
+    expect(Math.round(largest.x)).toBeGreaterThanOrEqual(12);
+    expectRatio((await measure(page)).area);
+
+    // A smaller window clamps it back inside, still in proportion.
+    await page.setViewportSize({ width: 900, height: 600 });
+    await expect
+      .poll(async () => Math.round((await box(popup)).x + (await box(popup)).width))
+      .toBe(888);
+    const clamped = await expectInside(page, popup);
+    expect(clamped.x).toBeGreaterThanOrEqual(12);
+    expect(clamped.y).toBeGreaterThanOrEqual(0);
+    expectRatio((await measure(page)).area);
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test("resizes with the keyboard and remembers the size across a reload", async ({ page }) => {
+    await playOnPlayPage(page);
+    await goToBroadcasts(page, false);
+    const popup = page.getByRole("region", { name: "Pop-up player" });
+    const start = Math.round((await box(popup)).width);
+    const handle = page.getByTestId("player-popup-resize");
+    await expect(handle).toHaveAccessibleName("Resize player");
+    await handle.focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect.poll(async () => Math.round((await box(popup)).width)).toBe(start + 16);
+    await page.keyboard.press("Shift+ArrowUp");
+    await expect.poll(async () => Math.round((await box(popup)).width)).toBe(start + 80);
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(async () => Math.round((await box(popup)).width)).toBe(start + 64);
+    expectRatio((await measure(page)).area);
+
+    await dragResize(page, -150, 0);
+    const chosen = Math.round((await box(popup)).width);
+    expect(chosen).toBe(start + 214);
+
+    await page.reload();
+    await playOnPlayPage(page);
+    await goToBroadcasts(page, false);
+    await expect(popup).toBeVisible();
+    await expect.poll(async () => Math.round((await box(popup)).width)).toBe(chosen);
+    expectRatio((await measure(page)).area);
+    // Moving still works, and the size comes along.
+    const grip = await box(page.getByTestId("player-popup-handle"));
+    await page.mouse.move(grip.x + 40, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(-400, -400, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(async () => Math.round((await box(popup)).x)).toBe(12);
+    expect(Math.round((await box(popup)).width)).toBe(chosen);
+  });
+});
+
+test.describe("pop-up resizing 360px", () => {
+  test.use({ viewport: { width: 360, height: 760 } });
+
+  test("stays inside the phone screen at any size", async ({ page }) => {
+    await playOnPlayPage(page);
+    await goToBroadcasts(page, true);
+    const popup = page.getByRole("region", { name: "Pop-up player" });
+    await dragResize(page, -1000, -1000);
+    const large = await expectInside(page, popup);
+    expect(Math.round(large.width)).toBe(336);
+    expectRatio((await measure(page)).area);
+    await dragResize(page, 1000, 1000);
+    const small = await expectInside(page, popup);
+    expect(Math.round(small.width)).toBe(240);
+    expectRatio((await measure(page)).area);
+    await expectNoHorizontalOverflow(page);
+  });
 });

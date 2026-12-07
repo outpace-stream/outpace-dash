@@ -688,7 +688,12 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   player into a floating pop-up that keeps playing without reloading. Drag it by its title bar
   (or focus the title bar and use the arrow keys): it stays inside the window, never covers the
   phone tab bar, snaps to the nearest corner and remembers that corner for the browser tab
-  session. Coming back to the Now playing page (its navigation entry, **Expand**, a Play link from
+  session. Resize it with the grip at its header's far end, on the side away from its corner
+  (drag it, or focus it and use the arrow keys, Shift for bigger steps): the video keeps its own
+  aspect ratio (16:9 until the stream reports its size) with the header on top, the pop-up is at
+  least 240 px wide (less only on a narrower window) and at most what fits the window, and a
+  smaller window shrinks it to fit until there is room again. The size is remembered in this
+  browser. Coming back to the Now playing page (its navigation entry, **Expand**, a Play link from
   the Overview or a new Watch in browser) docks it again. On touch screens its buttons
   are 44 px targets. Its buttons: **Expand** (back to the Now playing page, docked), mute, fullscreen, **Stop
   stream** (asks first, then force-stops the stream on its engine like the Overview's Kill action)

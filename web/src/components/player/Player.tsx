@@ -535,7 +535,10 @@ export function Player({
       className={cn(
         "flex min-w-0 flex-col overflow-hidden bg-card text-card-foreground",
         popup
-          ? "max-h-[min(20rem,calc(100dvh-12rem))]"
+          ? // In the pop-up the video sets the size; a fallback stays compact and scrolls.
+            view.state === "fallback" || view.state === "direct-blocked"
+            ? "max-h-[min(20rem,calc(100dvh-12rem))]"
+            : null
           : phoneFullscreen
             ? "fixed inset-0 z-50 h-dvh sm:static sm:z-auto sm:h-auto sm:rounded-xl sm:border"
             : "rounded-xl border",
@@ -591,7 +594,7 @@ export function Player({
           view.state === "fallback" || view.state === "direct-blocked"
             ? "hidden"
             : popup
-              ? "aspect-video"
+              ? "aspect-[var(--player-ratio,16/9)]"
               : phoneFullscreen
                 ? "flex-1 sm:aspect-video sm:max-h-[70dvh] sm:flex-none"
                 : "aspect-video max-h-[70dvh]",

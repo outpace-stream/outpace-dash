@@ -109,3 +109,122 @@ export function saveCorner(corner: Corner): void {
     // Remembered for this page load only.
   }
 }
+
+// Pop-up size. The user picks a width; the height follows from the video's aspect ratio plus the
+// chrome (the header and any rows around the video), so the video area always keeps its ratio.
+
+export const MIN_POPUP_WIDTH = 240;
+export const DEFAULT_POPUP_WIDTH = 352;
+export const DEFAULT_RATIO = 16 / 9;
+/** Pixels per arrow key press on the resize handle (Shift: `RESIZE_STEP * 4`). */
+export const RESIZE_STEP = 16;
+
+/** `videoWidth / videoHeight` once the stream reports them, else 16:9. */
+export function videoRatio(width: number, height: number): number {
+  return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
+    ? width / height
+    : DEFAULT_RATIO;
+}
+
+/**
+ * The widths the pop-up may take in `area`. `chrome` is its height outside the video area;
+ * `ratio` is null when no video shows (a fallback), and only the area's width bounds it then.
+ * The minimum gives way to a narrower area; the maximum keeps the whole pop-up inside the area,
+ * but never below the minimum (a too-short area is overlapped at the top, as `clampPoint` does).
+ */
+export function widthBounds(
+  area: Box,
+  chrome: number,
+  ratio: number | null,
+  min = MIN_POPUP_WIDTH,
+): { min: number; max: number } {
+  const areaWidth = Math.max(0, Math.floor(area.right - area.left));
+  const lower = Math.min(min, areaWidth);
+  let upper = areaWidth;
+  if (ratio !== null) {
+    upper = Math.min(upper, Math.floor((area.bottom - area.top - chrome) * ratio));
+  }
+  return { min: lower, max: Math.max(lower, upper) };
+}
+
+/** The width to show for a chosen `width`, rounded to whole pixels and clamped to `bounds`. */
+export function fitWidth(width: number, bounds: { min: number; max: number }): number {
+  const wanted = Number.isFinite(width) ? Math.round(width) : DEFAULT_POPUP_WIDTH;
+  return Math.max(bounds.min, Math.min(bounds.max, wanted));
+}
+
+/** The pop-up's height at `width`: the chrome plus a video area of `ratio`. */
+export function popupHeight(width: number, ratio: number, chrome: number): number {
+  return chrome + width / ratio;
+}
+
+/**
+ * The handle's side of the pop-up: the corner away from the docked one, so it grows toward the
+ * middle of the window. `x` and `y` are +1 when moving the pointer right or down grows it.
+ */
+export function resizeDirection(corner: Corner): { side: "left" | "right"; x: 1 | -1; y: 1 | -1 } {
+  const right = corner.endsWith("right");
+  return {
+    side: right ? "left" : "right",
+    x: right ? -1 : 1,
+    y: corner.startsWith("bottom") ? -1 : 1,
+  };
+}
+
+/**
+ * The width after dragging the handle by (`dx`, `dy`) from `start`: whichever axis asks for the
+ * bigger change wins, the vertical one converted to width through the ratio.
+ */
+export function dragWidth(
+  start: number,
+  dx: number,
+  dy: number,
+  corner: Corner,
+  ratio: number,
+): number {
+  const direction = resizeDirection(corner);
+  const byX = dx * direction.x;
+  const byY = dy * direction.y * ratio;
+  return start + (Math.abs(byX) >= Math.abs(byY) ? byX : byY);
+}
+
+/**
+ * The width change for a key on the focused handle, or null for other keys. An arrow pointing
+ * away from the docked corner grows the pop-up, toward it shrinks it.
+ */
+export function resizeKeyDelta(corner: Corner, key: string, shift: boolean): number | null {
+  const direction = resizeDirection(corner);
+  const step = shift ? RESIZE_STEP * 4 : RESIZE_STEP;
+  switch (key) {
+    case "ArrowLeft":
+      return -direction.x * step;
+    case "ArrowRight":
+      return direction.x * step;
+    case "ArrowUp":
+      return -direction.y * step;
+    case "ArrowDown":
+      return direction.y * step;
+    default:
+      return null;
+  }
+}
+
+export const WIDTH_KEY = "outpace-dash:player-width";
+
+/** The chosen pop-up width; localStorage may be missing or throw. */
+export function readWidth(): number {
+  try {
+    const saved = Number(window.localStorage.getItem(WIDTH_KEY));
+    return Number.isFinite(saved) && saved > 0 ? saved : DEFAULT_POPUP_WIDTH;
+  } catch {
+    return DEFAULT_POPUP_WIDTH;
+  }
+}
+
+export function saveWidth(width: number): void {
+  try {
+    window.localStorage.setItem(WIDTH_KEY, String(Math.round(width)));
+  } catch {
+    // Remembered for this page load only.
+  }
+}
