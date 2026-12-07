@@ -294,6 +294,57 @@ describe("Broadcasts page", () => {
     expect(within(dialog).getByText("8 DHT nodes")).toBeInTheDocument();
   });
 
+  it("shows served peer counts and opens a broadcast's peers", async () => {
+    stubApi();
+    renderApp("/broadcasts?engine=home");
+    await table();
+    expect(row("studio.test_2").getByRole("button", { name: /^0 peers on/ })).toBeInTheDocument();
+    fireEvent.click(
+      row("my-channel").getByRole("button", { name: "3 peers on my-channel. Show peers" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Peers: my-channel" });
+    const peers = within(await within(dialog).findByRole("table", { name: "Served peers" }));
+    const rows = peers.getAllByRole("row").slice(1);
+    // Busiest upload first; the unmeasured, hidden peer last.
+    expect(rows[0]).toHaveTextContent("203.0.113.24");
+    expect(rows[1]).toHaveTextContent("198.51.100.7");
+    expect(rows[2]).toHaveTextContent("hidden");
+    expect(within(dialog).getByText(/Hidden addresses are IPv6 peers/)).toBeInTheDocument();
+    fireEvent.click(peers.getByRole("button", { name: "Connected" }));
+    expect(peers.getAllByRole("row")[1]).toHaveTextContent("203.0.113.24");
+    fireEvent.click(peers.getByRole("button", { name: "Connected" }));
+    expect(peers.getAllByRole("row")[1]).toHaveTextContent("hidden");
+  });
+
+  it("shows no peers, and explains an engine without the peers route", async () => {
+    stubApi({
+      engine: (_method, url) =>
+        url.endsWith("/my-channel/peers") ? new Response("", { status: 404 }) : undefined,
+    });
+    renderApp("/broadcasts?engine=home");
+    await table();
+    await openAction("studio.test_2", "Peers");
+    expect(await screen.findByTestId("broadcast-peers-empty")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await openAction("my-channel", "Peers");
+    expect(await screen.findByTestId("broadcast-peers-unsupported")).toBeInTheDocument();
+  });
+
+  it("shows a dash for an engine that doesn't count served peers", async () => {
+    stubApi({
+      engine: (_method, url) =>
+        url.endsWith("/broadcasts")
+          ? Response.json({ broadcasts: [{ name: "old-engine", content_id: PLACEHOLDER }] })
+          : undefined,
+    });
+    renderApp("/broadcasts?engine=home");
+    await table();
+    expect(
+      row("old-engine").getByTitle("This engine doesn't report served peers"),
+    ).toHaveTextContent("–");
+  });
+
   it("deletes only after the name is typed", async () => {
     stubApi();
     renderApp("/broadcasts?engine=home");

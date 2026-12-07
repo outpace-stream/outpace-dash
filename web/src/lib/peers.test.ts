@@ -146,6 +146,14 @@ describe("sortPeers", () => {
     ).toEqual([b.address, a.address, c.address, v6.address, null]);
   });
 
+  it("sorts bare IPv4 addresses, as served broadcast peers report them, numerically", () => {
+    const low = peer({ address: "9.0.0.1" });
+    const high = peer({ address: "10.0.0.1" });
+    expect(
+      sortPeers([high, low], { key: "address", direction: "asc" }).map((p) => p.address),
+    ).toEqual(["9.0.0.1", "10.0.0.1"]);
+  });
+
   it("keeps unknown origins last in both directions", () => {
     const inPex = peer({ address: "192.0.2.1:1", direction: "in", source: "pex" });
     const outDisc = peer({ address: "192.0.2.2:1", direction: "out", source: "discovery" });

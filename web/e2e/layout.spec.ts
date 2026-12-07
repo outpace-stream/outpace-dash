@@ -706,6 +706,20 @@ test.describe("broadcasts", () => {
         await expectNoHorizontalOverflow(page);
         await page.keyboard.press("Escape");
 
+        await page
+          .getByRole("button", { name: "3 peers on my-channel. Show peers" })
+          .filter({ visible: true })
+          .click();
+        const peers = page.getByRole("dialog", { name: "Peers: my-channel" });
+        const served = peers.getByRole(viewport.width < 640 ? "list" : "table", {
+          name: "Served peers",
+        });
+        await expect(served).toBeVisible();
+        await expect(served.getByText("203.0.113.24")).toBeVisible();
+        await page.waitForTimeout(300);
+        await expectNoHorizontalOverflow(page);
+        await page.keyboard.press("Escape");
+
         await page.goto("/broadcasts?engine=nas");
         await expect(page.getByTestId("broadcasts-disabled")).toBeVisible();
         await expectNoHorizontalOverflow(page);
@@ -750,6 +764,13 @@ test("broadcast screenshots", async ({ page }) => {
     await page.getByRole("menuitem", { name: "Delete" }).click();
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${dir}/broadcasts-delete-${name}.png` });
+    await page.keyboard.press("Escape");
+    await page
+      .getByRole("button", { name: "3 peers on my-channel. Show peers" })
+      .filter({ visible: true })
+      .click();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${dir}/broadcasts-peers-${name}.png` });
     await page.keyboard.press("Escape");
   }
 });

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createBroadcast,
   deleteBroadcast,
+  fetchBroadcastPeers,
   fetchBroadcasts,
   fetchEngineInfo,
   fetchKeyName,
@@ -52,6 +53,19 @@ export function useKeyName(engineId: string, name: string, enabled: boolean) {
     queryFn: () => fetchKeyName(engineId, name),
     retry: false,
     enabled,
+  });
+}
+
+/**
+ * The peers a broadcast is served to, polled every 2 seconds while its dialog is open. An engine
+ * without the route, or a deleted broadcast, is not polled again.
+ */
+export function useBroadcastPeers(engineId: string, name: string) {
+  return useQuery({
+    queryKey: ["engine", engineId, "broadcast-peers", name],
+    queryFn: ({ signal }) => fetchBroadcastPeers(engineId, name, signal),
+    refetchInterval: (query) => (query.state.data?.kind === "ok" ? 2_000 : false),
+    retry: false,
   });
 }
 

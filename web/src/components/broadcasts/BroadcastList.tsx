@@ -10,9 +10,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { Broadcast } from "@/lib/broadcasts";
+import { NONE } from "@/lib/format";
 
 export type BroadcastAction =
   | "ingest"
+  | "peers"
   | "set-source"
   | "replace-source"
   | "stop-source"
@@ -43,6 +45,7 @@ export function ActionsMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-52">
         <DropdownMenuItem onSelect={act("ingest")}>Ingest URLs</DropdownMenuItem>
+        <DropdownMenuItem onSelect={act("peers")}>Peers</DropdownMenuItem>
         {broadcast.source ? (
           <>
             <DropdownMenuItem onSelect={act("replace-source")}>
@@ -70,6 +73,37 @@ export function ActionsMenu({
   );
 }
 
+/**
+ * How many peers the engine serves the broadcast to, as a button opening the peer list; a dash
+ * when the engine doesn't report it.
+ */
+export function PeerCount({
+  broadcast,
+  onAction,
+}: {
+  broadcast: Broadcast;
+  onAction: (action: BroadcastAction, broadcast: Broadcast) => void;
+}) {
+  if (broadcast.peers === null) {
+    return (
+      <span className="text-muted-foreground" title="This engine doesn't report served peers">
+        {NONE}
+      </span>
+    );
+  }
+  const noun = broadcast.peers === 1 ? "peer" : "peers";
+  return (
+    <button
+      type="button"
+      onClick={() => onAction("peers", broadcast)}
+      aria-label={`${broadcast.peers} ${noun} on ${broadcast.name}. Show peers`}
+      className="rounded tabular-nums underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring"
+    >
+      {broadcast.peers}
+    </button>
+  );
+}
+
 interface ListProps {
   broadcasts: Broadcast[];
   onAction: (action: BroadcastAction, broadcast: Broadcast) => void;
@@ -88,6 +122,13 @@ export function BroadcastTable({ broadcasts, onAction }: ListProps) {
             </th>
             <th scope="col" className="px-3 py-2 font-medium">
               Status
+            </th>
+            <th
+              scope="col"
+              className="w-20 px-3 py-2 text-right font-medium"
+              title="Peers the engine serves this broadcast to"
+            >
+              Peers
             </th>
             <th scope="col" className="w-[24%] px-3 py-2 font-medium">
               Content id
@@ -119,6 +160,9 @@ export function BroadcastTable({ broadcasts, onAction }: ListProps) {
                   <BroadcastPills broadcast={broadcast} />
                   <SourceNote source={broadcast.source} />
                 </div>
+              </td>
+              <td className="px-3 py-2.5 text-right">
+                <PeerCount broadcast={broadcast} onAction={onAction} />
               </td>
               <td className="px-3 py-2.5">
                 <ShortId
@@ -164,6 +208,10 @@ export function BroadcastCards({ broadcasts, onAction }: ListProps) {
           </div>
           <BroadcastPills broadcast={broadcast} />
           <SourceNote source={broadcast.source} />
+          <div className="flex min-w-0 items-center justify-between gap-2 text-sm">
+            <span className="text-xs text-muted-foreground">Peers</span>
+            <PeerCount broadcast={broadcast} onAction={onAction} />
+          </div>
           <div className="flex min-w-0 flex-col gap-0.5">
             <span className="text-xs text-muted-foreground">Content id</span>
             <CopyValue value={broadcast.contentId} label={`Copy content id of ${broadcast.name}`} />
