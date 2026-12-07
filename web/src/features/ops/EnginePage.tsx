@@ -1,5 +1,8 @@
+import { Link } from "@tanstack/react-router";
+
 import { useEngines } from "@/lib/engines";
 import { isMixedContent } from "@/lib/play/mixed";
+import { cn } from "@/lib/utils";
 
 import {
   type ConfigValue,
@@ -17,18 +20,8 @@ import {
   SectionCard,
   StatusPill,
 } from "./components";
-import { formatBytes, formatDuration, formatValue, humanizeKey } from "./format";
+import { formatBytes, formatDuration, humanizeKey } from "./format";
 import { OpsPage } from "./OpsPage";
-
-/** Config keys whose numbers are byte sizes. */
-function isByteKey(key: string): boolean {
-  return key.endsWith("_bytes");
-}
-
-function displayConfig(key: string, value: ConfigValue): string {
-  if (typeof value === "number" && isByteKey(key)) return formatBytes(value);
-  return formatValue(value);
-}
 
 function HealthPill({ engineId }: { engineId: string }) {
   const health = useEngineHealth(engineId);
@@ -135,9 +128,10 @@ function MemoryCard({ memory }: { memory: Record<string, ConfigValue> | null }) 
   );
 }
 
+/** Feature flags as a compact on/off list, enabled ones first. */
 function FeaturesCard({ features }: { features: Record<string, boolean> | null }) {
   if (!features) return null;
-  const entries = Object.entries(features);
+  const entries = Object.entries(features).sort(([, a], [, b]) => Number(b) - Number(a));
   const on = entries.filter(([, value]) => value).length;
   return (
     <SectionCard
@@ -149,60 +143,37 @@ function FeaturesCard({ features }: { features: Record<string, boolean> | null }
         </StatusPill>
       }
     >
-      <ul className="flex min-w-0 flex-wrap gap-1.5">
+      <ul className="grid min-w-0 grid-cols-1 gap-x-6 @xs:grid-cols-2 @2xl:grid-cols-3">
         {entries.map(([key, value]) => (
-          <li key={key} data-feature={key} data-on={value}>
-            <StatusPill tone={value ? "ok" : "neutral"} title={value ? "on" : "off"}>
-              <span className="sr-only">{value ? "On: " : "Off: "}</span>
+          <li
+            key={key}
+            data-feature={key}
+            data-on={value}
+            className="flex min-w-0 items-center justify-between gap-3 border-b border-border/60 py-1"
+          >
+            <span
+              className={cn(
+                "min-w-0 text-sm [overflow-wrap:anywhere]",
+                !value && "text-muted-foreground",
+              )}
+            >
               {key.replace(/[._]/g, " ")}
-            </StatusPill>
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-xs">
+              <span
+                aria-hidden
+                className={cn(
+                  "size-1.5 rounded-full",
+                  value ? "bg-success" : "border border-muted-foreground",
+                )}
+              />
+              <span className={value ? "text-success" : "text-muted-foreground"}>
+                {value ? "on" : "off"}
+              </span>
+            </span>
           </li>
         ))}
       </ul>
-    </SectionCard>
-  );
-}
-
-function ConfigCard({ summary }: { summary: EngineSummary }) {
-  if (summary.config.length === 0 && !summary.listen) return null;
-  return (
-    <SectionCard testId="engine-config" title="Configuration (read-only)">
-      <p className="text-xs text-muted-foreground">
-        Secrets and file paths are never reported: only whether they are set, and counts.
-      </p>
-      {/* Collapsed groups side by side once the card is wide enough. */}
-      <div className="grid min-w-0 grid-cols-1 items-start gap-2 @2xl:grid-cols-2 @4xl:grid-cols-3">
-        {summary.listen ? (
-          <details className="group min-w-0 rounded-lg border px-3 py-2">
-            <summary className="cursor-pointer text-sm font-medium">Listen</summary>
-            <div className="mt-2">
-              <Fields>
-                {Object.entries(summary.listen).map(([key, value]) => (
-                  <Field key={key} label={humanizeKey(key)}>
-                    <span className="break-all font-mono text-xs">{value ?? "not set"}</span>
-                  </Field>
-                ))}
-              </Fields>
-            </div>
-          </details>
-        ) : null}
-        {summary.config.map((group) => (
-          <details key={group.section} className="min-w-0 rounded-lg border px-3 py-2">
-            <summary className="cursor-pointer text-sm font-medium">
-              {humanizeKey(group.section)}
-            </summary>
-            <div className="mt-2">
-              <Fields>
-                {group.entries.map(([key, value]) => (
-                  <Field key={key} label={humanizeKey(key)}>
-                    <span className="break-all">{displayConfig(key, value)}</span>
-                  </Field>
-                ))}
-              </Fields>
-            </div>
-          </details>
-        ))}
-      </div>
     </SectionCard>
   );
 }
@@ -305,9 +276,13 @@ function EngineDetails({ engineId }: { engineId: string }) {
             <MemoryCard memory={summary.data.memory} />
             <FeaturesCard features={summary.data.features} />
           </div>
-          <div className="min-w-0 lg:col-span-2">
-            <ConfigCard summary={summary.data} />
-          </div>
+          <p className="min-w-0 text-xs text-muted-foreground lg:col-span-2">
+            The engine's configuration is under{" "}
+            <Link to="/settings" className="text-primary underline-offset-2 hover:underline">
+              Settings
+            </Link>
+            .
+          </p>
         </>
       )}
     </div>

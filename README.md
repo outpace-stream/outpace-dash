@@ -6,8 +6,9 @@ engines.
 **Status: early.** This release serves the app shell (navigation, engine switcher, theme), a
 health route, the configured engine list with reachability, the engine proxy the app talks to
 engines through, the Streams monitor, Broadcasts, Play with an in-browser player, Search, and
-the Support sources, Origin HLS, Network & peers, Engine and Cast devices pages. Engine settings
-arrive in an upcoming release (tracked in outpace-stream/outpace-engine#696).
+the Support sources, Origin HLS, Network & peers, Engine and Cast devices pages, and a read-only
+Settings page for engine properties. Changing engine settings from the dashboard arrives in an
+upcoming release (tracked in outpace-stream/outpace-engine#696).
 
 ## Run with Docker Compose
 
@@ -283,7 +284,7 @@ names on a private network.
   anywhere else.
 - **Routes:** only the engine's native prefixes: `/streams`, `/vod`, `/search`, `/support`,
   `/broadcast`, `/broadcasts`, `/cast`, `/origin-hls`, `/networks`, `/network-policy`,
-  `/engine`, `/events`, `/healthz` and `/metrics`. Everything else, including the AceStream
+  `/engine`, `/properties`, `/events`, `/healthz` and `/metrics`. Everything else, including the AceStream
   compatibility routes (`/ace/*`, `/server/api`, `/webui/*`), is 404 `route_not_proxied`.
   Paths with `.` or `..` segments (also as `%2e`, or next to an encoded slash as in `..%2F`),
   backslashes or `//` are 400 `invalid_path`.
@@ -466,15 +467,16 @@ it when the dashboard server follows that engine through the engine's own `/even
 
 The development mock (`OUTPACE_DASH_MOCK=1`) serves a moving feed on `/api/events`: `home` is
 followed live (a snapshot and the requested streams' detail every second), `nas` is polled and
-`office` is unreachable. With the cookie `outpace-dash-mock-feed=idle` every message repeats its
+`office` is unreachable. For Settings, `home` answers `GET /properties` and `nas` predates it
+(404), so it shows the configuration summary instead. With the cookie `outpace-dash-mock-feed=idle` every message repeats its
 first data exactly, like an engine where nothing changes (the end-to-end tests use it).
 
 ## Using the dashboard
 
 - **Sections:** grouped as **Watch** (Streams, Play, Search, Cast devices, Origin HLS),
   **Broadcast & seed** (Broadcasts, Support sources) and **System** (Network & peers, Engine,
-  Settings · Engines). On a phone, Streams, Play, Search and Broadcast are in the bottom tab bar and the
-  rest are under More, in the same groups. Settings · Engines is a placeholder in this release.
+  Settings). On a phone, Streams, Play, Search and Broadcast are in the bottom tab bar and the
+  rest are under More, in the same groups.
   While a stream plays in the browser, a **Now playing** entry with its name (truncated; the full
   name and id on hover) sits at the bottom of the sidebar, above the server status, and at the
   top of the More sheet on a phone. It opens the stream's own page, `/watch`, and goes away when
@@ -567,7 +569,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
     networks, listen addresses (with copy buttons), inbound reachability, port mapping state and
     DHT health, with relative times such as "3 min ago".
   - **Engine:** version, health, uptime, platform, sessions against the admission limit, memory
-    counters, enabled features and the read-only configuration summary.
+    counters and an on/off list of the engine's features. Its configuration is under Settings.
   - **Cast devices:** the DLNA/UPnP renderers each engine found on its own network
     (`GET /cast/targets`, needs `OUTPACE_ENABLE_CAST=1` on the engine), with their transport
     state and the stream each one is casting. Each renderer's status refreshes every 5 seconds;
@@ -581,6 +583,21 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
     never fetch through the dashboard and need to reach the engine's `OUTPACE_BIND` address
     (a loopback bind fails with an explanation). Engines that report casting off, or predate it,
     show a notice instead.
+- **Settings** (`/settings`): the selected engine's runtime properties, read-only for now, from
+  `GET /properties?meta=true&layers=true` (Outpace engines with runtime properties,
+  outpace-stream/outpace-engine#760). Properties are grouped by top-level scope (`engine`,
+  `http`, `stream`, `peer`, ...): a list with counts beside the page on wide screens, a select on
+  phones (`?group=<scope>` links straight to one). The filter matches the property path, its
+  `OUTPACE_*` variable and its description; **Changed only** hides properties still at their
+  built-in default. Each row shows the value formatted by type and unit (byte sizes, durations,
+  on/off; secrets only as Set or Not set), where it comes from (`default`, `image` for the image
+  defaults file, `file`, `env`, `cli` or `api`) and when a change would apply (`live`, `reload`
+  or `restart`). Expanding a row shows its description, default, variable, type, and the value
+  each layer sets, with the one in effect highlighted. The config file path and revision are
+  shown above the list. Engines without `/properties` (404, older releases) show their
+  `GET /engine` configuration summary in the same rows instead.
+  The **Engines** group under Dashboard lists the engines from the dashboard's own config file
+  with their reachability, version and public URL, and reports an invalid config file.
 - **Engine:** the dashboard shows one engine at a time. The switcher at the bottom of the
   sidebar, next to the theme button (top bar on a phone), lists the configured engines with a
   reachability dot and version. The engine is part of the URL (`/streams?engine=home`, using the

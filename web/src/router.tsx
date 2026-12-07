@@ -10,7 +10,8 @@ import {
 import { AppShell } from "@/components/shell/AppShell";
 import { validateWatchSearch } from "@/lib/play/search";
 import { type ScopeSearch, validateScopeSearch } from "@/lib/scope";
-import { NotFoundPage, SectionPage } from "@/pages/SectionPage";
+import { validateSettingsSearch } from "@/lib/settings-search";
+import { NotFoundPage } from "@/pages/SectionPage";
 
 const rootRoute = createRootRoute({
   validateSearch: (search: Record<string, unknown>): ScopeSearch => validateScopeSearch(search),
@@ -92,10 +93,11 @@ const engineRoute = createRoute({
   component: lazyRouteComponent(() => import("@/features/ops/EnginePage"), "EnginePage"),
 });
 
-const settingsEnginesRoute = createRoute({
+const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "/settings/engines",
-  component: () => <SectionPage path="/settings/engines" />,
+  path: "/settings",
+  validateSearch: validateSettingsSearch,
+  component: lazyRouteComponent(() => import("@/features/settings/SettingsPage"), "SettingsPage"),
 });
 
 const routeTree = rootRoute.addChildren([
@@ -110,7 +112,7 @@ const routeTree = rootRoute.addChildren([
   originHlsRoute,
   networkRoute,
   engineRoute,
-  settingsEnginesRoute,
+  settingsRoute,
 ]);
 
 /**

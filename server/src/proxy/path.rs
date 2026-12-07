@@ -17,6 +17,7 @@ pub const PREFIXES: &[&str] = &[
     "networks",
     "network-policy",
     "engine",
+    "properties",
     "events",
     "healthz",
     "metrics",
@@ -162,6 +163,8 @@ mod tests {
             "/healthz",
             "/metrics",
             "/engine",
+            "/properties",
+            "/properties/stream.hls.window_segments",
         ] {
             assert_eq!(check(ok), Ok(()), "{ok}");
         }
@@ -171,6 +174,7 @@ mod tests {
             "/webui/api/service",
             "/debug/memstats",
             "/streamsx",
+            "/propertiesx",
             "/Streams",
             "/%73treams",
             "/",

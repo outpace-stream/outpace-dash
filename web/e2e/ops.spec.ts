@@ -1,13 +1,13 @@
 import { expect, type Page, test } from "@playwright/test";
 
-/** Layout checks for the operations pages (Support sources, Origin HLS, Network, Engine). */
+/** Layout checks for the operations pages (Support sources, Origin HLS, Network, Engine, Settings). */
 
 const viewports = [
   { name: "phone", width: 360, height: 760 },
   { name: "desktop", width: 1280, height: 800 },
 ];
 
-const routes = ["/support", "/origin-hls", "/network", "/engine"];
+const routes = ["/support", "/origin-hls", "/network", "/engine", "/settings"];
 
 /** Same measurement as layout.spec.ts: no sideways scroll and every element inside the viewport. */
 async function expectNoHorizontalOverflow(page: Page) {
@@ -54,9 +54,21 @@ for (const viewport of viewports) {
       });
     }
 
-    test("network config sections expand without overflow", async ({ page }) => {
-      await page.goto("/engine?engine=home");
-      for (const summary of await page.locator("summary").all()) await summary.click();
+    test("expanded settings fit", async ({ page }) => {
+      await page.goto("/settings?engine=home");
+      await waitForSettled(page);
+      for (const row of await page.locator("[data-property] button[aria-expanded]").all()) {
+        await row.click();
+      }
+      await expect(page.locator('[data-property="stream.hls.window_segments"] ol')).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+    });
+
+    test("an engine without properties falls back to its summary", async ({ page }) => {
+      await page.goto("/settings?engine=nas");
+      await waitForSettled(page);
+      await expect(page.getByText(/does not report runtime properties/)).toBeVisible();
+      await expect(page.locator('[data-property="listen.http"]')).toBeVisible();
       await expectNoHorizontalOverflow(page);
     });
   });

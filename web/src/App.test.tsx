@@ -201,7 +201,7 @@ describe("App shell", () => {
         .map((item) => item.textContent);
     expect(group("Watch")).toEqual(["Streams", "Play", "Search", "Cast devices", "Origin HLS"]);
     expect(group("Broadcast & seed")).toEqual(["Broadcasts", "Support sources"]);
-    expect(group("System")).toEqual(["Network & peers", "Engine", "Settings · Engines"]);
+    expect(group("System")).toEqual(["Network & peers", "Engine", "Settings"]);
   });
 
   it("disables sections the selected engine reports off, and only those", async () => {
@@ -274,7 +274,7 @@ describe("App shell", () => {
 
   it("marks the More tab current for sections that live under it", async () => {
     stubApi();
-    renderApp("/settings/engines");
+    renderApp("/settings");
     expect(await screen.findByRole("button", { name: "More" })).toHaveAttribute(
       "aria-current",
       "page",
