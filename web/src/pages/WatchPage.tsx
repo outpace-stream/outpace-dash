@@ -93,7 +93,7 @@ export function WatchPage() {
   const hadStream = useRef(false);
   useEffect(() => {
     if (hadStream.current && !current) {
-      void navigate({ to: "/play", state: { focusPlayInput: true } });
+      void navigate({ to: "/play", replace: true, state: { focusPlayInput: true } });
     }
     hadStream.current = current !== null;
   }, [current, navigate]);

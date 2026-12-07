@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { CornerUpLeft, GripVertical, Maximize, Square, Volume2, VolumeX, X } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -100,7 +100,6 @@ export default function PlayerHost() {
   const reportHeading = controller.setHeading;
   const current = state.current;
   const navigate = useNavigate();
-  const pathname = useRouterState({ select: (router) => router.location.pathname });
   const queryClient = useQueryClient();
   const [container] = useState(() => {
     const element = document.createElement("div");
@@ -145,16 +144,6 @@ export default function PlayerHost() {
       container.remove();
     };
   }, [parkRef, container]);
-
-  // Leaving the Now playing page pops the player out; coming back docks it again (the page docks
-  // it when it mounts). Only the move away counts, so Expand can dock it before its navigation to
-  // the page lands.
-  const lastPathRef = useRef<string | null>(null);
-  useEffect(() => {
-    const previous = lastPathRef.current;
-    lastPathRef.current = pathname;
-    if (pathname !== WATCH_PATH && previous === WATCH_PATH) popOut();
-  }, [pathname, popOut]);
 
   const place = useCallback(() => {
     const frame = frameRef.current;

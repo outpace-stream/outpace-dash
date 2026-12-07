@@ -23,9 +23,8 @@ export interface PlayerState {
   /** The mounted inline slot, if a page shows one. */
   slot: HTMLElement | null;
   /**
-   * The player stays in the pop-up even where a slot is mounted: after Pop out (on the Now
-   * playing page), and after leaving that page. Expand, starting playback and coming back to the
-   * page dock it again.
+   * The player stays in the pop-up even though the Now playing page mounts a slot: after Pop
+   * out there. Expand, starting playback and coming back to the page dock it again.
    */
   poppedOut: boolean;
   nextToken: number;
