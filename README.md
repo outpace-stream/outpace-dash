@@ -694,8 +694,8 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   least 240 px wide (less only on a narrower window) and at most what fits the window, and a
   smaller window shrinks it to fit until there is room again. The size is remembered in this
   browser. Coming back to the Now playing page (its navigation entry, **Expand**, a Play link from
-  the Overview or a new Watch in browser) docks it again. On touch screens its buttons
-  are 44 px targets. Its buttons: **Expand** (back to the Now playing page, docked), mute, fullscreen, **Stop
+  the Overview or a new Watch in browser) docks it again. On touch screens its buttons sit on
+  one row below the title, 44 px tall, sharing the row's width. Its buttons: **Expand** (back to the Now playing page, docked), mute, fullscreen, **Stop
   stream** (asks first, then force-stops the stream on its engine like the Overview's Kill action)
   and **Close** (stops playing here only; the engine keeps the stream). Escape moves focus from
   the pop-up back to the page.
