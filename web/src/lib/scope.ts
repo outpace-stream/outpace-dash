@@ -4,11 +4,10 @@ import { useCallback } from "react";
 import { type Engine, isEngineId, useEngines } from "@/lib/engines";
 import { readPreference, writePreference } from "@/lib/storage";
 
-/** Saved scope: an engine id, or `ALL` for the merged view. */
+/** The viewer's last selected engine id. */
 export const SCOPE_KEY = "outpace-dash:engine";
-const ALL = "all";
 
-/** Search params shared by every route. No `engine` means "All engines". */
+/** Search params shared by every route. */
 export interface ScopeSearch {
   engine?: string;
 }
@@ -19,15 +18,15 @@ export function validateScopeSearch(search: Record<string, unknown>): ScopeSearc
 
 export function savedScope(): string | null {
   const saved = readPreference(SCOPE_KEY);
-  return saved !== ALL && isEngineId(saved) ? saved : null;
+  return isEngineId(saved) ? saved : null;
 }
 
-export function saveScope(engineId: string | null) {
-  writePreference(SCOPE_KEY, engineId ?? ALL);
+export function saveScope(engineId: string) {
+  writePreference(SCOPE_KEY, engineId);
 }
 
 /**
- * The URL decides the scope; with no valid `engine` param, the viewer's saved choice is restored
+ * The URL decides the engine; with no valid `engine` param, the viewer's saved choice is restored
  * once at startup. Returns the URL to load (unchanged when nothing needs restoring).
  */
 export function withSavedScope(href: string): string {
@@ -39,38 +38,62 @@ export function withSavedScope(href: string): string {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
+/**
+ * The engine the dashboard shows: the requested one when it is configured, else the viewer's
+ * saved one, else the first reachable engine, else the first configured one.
+ */
+export function resolveEngine(
+  engines: readonly Engine[],
+  requested: string | null,
+  saved: string | null,
+): Engine | null {
+  return (
+    engines.find((item) => item.id === requested) ??
+    engines.find((item) => item.id === saved) ??
+    engines.find((item) => item.reachable) ??
+    engines[0] ??
+    null
+  );
+}
+
 export interface EngineScope {
-  /** Selected engine id, or null for All engines. */
+  /**
+   * The selected engine's id: the URL's `engine` before the engine list loads, then the resolved
+   * engine (null only when no engine is configured, or the list has not loaded and the URL names
+   * none).
+   */
   engineId: string | null;
   /** The selected engine's record, once the engine list has loaded. */
   engine: Engine | null;
   label: string;
   /**
-   * Changes the scope. `persist: false` leaves the viewer's saved choice alone, for fallbacks the
+   * Selects an engine. `persist: false` leaves the viewer's saved choice alone, for fallbacks the
    * viewer did not pick.
    */
-  setScope: (engineId: string | null, options?: { replace?: boolean; persist?: boolean }) => void;
+  setScope: (engineId: string, options?: { replace?: boolean; persist?: boolean }) => void;
 }
 
 export function useEngineScope(): EngineScope {
   const search = useSearch({ strict: false }) as ScopeSearch;
   const navigate = useNavigate();
   const engines = useEngines();
-  const engineId = search.engine ?? null;
-  const engine = engines.data?.engines.find((item) => item.id === engineId) ?? null;
+  const requested = search.engine ?? null;
+  const list = engines.data?.engines;
+  const engine = list ? resolveEngine(list, requested, savedScope()) : null;
+  const engineId = list ? (engine?.id ?? null) : requested;
 
   const setScope = useCallback(
-    (next: string | null, options?: { replace?: boolean; persist?: boolean }) => {
+    (next: string, options?: { replace?: boolean; persist?: boolean }) => {
       if (options?.persist !== false) saveScope(next);
       void navigate({
         to: ".",
-        search: (prev: ScopeSearch) => ({ ...prev, engine: next ?? undefined }),
+        search: (prev: ScopeSearch) => ({ ...prev, engine: next }),
         replace: options?.replace,
       });
     },
     [navigate],
   );
 
-  const label = engineId === null ? "All engines" : (engine?.name ?? engineId);
+  const label = engine?.name ?? engineId ?? (list ? "No engines" : "Loading engines");
   return { engineId, engine, label, setScope };
 }

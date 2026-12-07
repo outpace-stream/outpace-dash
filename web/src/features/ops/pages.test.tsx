@@ -90,14 +90,15 @@ describe("Support sources", () => {
     );
   });
 
-  it("groups every engine and isolates an unreachable one", async () => {
+  it("shows only the selected engine, defaulting to the first reachable one", async () => {
     renderApp("/support");
-    const office = await screen.findByRole("region", { name: "Office laptop" });
-    await within(office).findByText(/could not reach this engine/);
-    const nas = screen.getByRole("region", { name: "NAS" });
-    await within(nas).findByText(/No support sources are declared/);
-    const home = screen.getByRole("region", { name: "Home server" });
-    await within(home).findByText("relay2");
+    await screen.findByText("relay2");
+    expect(screen.queryByText(/No support sources are declared/)).toBeNull();
+  });
+
+  it("explains an unreachable engine", async () => {
+    renderApp("/support?engine=office");
+    await screen.findByText(/could not reach this engine/);
   });
 });
 

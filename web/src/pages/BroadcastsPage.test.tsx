@@ -73,20 +73,12 @@ describe("Broadcasts page", () => {
     expect(await screen.findByTestId("broadcasts-unsupported")).toBeInTheDocument();
   });
 
-  it("groups by engine in the All engines view", async () => {
+  it("shows only the selected engine's broadcasts", async () => {
     stubApi();
-    renderApp("/broadcasts");
-    for (const name of ["Home server", "NAS", "Office laptop"]) {
-      expect(
-        await screen.findByRole("heading", { level: 2, name: new RegExp(`${name}$`) }),
-      ).toBeInTheDocument();
-    }
-    const nas = screen.getByRole("region", { name: "NAS" });
-    expect(await within(nas).findByTestId("broadcasts-disabled")).toBeInTheDocument();
-    const office = screen.getByRole("region", { name: "Office laptop" });
-    expect(within(office).getByTestId("broadcasts-unreachable")).toBeInTheDocument();
-    const home = screen.getByRole("region", { name: "Home server" });
-    expect(await within(home).findByRole("table", { name: "Broadcasts" })).toBeInTheDocument();
+    renderApp("/broadcasts?engine=nas");
+    expect(await screen.findByTestId("broadcasts-disabled")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 2, name: /Home server$/ })).toBeNull();
+    expect(screen.queryByTestId("broadcasts-unreachable")).toBeNull();
   });
 
   it("validates the name and creates a broadcast, then shows its ingest URLs", async () => {

@@ -69,16 +69,16 @@ for (const viewport of viewports) {
   test.describe(`cast ${viewport.name} ${viewport.width}px`, () => {
     test.use({ viewport: { width: viewport.width, height: viewport.height } });
 
-    test("all engines fit, each isolated", async ({ page }) => {
-      await page.goto("/cast");
-      await expect(page.locator("[data-engine-group]")).toHaveCount(3);
-      const home = page.locator('[data-engine-group="home"]');
-      await expect(home.locator("[data-cast-target]")).toHaveCount(3);
-      await expect(page.locator('[data-engine-group="nas"]').getByTestId("cast-off")).toBeVisible();
-      await expect(
-        page.locator('[data-engine-group="office"]').getByRole("alert").first(),
-      ).toContainText("could not reach");
-      await expect(home.getByText("playing")).toBeVisible();
+    test("each engine's states fit", async ({ page }) => {
+      await page.goto("/cast?engine=home");
+      await expect(page.locator("[data-cast-target]")).toHaveCount(3);
+      await expect(page.getByText("playing")).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      await page.goto("/cast?engine=nas");
+      await expect(page.getByTestId("cast-off")).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      await page.goto("/cast?engine=office");
+      await expect(page.getByRole("alert").first()).toContainText("could not reach");
       await expectNoHorizontalOverflow(page);
     });
 

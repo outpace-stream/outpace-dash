@@ -1,4 +1,4 @@
-import { Outlet } from "@tanstack/react-router";
+import { Outlet, useNavigate, useSearch } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
 import { useEffect } from "react";
 
@@ -6,28 +6,33 @@ import { PlayerProvider } from "@/components/player/PlayerProvider";
 import { PhoneTabBar, PhoneTopBar } from "@/components/shell/PhoneNav";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { useEngines } from "@/lib/engines";
-import { saveScope, useEngineScope } from "@/lib/scope";
+import { type ScopeSearch, saveScope, useEngineScope } from "@/lib/scope";
 
 /**
- * Remembers an engine scope opened by URL (a shared link) once the engine is known, and shows
- * All engines for an id that is not configured, without forgetting the viewer's saved choice
- * (the engine may only be missing for one poll after a config reload). Choices made in the
+ * Remembers an engine opened by URL (a shared link) once it is known, and drops an `engine` param
+ * that names no configured engine so the fallback shows, without forgetting the viewer's saved
+ * choice (the engine may only be missing for one poll after a config reload). Choices made in the
  * switcher are saved by `setScope`.
  */
 function useScopeSync() {
-  const engines = useEngines();
-  const { engineId, setScope } = useEngineScope();
-  const known = engines.data?.engines.some((engine) => engine.id === engineId) ?? false;
+  const search = useSearch({ strict: false }) as ScopeSearch;
+  const navigate = useNavigate();
+  const { engine } = useEngineScope();
+  const requested = search.engine ?? null;
+  const shown = engine?.id ?? null;
 
   useEffect(() => {
-    if (engineId !== null && known) saveScope(engineId);
-  }, [engineId, known]);
-
-  useEffect(() => {
-    if (engineId !== null && engines.data && !known) {
-      setScope(null, { replace: true, persist: false });
+    if (requested === null || shown === null) return;
+    if (requested === shown) {
+      saveScope(shown);
+      return;
     }
-  }, [engineId, engines.data, known, setScope]);
+    void navigate({
+      to: ".",
+      search: (prev: ScopeSearch) => ({ ...prev, engine: undefined }),
+      replace: true,
+    });
+  }, [requested, shown, navigate]);
 }
 
 function ConfigBanner() {

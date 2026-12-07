@@ -51,7 +51,6 @@ const td = "truncate px-2 py-2";
  */
 export function StreamsTable({
   rows,
-  showEngine,
   selectedKey,
   onSelect,
   onKill,
@@ -59,7 +58,6 @@ export function StreamsTable({
   canCast = () => true,
 }: {
   rows: StreamRow[];
-  showEngine: boolean;
   selectedKey: string | null;
   onSelect: (key: string) => void;
   onKill: (row: StreamRow) => void;
@@ -78,11 +76,6 @@ export function StreamsTable({
             <th scope="col" className={th}>
               Stream
             </th>
-            {showEngine ? (
-              <th scope="col" className={cn(th, "w-24")}>
-                Engine
-              </th>
-            ) : null}
             <th scope="col" className={cn(th, "w-24")}>
               State
             </th>
@@ -153,7 +146,6 @@ export function StreamsTable({
                     </span>
                   </button>
                 </td>
-                {showEngine ? <td className={td}>{row.engine.name}</td> : null}
                 <td className="px-2 py-2">
                   <StatePill badge={rowBadge(row)} />
                 </td>

@@ -30,9 +30,8 @@ async function expectNoHorizontalOverflow(page: Page) {
   expect(result.scrollWidth).toBeLessThanOrEqual(result.width);
 }
 
-/** Waits until every engine group has settled (content or an error, no loading notice). */
-async function waitForGroups(page: Page) {
-  await expect(page.locator("[data-engine-group]")).toHaveCount(3);
+/** Waits until the page has settled (content or an error, no loading notice). */
+async function waitForSettled(page: Page) {
   await expect(page.getByText(/^Loading /)).toHaveCount(0);
 }
 
@@ -41,19 +40,16 @@ for (const viewport of viewports) {
     test.use({ viewport: { width: viewport.width, height: viewport.height } });
 
     for (const route of routes) {
-      test(`all engines fit on ${route}`, async ({ page }) => {
-        await page.goto(route);
-        await waitForGroups(page);
-        await expect(
-          page.locator('[data-engine-group="office"]').getByRole("alert").first(),
-        ).toContainText("could not reach");
+      test(`an unreachable engine fits on ${route}`, async ({ page }) => {
+        await page.goto(`${route}?engine=office`);
+        await waitForSettled(page);
+        await expect(page.getByRole("alert").first()).toContainText("could not reach");
         await expectNoHorizontalOverflow(page);
       });
 
-      test(`single engine fits on ${route}`, async ({ page }) => {
+      test(`the selected engine fits on ${route}`, async ({ page }) => {
         await page.goto(`${route}?engine=home`);
-        await expect(page.getByText(/^Loading /)).toHaveCount(0);
-        await expect(page.locator("[data-engine-group]")).toHaveCount(0);
+        await waitForSettled(page);
         await expectNoHorizontalOverflow(page);
       });
     }
@@ -92,17 +88,10 @@ test("ops screenshots", async ({ page }) => {
   for (const theme of ["dark", "light"]) {
     await page.addInitScript((value) => {
       localStorage.setItem("outpace-dash:theme", value);
-      localStorage.setItem("outpace-dash:engine", "all");
     }, theme);
     for (const route of routes) {
       const name = route.slice(1);
       await page.setViewportSize({ width: 1280, height: 800 });
-      await page.goto(route);
-      await waitForGroups(page);
-      await page.screenshot({
-        path: `${dir}/ops-${name}-all-desktop-${theme}.png`,
-        fullPage: true,
-      });
       await page.goto(`${route}?engine=home`);
       await expect(page.getByText(/^Loading /)).toHaveCount(0);
       await page.screenshot({

@@ -51,14 +51,19 @@ for (const viewport of viewports) {
       test(`no horizontal scroll on ${route}`, async ({ page }) => {
         await page.goto(`${route}?engine=home`);
         await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-        await expect(page.getByTestId("scope-chip")).toContainText("Home server");
+        await expect(
+          page.getByRole("button", { name: /^Engine: Home server,/ }).filter({ visible: true }),
+        ).toBeVisible();
         await expectNoHorizontalOverflow(page);
       });
     }
 
     test("engine switcher menu fits", async ({ page }) => {
       await page.goto("/streams");
-      await page.getByRole("button", { name: /^Engine scope:.*3 engines/ }).click();
+      await page
+        .getByRole("button", { name: /^Engine:/ })
+        .filter({ visible: true })
+        .click();
       await expect(page.getByRole("menuitemradio", { name: /Office laptop/ })).toBeVisible();
       await expectNoHorizontalOverflow(page);
       await page.keyboard.press("Escape");
@@ -250,18 +255,29 @@ test.describe("phone navigation", () => {
   test("long engine names and a config error fit", async ({ page }) => {
     await page.route("**/api/engines", (route) => route.fulfill({ json: mockEnginesLong }));
     await page.goto("/streams?engine=living-room-media-server-with-a-long-id");
-    await expect(page.getByTestId("scope-chip")).toContainText("Living room media server");
+    await expect(
+      page
+        .getByRole("button", {
+          name: /^Engine: Living room media server with a remarkably long descriptive name,/,
+        })
+        .filter({ visible: true }),
+    ).toBeVisible();
     // The Streams page may add its own engine banners; this is the config-file one.
     await expect(
       page.getByRole("alert").filter({ hasText: "config file is invalid" }),
     ).toContainText("unterminated string");
     await expectNoHorizontalOverflow(page);
-    await page.getByRole("button", { name: /^Engine scope:/ }).click();
+    await page
+      .getByRole("button", { name: /^Engine:/ })
+      .filter({ visible: true })
+      .click();
     await expect(page.getByRole("menuitemradio", { name: /Second engine/ })).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await page.keyboard.press("Escape");
     await page.goto("/streams?engine=2");
-    await expect(page.getByTestId("scope-chip")).toContainText("Second engine");
+    await expect(
+      page.getByRole("button", { name: /^Engine: Second engine,/ }).filter({ visible: true }),
+    ).toBeVisible();
     await expect(page).toHaveURL(/\?engine=2$/);
   });
 });
@@ -281,21 +297,23 @@ test.describe("desktop", () => {
     expect(new Set(tops).size).toBe(1);
   });
 
-  test("the sidebar shows the live feed's engine links", async ({ page }) => {
-    await page.goto("/streams");
-    await expect(page.getByTestId("feed-status").first()).toHaveText("Live updates 2/3 (1 polled)");
+  test("the sidebar shows the selected engine's live feed link", async ({ page }) => {
+    await page.goto("/streams?engine=home");
+    await expect(page.getByTestId("feed-status").first()).toHaveText("Live updates on");
+    await page.goto("/streams?engine=office");
+    await expect(page.getByTestId("feed-status").first()).toHaveText("Live updates off");
   });
 
   test("the sidebar's status labels show in full", async ({ page }) => {
     await page.goto("/streams");
     const sidebar = page.locator("aside");
     const feed = sidebar.getByTestId("feed-status");
-    await expect(feed).toHaveText("Live updates 2/3 (1 polled)");
+    await expect(feed).toHaveText("Live updates on");
     const server = sidebar.getByTestId("server-status");
     await expect(server).toContainText("(v");
-    // Two-digit counts must fit too.
+    // The longest state must fit too.
     await feed.evaluate((element) => {
-      element.textContent = "Live updates 12/13 (10 polled)";
+      element.textContent = "Live updates reconnecting";
     });
     for (const label of [feed, server]) {
       const size = await label.evaluate((element) => ({
@@ -312,7 +330,6 @@ test.describe("streams monitor", () => {
     test(`fits with live data at ${viewport.width}px`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await page.goto("/streams");
-      await expect(page.getByRole("alert").filter({ hasText: "Office laptop" })).toBeVisible();
       const desktop = viewport.width >= 1280;
       const list = desktop
         ? page.getByRole("table", { name: "Streams" })
@@ -599,11 +616,12 @@ test("screenshots", async ({ page }) => {
   for (const theme of ["dark", "light"]) {
     await page.addInitScript((value) => {
       localStorage.setItem("outpace-dash:theme", value);
-      localStorage.setItem("outpace-dash:engine", "all");
     }, theme);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/streams");
-    await expect(page.getByTestId("scope-chip")).toContainText("All engines (3)");
+    await expect(
+      page.getByRole("button", { name: /^Engine: Home server,/ }).filter({ visible: true }),
+    ).toBeVisible();
     await expect(page.getByRole("table", { name: "Streams" }).getByText("28 (9)")).toBeVisible();
     await page.waitForTimeout(10_000);
     await page.screenshot({ path: `${dir}/streams-desktop-${theme}.png`, fullPage: true });
@@ -660,7 +678,7 @@ test.describe("broadcasts", () => {
       test.use({ viewport: { width: viewport.width, height: viewport.height } });
       const phone = viewport.width < 768;
 
-      test("list, dialogs and the All engines view fit", async ({ page }) => {
+      test("list, dialogs and other engines' states fit", async ({ page }) => {
         await page.goto("/broadcasts?engine=home");
         const list = phone
           ? page.getByRole("list", { name: "Broadcasts" })
@@ -691,9 +709,10 @@ test.describe("broadcasts", () => {
         await expectNoHorizontalOverflow(page);
         await page.keyboard.press("Escape");
 
-        await page.evaluate(() => localStorage.setItem("outpace-dash:engine", "all"));
-        await page.goto("/broadcasts");
+        await page.goto("/broadcasts?engine=nas");
         await expect(page.getByTestId("broadcasts-disabled")).toBeVisible();
+        await expectNoHorizontalOverflow(page);
+        await page.goto("/broadcasts?engine=office");
         await expect(page.getByTestId("broadcasts-unreachable")).toBeVisible();
         await expectNoHorizontalOverflow(page);
       });
@@ -711,10 +730,9 @@ test("broadcast screenshots", async ({ page }) => {
     await page.goto("/broadcasts?engine=home");
     await expect(page.locator("text=my-channel >> visible=true").first()).toBeVisible();
     await page.screenshot({ path: `${dir}/broadcasts-${name}.png`, fullPage: true });
-    await page.evaluate(() => localStorage.setItem("outpace-dash:engine", "all"));
-    await page.goto("/broadcasts");
+    await page.goto("/broadcasts?engine=nas");
     await expect(page.getByTestId("broadcasts-disabled")).toBeVisible();
-    await page.screenshot({ path: `${dir}/broadcasts-all-${name}.png`, fullPage: true });
+    await page.screenshot({ path: `${dir}/broadcasts-nas-${name}.png`, fullPage: true });
     await page.goto("/broadcasts?engine=home");
     await page.getByRole("button", { name: "Ingest URLs" }).click();
     await page.waitForTimeout(400);

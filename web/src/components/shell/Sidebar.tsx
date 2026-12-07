@@ -19,7 +19,6 @@ export function Sidebar() {
       <div className="px-2">
         <Brand />
       </div>
-      <EngineSwitcher variant="sidebar" />
       <nav aria-label="Sections" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
         {main.map(({ path, label, icon: Icon }) => (
           <Link
@@ -45,11 +44,14 @@ export function Sidebar() {
           </Link>
         ))}
       </nav>
-      {/* The status labels get the full width; the theme menu has its own row. */}
-      <div className="flex flex-col gap-1 border-t pt-3 pl-2">
-        <ServerStatus />
-        <FeedStatus />
-        <div className="-ml-2">
+      {/* The status labels get the full width; the engine switcher shares a row with the theme. */}
+      <div className="flex flex-col gap-1 border-t pt-3">
+        <div className="flex flex-col gap-1 pl-2">
+          <ServerStatus />
+          <FeedStatus />
+        </div>
+        <div className="mt-1 flex min-w-0 items-center gap-1">
+          <EngineSwitcher variant="sidebar" />
           <ThemeMenu />
         </div>
       </div>

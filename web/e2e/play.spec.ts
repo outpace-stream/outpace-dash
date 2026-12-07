@@ -131,12 +131,9 @@ for (const viewport of viewports) {
       await expect(page.getByTestId("player")).toBeVisible();
     });
 
-    test("All engines scope offers an engine picker", async ({ page }) => {
-      await page.addInitScript(() => localStorage.setItem("outpace-dash:engine", "all"));
-      await page.goto("/play");
-      const picker = page.getByRole("combobox", { name: "Engine" });
-      await expect(picker).toHaveValue("home");
-      await picker.selectOption("nas");
+    test("an engine without search hides it", async ({ page }) => {
+      await page.goto("/play?engine=nas");
+      await expect(page.getByRole("combobox", { name: "Engine" })).toHaveCount(0);
       await expect(page.getByTestId("search-off")).toBeVisible();
       await expectNoHorizontalOverflow(page);
     });

@@ -29,40 +29,33 @@ describe("Streams monitor", () => {
     vi.restoreAllMocks();
   });
 
-  it("lists every engine's streams with totals in the All view", async () => {
+  it("lists the selected engine's streams with its totals", async () => {
     stubApi();
     renderApp("/streams");
     const rows = await within(await screen.findByRole("table", { name: "Streams" })).findAllByRole(
       "button",
       { name: /^Synthetic channel A/ },
     );
-    // The same placeholder id runs on two engines; rows stay distinct.
-    expect(rows).toHaveLength(2);
+    // The first reachable engine (Home server) is shown; NAS's copy of the stream is not.
+    expect(rows).toHaveLength(1);
     await waitFor(() => expect(within(table()).getByText("28 (9)")).toBeInTheDocument());
-    expect(within(table()).getAllByText("Home server").length).toBeGreaterThan(0);
-    expect(within(table()).getAllByText("NAS").length).toBeGreaterThan(0);
-    expect(within(table()).getByText("Failed")).toBeInTheDocument();
+    expect(within(table()).queryByRole("columnheader", { name: "Engine" })).toBeNull();
     expect(within(table()).getByText("Recovering")).toBeInTheDocument();
+    expect(within(table()).queryByText("Failed")).toBeNull();
 
     await waitFor(() => expect(total("download")).toHaveTextContent(/^Download\d+(\.\d)? MB\/s/));
-    expect(total("peers")).toHaveTextContent("37");
+    expect(total("peers")).toHaveTextContent("34");
     expect(total("peers")).toHaveTextContent("11 served");
-    // NAS has no session limit, so the sum has none either.
-    expect(total("sessions")).toHaveTextContent("5");
-    expect(total("sessions")).toHaveTextContent("no limit");
-    expect(total("viewers")).toHaveTextContent("5");
+    expect(total("sessions")).toHaveTextContent("3");
     expect(total("memory")).toHaveTextContent("212 MB");
   });
 
-  it("keeps working engines when one fails, with a banner for the failed one", async () => {
+  it("shows a banner when the selected engine fails", async () => {
     stubApi();
-    renderApp("/streams");
+    renderApp("/streams?engine=office");
     const banner = await screen.findByRole("alert");
     expect(banner).toHaveTextContent("Office laptop is not answering");
     expect(banner).toHaveTextContent("connection refused");
-    expect(
-      await within(table()).findAllByRole("button", { name: /^Synthetic channel A/ }),
-    ).toHaveLength(2);
   });
 
   it("scopes to one engine and hides the engine column", async () => {
@@ -167,8 +160,7 @@ describe("Streams monitor", () => {
       { name: "Play Synthetic channel A" },
     );
     const hrefs = plays.map((link) => link.getAttribute("href"));
-    expect(hrefs).toContain(`/play?engine=home&network=ace&id=${ENCODED}`);
-    expect(hrefs).toContain(`/play?engine=nas&network=ace&id=${ENCODED}`);
+    expect(hrefs).toEqual([`/play?engine=home&network=ace&id=${ENCODED}`]);
   });
 
   it("hides Cast on an engine with casting off", async () => {
@@ -330,7 +322,7 @@ describe("Streams monitor", () => {
       });
       renderApp("/streams");
       await waitFor(() => expect(within(table()).getByText("28 (9)")).toBeInTheDocument());
-      await waitFor(() => expect(total("peers")).toHaveTextContent("37"));
+      await waitFor(() => expect(total("peers")).toHaveTextContent("34"));
       const calls = (path: string) => fetchMock.mock.calls.filter(([url]) => url === path).length;
 
       homeDown = true;
@@ -342,8 +334,6 @@ describe("Streams monitor", () => {
       const stale = document.querySelectorAll('tr[data-stale="true"]');
       expect(stale.length).toBe(3);
       expect(screen.getByText(/last known streams are shown dimmed/)).toBeInTheDocument();
-      // Only NAS's playing stream is left.
-      await waitFor(() => expect(total("peers")).toHaveTextContent(/^Peers3/));
 
       // Backoff: no list poll at the normal interval, and no /engine poll while failing.
       const lists = calls("/e/home/streams");
@@ -351,16 +341,14 @@ describe("Streams monitor", () => {
       await act(() => vi.advanceTimersByTimeAsync(6_000));
       expect(calls("/e/home/streams")).toBe(lists);
       expect(calls("/e/home/engine")).toBe(summaries);
-      expect(within(table()).getAllByText("NAS").length).toBeGreaterThan(0);
 
       // The retry at 15 s fails too: the rows are dropped.
       await act(() => vi.advanceTimersByTimeAsync(9_500));
       expect(calls("/e/home/streams")).toBe(lists + 1);
-      await waitFor(() => expect(within(table()).queryByText("28 (9)")).toBeNull());
+      await waitFor(() => expect(screen.queryByText("28 (9)")).toBeNull());
       expect(document.querySelector('[data-engine-error="home"]')).toHaveTextContent(
         "Its streams are missing from this view",
       );
-      expect(within(table()).getAllByText("NAS").length).toBeGreaterThan(0);
     });
 
     it("polls the default-selected stream every 2 seconds and the others every 3", async () => {

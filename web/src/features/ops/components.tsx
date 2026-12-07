@@ -1,10 +1,9 @@
 import { Check, Copy, Info, TriangleAlert } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
-import { StatusDot } from "@/components/shell/StatusDot";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { type Engine, useEngines } from "@/lib/engines";
+import { useEngines } from "@/lib/engines";
 import { useEngineScope } from "@/lib/scope";
 import { cn } from "@/lib/utils";
 
@@ -333,44 +332,21 @@ export function ConfirmButton({
   );
 }
 
-function EngineHeading({ engine, id }: { engine: Engine | null; id: string }) {
-  const state = engine ? (engine.reachable ? "ok" : "bad") : "unknown";
-  return (
-    <h2 className="flex min-w-0 items-center gap-2 text-sm font-semibold">
-      <StatusDot
-        state={state}
-        label={engine ? (engine.reachable ? "Reachable" : "Unreachable") : "Status unknown"}
-      />
-      <span className="truncate">{engine?.name ?? id}</span>
-      {engine?.version ? (
-        <span className="shrink-0 text-xs font-normal text-muted-foreground">
-          v{engine.version}
-        </span>
-      ) : null}
-    </h2>
-  );
-}
-
 /**
- * Renders `children` once per engine in scope. In All engines scope each engine gets its own
- * labelled group; in single-engine scope the page shows just that engine (the scope chip names
- * it). Each group mounts its own queries, so one failing engine never blanks the others.
+ * Renders `children` for the selected engine, or a notice while the engine list loads, fails or
+ * is empty. Keyed by engine so switching engines starts fresh state.
  */
 export function EngineGroups({ children }: { children: (engineId: string) => ReactNode }) {
   const engines = useEngines();
-  const { engineId, engine } = useEngineScope();
+  const { engineId } = useEngineScope();
 
   if (engineId !== null) {
-    if (engines.data && !engine) {
-      return (
-        <Notice tone="warn" role="alert">
-          No engine with id <code className="font-mono">{engineId}</code> is configured.
-        </Notice>
-      );
-    }
-    return <div className="flex min-w-0 flex-col gap-4">{children(engineId)}</div>;
+    return (
+      <div key={engineId} className="flex min-w-0 flex-col gap-4">
+        {children(engineId)}
+      </div>
+    );
   }
-
   if (engines.isPending) return <Notice>Loading engines…</Notice>;
   if (engines.isError) {
     return (
@@ -379,22 +355,5 @@ export function EngineGroups({ children }: { children: (engineId: string) => Rea
       </Notice>
     );
   }
-  if (engines.data.engines.length === 0) {
-    return <Notice>No engines are configured in the dashboard's config file.</Notice>;
-  }
-  return (
-    <div className="flex min-w-0 flex-col gap-6">
-      {engines.data.engines.map((item) => (
-        <section
-          key={item.id}
-          data-engine-group={item.id}
-          aria-label={item.name}
-          className="flex min-w-0 flex-col gap-3"
-        >
-          <EngineHeading engine={item} id={item.id} />
-          {children(item.id)}
-        </section>
-      ))}
-    </div>
-  );
+  return <Notice>No engines are configured in the dashboard's config file.</Notice>;
 }

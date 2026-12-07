@@ -21,25 +21,6 @@ interface Target {
   network?: string;
 }
 
-/** Picks the engine in All-engines scope: the viewer's choice, else the first reachable one. */
-function useTargetEngine(): {
-  engine: Engine | null;
-  picker: boolean;
-  engines: Engine[];
-  pick: (id: string) => void;
-} {
-  const { engineId, engine } = useEngineScope();
-  const engines = useEngines().data?.engines ?? [];
-  const [picked, setPicked] = useState<string | null>(null);
-  if (engineId !== null) return { engine, picker: false, engines, pick: setPicked };
-  const chosen =
-    engines.find((item) => item.id === picked) ??
-    engines.find((item) => item.reachable) ??
-    engines[0] ??
-    null;
-  return { engine: chosen, picker: true, engines, pick: setPicked };
-}
-
 function SearchSection({
   engine,
   onPick,
@@ -70,7 +51,7 @@ function SearchSection({
 export function PlayPage() {
   const inputId = useId();
   const messageId = useId();
-  const { engine, picker, engines, pick } = useTargetEngine();
+  const { engine } = useEngineScope();
   const [text, setText] = useState("");
   const [asInfohash, setAsInfohash] = useState(false);
   const [touched, setTouched] = useState(false);
@@ -111,9 +92,15 @@ export function PlayPage() {
   const navigate = useNavigate();
   const linkedId = search.id ?? null;
   const linkedNetwork = search.network;
-  const linkedEngine = linkedId ? engine : null;
-  const enginesSettled = !useEngines().isPending;
+  const engineList = useEngines();
+  const enginesSettled = !engineList.isPending;
   const linkedScope = search.engine ?? null;
+  // A link naming an engine opens only on that engine, never on the fallback one.
+  const linkedEngine = !linkedId
+    ? null
+    : linkedScope === null
+      ? engine
+      : (engineList.data?.engines.find((item) => item.id === linkedScope) ?? null);
   useEffect(() => {
     if (!linkedId) return;
     const clearLink = () =>
@@ -226,23 +213,6 @@ export function PlayPage() {
         aria-label="Play a stream"
         className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4"
       >
-        {picker ? (
-          <label className="flex min-w-0 flex-col gap-1 text-sm">
-            <span className="font-medium">Engine</span>
-            <select
-              value={engine?.id ?? ""}
-              onChange={(event) => pick(event.target.value)}
-              className="min-w-0 rounded-md border bg-background px-3 py-2 text-sm"
-            >
-              {engines.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                  {item.reachable ? "" : " (unreachable)"}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
         {engine && !engine.reachable ? (
           <p className="text-sm text-warning">{engine.name} is unreachable right now.</p>
         ) : null}
