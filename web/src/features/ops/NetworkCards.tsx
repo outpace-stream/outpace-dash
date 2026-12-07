@@ -21,7 +21,7 @@ import {
 } from "./components";
 import { formatDuration, humanizeKey } from "./format";
 
-export const PORT_MAPPING_TONE: Record<string, Tone> = {
+const PORT_MAPPING_TONE: Record<string, Tone> = {
   mapped: "ok",
   probing: "info",
   failed: "bad",
@@ -29,14 +29,14 @@ export const PORT_MAPPING_TONE: Record<string, Tone> = {
   disabled: "neutral",
 };
 
-export const BOOTSTRAP_TONE: Record<string, Tone> = {
+const BOOTSTRAP_TONE: Record<string, Tone> = {
   ok: "ok",
   pending: "info",
   unanswered: "warn",
   unresolved: "bad",
 };
 
-export const CROSS_CHECK_TONE: Record<string, Tone> = {
+const CROSS_CHECK_TONE: Record<string, Tone> = {
   match: "ok",
   mismatch: "warn",
   skipped: "neutral",
@@ -44,7 +44,25 @@ export const CROSS_CHECK_TONE: Record<string, Tone> = {
 
 const NOT_REPORTED = "Not reported by this engine version.";
 
-export function PolicyCard({ engineId }: { engineId: string }) {
+/** Whether the inbound card shows only a notice (not reported, or off). */
+export function inboundIsNotice(inbound: InboundState | null | undefined, feature: boolean | null) {
+  return !inbound?.enabled || feature === false;
+}
+
+/** Whether the port mapping card shows only a notice (not reported, or off). */
+export function portMappingIsNotice(
+  mapping: PortMappingState | null | undefined,
+  feature: boolean | null,
+) {
+  return !mapping?.enabled || feature === false;
+}
+
+/** Whether the DHT card shows only a notice (not reported, or off). */
+export function dhtIsNotice(dht: DhtState | null | undefined) {
+  return !dht?.enabled;
+}
+
+export function PolicyCard({ engineId, className }: { engineId: string; className?: string }) {
   const policy = useNetworkPolicy(engineId);
   const networks = useNetworks(engineId);
   const data = policy.data;
@@ -52,6 +70,7 @@ export function PolicyCard({ engineId }: { engineId: string }) {
     <SectionCard
       testId="policy-card"
       title="Network policy"
+      className={className}
       action={
         data?.mode ? (
           <StatusPill tone={data.mode === "private" ? "info" : "ok"}>{data.mode}</StatusPill>
@@ -116,10 +135,16 @@ export function PolicyCard({ engineId }: { engineId: string }) {
   );
 }
 
-export function ListenCard({ summary }: { summary: EngineSummary | null }) {
+export function ListenCard({
+  summary,
+  className,
+}: {
+  summary: EngineSummary | null;
+  className?: string;
+}) {
   const listen = summary?.listen ?? null;
   return (
-    <SectionCard testId="listen-card" title="Listen addresses">
+    <SectionCard testId="listen-card" title="Listen addresses" className={className}>
       {listen ? (
         <Fields>
           {Object.entries(listen).map(([role, address]) => (
@@ -138,13 +163,15 @@ export function ListenCard({ summary }: { summary: EngineSummary | null }) {
 export function InboundCard({
   inbound,
   feature,
+  className,
 }: {
   inbound: InboundState | null;
   feature: boolean | null;
+  className?: string;
 }) {
   if (!inbound) {
     return (
-      <SectionCard testId="inbound-card" title="Inbound peers">
+      <SectionCard testId="inbound-card" className={className} title="Inbound peers">
         <Notice>{NOT_REPORTED}</Notice>
       </SectionCard>
     );
@@ -153,6 +180,7 @@ export function InboundCard({
     return (
       <SectionCard
         testId="inbound-card"
+        className={className}
         title="Inbound peers"
         action={<StatusPill tone="neutral">off</StatusPill>}
       >
@@ -170,6 +198,7 @@ export function InboundCard({
   return (
     <SectionCard
       testId="inbound-card"
+      className={className}
       title="Inbound peers"
       action={
         inbound.reachable === null ? (
@@ -226,13 +255,15 @@ export function InboundCard({
 export function PortMappingCard({
   mapping,
   feature,
+  className,
 }: {
   mapping: PortMappingState | null;
   feature: boolean | null;
+  className?: string;
 }) {
   if (!mapping) {
     return (
-      <SectionCard testId="port-mapping-card" title="Port mapping">
+      <SectionCard testId="port-mapping-card" className={className} title="Port mapping">
         <Notice>{NOT_REPORTED}</Notice>
       </SectionCard>
     );
@@ -241,7 +272,12 @@ export function PortMappingCard({
   const pill = <StatusPill tone={PORT_MAPPING_TONE[state] ?? "neutral"}>{state}</StatusPill>;
   if (!mapping.enabled || feature === false) {
     return (
-      <SectionCard testId="port-mapping-card" title="Port mapping" action={pill}>
+      <SectionCard
+        testId="port-mapping-card"
+        className={className}
+        title="Port mapping"
+        action={pill}
+      >
         <Notice>
           UPnP and NAT-PMP port mapping is off on this engine (OUTPACE_ENABLE_PORT_MAPPING, the none
           backend, inbound serving off, or private peer mode).
@@ -254,7 +290,12 @@ export function PortMappingCard({
       ? `${mapping.externalIp.includes(":") ? `[${mapping.externalIp}]` : mapping.externalIp}:${mapping.externalPort}`
       : null;
   return (
-    <SectionCard testId="port-mapping-card" title="Port mapping" action={pill}>
+    <SectionCard
+      testId="port-mapping-card"
+      className={className}
+      title="Port mapping"
+      action={pill}
+    >
       <Fields>
         <Field label="Backend">{mapping.backend ?? "–"}</Field>
         <Field label="Protocol">{mapping.protocol ?? "–"}</Field>

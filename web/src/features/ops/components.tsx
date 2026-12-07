@@ -143,8 +143,10 @@ export function Fields({ children }: { children: ReactNode }) {
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    // Every row is as tall as one holding a copy button, so rows line up across cards.
-    <div className="flex min-h-8 min-w-0 items-center justify-between gap-3 border-b border-border/60 pb-1">
+    <div
+      data-field
+      className="flex min-w-0 items-center justify-between gap-3 border-b border-border/60 pb-1"
+    >
       <dt className="shrink-0 text-xs text-muted-foreground">{label}</dt>
       <dd className="flex min-w-0 flex-wrap items-center justify-end gap-1 text-right text-sm tabular-nums">
         {children}
@@ -219,8 +221,7 @@ export function SectionCard({
   return (
     <Card className={cn("min-w-0", className)} data-testid={testId}>
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 pb-2.5">
-        {/* As tall as a status pill, so headers with and without one line up. */}
-        <CardTitle className="flex min-h-6 min-w-0 items-center text-sm">{title}</CardTitle>
+        <CardTitle className="flex min-w-0 items-center text-sm">{title}</CardTitle>
         {action}
       </CardHeader>
       <CardContent className="@container flex min-w-0 flex-col gap-3">{children}</CardContent>

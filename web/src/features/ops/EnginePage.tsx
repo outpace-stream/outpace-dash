@@ -25,20 +25,31 @@ import {
   StatusPill,
 } from "./components";
 import { formatBytes, formatDuration, humanizeKey } from "./format";
-import { DhtCard, InboundCard, ListenCard, PolicyCard, PortMappingCard } from "./NetworkCards";
+import {
+  DhtCard,
+  dhtIsNotice,
+  InboundCard,
+  inboundIsNotice,
+  ListenCard,
+  PolicyCard,
+  PortMappingCard,
+  portMappingIsNotice,
+} from "./NetworkCards";
 import { OpsPage } from "./OpsPage";
 
 /** The engine card: what is running, on what, and for which networks. */
 function IdentityCard({
   summary,
   fallbackVersion,
+  className,
 }: {
   summary: EngineSummary | null;
   fallbackVersion: string | null;
+  className?: string;
 }) {
   const build = summary?.build;
   return (
-    <SectionCard testId="engine-overview" title="Engine">
+    <SectionCard testId="engine-overview" title="Engine" className={className}>
       <Fields>
         <Field label="Version">
           <span className="break-all font-mono text-xs">
@@ -121,12 +132,19 @@ function engineStats(
   ];
 }
 
-function MemoryCard({ memory }: { memory: Record<string, ConfigValue> }) {
+function MemoryCard({
+  memory,
+  className,
+}: {
+  memory: Record<string, ConfigValue>;
+  className?: string;
+}) {
   const counters = Object.entries(memory).filter(([key]) => key !== "allocator");
   return (
     <SectionCard
       testId="engine-memory"
       title="Memory"
+      className={className}
       action={
         typeof memory.allocator === "string" ? (
           <StatusPill tone="neutral">{memory.allocator}</StatusPill>
@@ -209,7 +227,15 @@ function FeaturesCard({
  * also allows the dashboard's origin. Shown for engines with `direct_video`; warns when the engine
  * reports no allowed origin, or does not report the setting at all (an older engine).
  */
-function DirectVideoCard({ count, publicUrl }: { count: number | null; publicUrl: string | null }) {
+function DirectVideoCard({
+  count,
+  publicUrl,
+  className,
+}: {
+  count: number | null;
+  publicUrl: string | null;
+  className?: string;
+}) {
   const origin = window.location.origin;
   // An https dashboard never loads an http engine directly: the player uses the proxy instead.
   const mixed = publicUrl !== null && isMixedContent(window.location.protocol, publicUrl);
@@ -217,6 +243,7 @@ function DirectVideoCard({ count, publicUrl }: { count: number | null; publicUrl
     <SectionCard
       testId="engine-direct-video"
       title="Direct video"
+      className={className}
       action={
         mixed ? (
           <StatusPill tone="warn">plays through the dashboard</StatusPill>
@@ -255,13 +282,39 @@ function DirectVideoCard({ count, publicUrl }: { count: number | null; publicUrl
 }
 
 /**
- * How many columns the Features card spans so it closes the grid's last row: one column on
- * tablets, two on laptops and three on wide screens, after `cards` single-column cards.
+ * Classes for the card that closes the grid's last row, after cells taking `laptop` columns in
+ * the two-column grid and `wide` columns in the three-column one: it spans what the row has left,
+ * or the whole row when the row before it is full.
  */
-function featuresSpan(cards: number): string {
-  const laptop = cards % 2 === 1 ? "lg:col-span-1" : "lg:col-span-2";
-  const wide = ["2xl:col-span-3", "2xl:col-span-2", "2xl:col-span-1"][cards % 3];
-  return cn(laptop, wide);
+function closingSpan(laptop: number, wide: number): string {
+  return cn(
+    laptop % 2 === 1 ? "lg:col-span-1" : "lg:col-span-2",
+    ["2xl:col-span-3", "2xl:col-span-2", "2xl:col-span-1"][wide % 3],
+  );
+}
+
+/**
+ * One grid cell. `laptop` and `wide` are the columns it takes in the two- and three-column grids
+ * (a pair that is two cells on laptops and one stacked cell on wide screens takes 2 and 1).
+ */
+interface Cell {
+  key: string;
+  laptop: number;
+  wide: number;
+  render: (className?: string) => ReactNode;
+}
+
+function cell(key: string, render: (className?: string) => ReactNode): Cell {
+  return { key, laptop: 1, wide: 1, render };
+}
+
+/** Cards stacked in one grid cell, sharing its height; used for short notice-only cards. */
+function Stack({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div data-engine-stack className={cn("flex min-w-0 flex-col gap-4 *:grow", className)}>
+      {children}
+    </div>
+  );
 }
 
 function EngineDetails({ engineId }: { engineId: string }) {
@@ -270,27 +323,44 @@ function EngineDetails({ engineId }: { engineId: string }) {
   const summary = useEngineSummary(engineId);
   const engine = engines.data?.engines.find((item) => item.id === engineId);
   const fallbackVersion = engine?.version ?? null;
-  const unsupported =
-    summary.isError && (summary.error as EngineRequestError).kind === "unsupported";
+  const errorKind = summary.isError ? (summary.error as EngineRequestError).kind : null;
+  const unsupported = errorKind === "unsupported";
   const data = summary.data ?? null;
+  const directVideo = engine?.directVideo === true && (summary.isSuccess || unsupported);
 
-  // Ordered (with DHT's `order` on laptops) so cards of similar height share a row in both
-  // the two- and three-column grids.
-  const cards: ReactNode[] = [
-    <IdentityCard key="engine" summary={data} fallbackVersion={fallbackVersion} />,
-  ];
-  const policy = <PolicyCard key="policy" engineId={engineId} />;
-  if (!summary.isSuccess) cards.push(policy);
-  if (summary.isPending) {
-    cards.push(
-      <SectionCard key="loading" title="Engine summary">
-        <Notice>Loading engine summary…</Notice>
-      </SectionCard>,
-    );
-  } else if (summary.isError) {
-    cards.push(
-      <SectionCard key="error" title="Engine summary">
-        {unsupported ? (
+  const identity = (className?: string) => (
+    <IdentityCard
+      key="engine"
+      summary={data}
+      fallbackVersion={fallbackVersion}
+      className={className}
+    />
+  );
+  const policy = cell("policy", (className) => (
+    <PolicyCard key="policy" engineId={engineId} className={className} />
+  ));
+  const directVideoCell = cell("direct-video", (className) => (
+    <DirectVideoCard
+      key="direct-video"
+      className={className}
+      count={data?.mediaCorsOriginCount ?? null}
+      publicUrl={engine?.publicUrl ?? null}
+    />
+  ));
+
+  const cells: Cell[] = [];
+  // The card that closes the last row: Features, or the summary's loading or error card.
+  let closing: Cell | null = null;
+  if (!summary.isSuccess) {
+    cells.push(cell("engine", identity));
+    // An unreachable engine fails every request; the summary card says so once for both.
+    if (errorKind !== "unreachable") cells.push(policy);
+    if (directVideo) cells.push(directVideoCell);
+    closing = cell(summary.isPending ? "loading" : "error", (className) => (
+      <SectionCard key="summary" title="Engine summary" className={className}>
+        {summary.isPending ? (
+          <Notice>Loading engine summary…</Notice>
+        ) : unsupported ? (
           <Notice>
             This engine version does not report a summary (GET /engine arrived after 1.5.1). Version
             and health come from the dashboard's own checks.
@@ -298,56 +368,121 @@ function EngineDetails({ engineId }: { engineId: string }) {
         ) : (
           <RequestError error={summary.error} />
         )}
-      </SectionCard>,
-    );
+      </SectionCard>
+    ));
   } else {
-    cards.push(
-      <ListenCard key="listen" summary={data} />,
-      <DhtCard
-        key="dht"
-        dht={data?.network?.dht ?? null}
-        // Two columns pair DHT with a short card at the end; three keep it in the first row.
-        className="lg:order-1 2xl:order-none"
-      />,
-      policy,
+    const network = data?.network ?? null;
+    const inboundFeature = featureState(data, "inbound");
+    const mappingFeature = featureState(data, "port_mapping");
+    const inbound = (className?: string) => (
       <InboundCard
         key="inbound"
-        inbound={data?.network?.inbound ?? null}
-        feature={featureState(data, "inbound")}
-      />,
+        inbound={network?.inbound ?? null}
+        feature={inboundFeature}
+        className={className}
+      />
+    );
+    const portMapping = (className?: string) => (
       <PortMappingCard
         key="port-mapping"
-        mapping={data?.network?.portMapping ?? null}
-        feature={featureState(data, "port_mapping")}
-      />,
+        mapping={network?.portMapping ?? null}
+        feature={mappingFeature}
+        className={className}
+      />
     );
-    if (data?.memory) cards.push(<MemoryCard key="memory" memory={data.memory} />);
-  }
-  if (engine?.directVideo === true && (summary.isSuccess || unsupported)) {
-    cards.push(
-      <DirectVideoCard
-        key="direct-video"
-        count={data?.mediaCorsOriginCount ?? null}
-        publicUrl={engine.publicUrl}
-      />,
+    const dht = (className?: string) => (
+      <DhtCard key="dht" dht={network?.dht ?? null} className={className} />
     );
+    const listen = (className?: string) => (
+      <ListenCard key="listen" summary={data} className={className} />
+    );
+    // Cards that only hold a notice (not reported, or off) are short; they stack together.
+    const notices = [
+      { key: "inbound", render: inbound, short: inboundIsNotice(network?.inbound, inboundFeature) },
+      {
+        key: "port-mapping",
+        render: portMapping,
+        short: portMappingIsNotice(network?.portMapping, mappingFeature),
+      },
+      { key: "dht", render: dht, short: dhtIsNotice(network?.dht) },
+    ];
+    const short = notices.filter((item) => item.short);
+    const memory = data?.memory
+      ? cell("memory", (className) => (
+          <MemoryCard key="memory" memory={data.memory ?? {}} className={className} />
+        ))
+      : null;
+
+    if (short.length < 2) {
+      // Ordered (with DHT's `order` on laptops) so cards of similar height share a row in both
+      // the two- and three-column grids: two columns pair DHT with a short card at the end.
+      cells.push(
+        cell("engine", identity),
+        cell("listen", listen),
+        cell("dht", (className) =>
+          dht(cn(className, data?.features && "lg:order-1 2xl:order-none")),
+        ),
+        policy,
+        cell("inbound", inbound),
+        cell("port-mapping", portMapping),
+      );
+    } else {
+      if (short.length === 3) {
+        // Policy is tall and the notices short: on wide screens the engine and listen cards
+        // stack beside them; on laptops they share the first row.
+        cells.push({
+          key: "engine-listen",
+          laptop: 2,
+          wide: 1,
+          render: () => (
+            <Stack key="engine-listen" className="contents 2xl:flex">
+              {identity()}
+              {listen()}
+            </Stack>
+          ),
+        });
+      } else {
+        cells.push(cell("engine", identity), cell("listen", listen));
+      }
+      cells.push(
+        policy,
+        cell("notices", (className) => (
+          <Stack key="notices" className={className}>
+            {short.map((item) => item.render())}
+          </Stack>
+        )),
+      );
+      for (const item of notices) if (!item.short) cells.push(cell(item.key, item.render));
+    }
+    if (memory) cells.push(memory);
+    if (directVideo) cells.push(directVideoCell);
+    if (data?.features) {
+      const features = data.features;
+      closing = cell("features", (className) => (
+        <FeaturesCard
+          key="features"
+          features={features}
+          className={cn(className, "lg:order-2 2xl:order-none")}
+        />
+      ));
+    }
   }
+  if (!closing) closing = cells.pop() ?? null;
+  const laptop = cells.reduce((sum, item) => sum + item.laptop, 0);
+  const wide = cells.reduce((sum, item) => sum + item.wide, 0);
 
   return (
     <>
       <StatRow label="Engine status" stats={engineStats(health, data)} />
-      {/* One even grid: cards in a row share its height, and Features closes the last row. */}
+      {/* One even grid: cards in a row share its height, and the closing card ends the last row.
+          On laptops and up, titles are as tall as a status pill and field rows as tall as one
+          holding a copy button, so headers and rows line up across cards. */}
       <div
         data-engine-grid
-        className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3"
+        className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2 lg:[&_[data-field]]:min-h-8 lg:[&_[data-slot=card-title]]:min-h-6 2xl:grid-cols-3"
       >
-        {cards}
-        {data?.features ? (
-          <FeaturesCard
-            features={data.features}
-            className={cn(featuresSpan(cards.length), "lg:order-2 2xl:order-none")}
-          />
-        ) : null}
+        {cells.map((item) => item.render())}
+        {closing?.render(closingSpan(laptop, wide))}
       </div>
       {summary.isSuccess ? (
         <p className="min-w-0 text-xs text-muted-foreground">

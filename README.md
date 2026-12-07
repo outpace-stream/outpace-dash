@@ -7,8 +7,8 @@ engines.
 health route, the configured engine list with reachability, the engine proxy the app talks to
 engines through, the Overview (traffic totals and one table of played streams and broadcasts),
 Broadcasts, Play with an in-browser player, Search, and the Support sources, Origin HLS, Engine
-(with network and peer state) and Cast devices pages, and a read-only Settings page for engine properties.
-Changing engine settings from the dashboard arrives in an upcoming release (tracked in
+(with network and peer state) and Cast devices pages, and a read-only Settings page for engine
+properties. Changing engine settings from the dashboard arrives in an upcoming release (tracked in
 outpace-stream/outpace-engine#696).
 
 ## Run with Docker Compose
@@ -478,8 +478,9 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
 ## Using the dashboard
 
 - **Sections:** grouped as **Watch** (Overview, Play, Search, Cast devices, Origin HLS),
-  **Broadcast & seed** (Broadcasts, Support sources) and **System** (Engine, Settings). On a phone, Overview, Play, Search and Broadcast are in the bottom tab bar and the
-  rest are under More, in the same groups.
+  **Broadcast & seed** (Broadcasts, Support sources) and **System** (Engine, Settings). On a
+  phone, Overview, Play, Search and Broadcast are in the bottom tab bar and the rest are under
+  More, in the same groups.
   While a stream plays in the browser, a **Now playing** entry with its name (truncated; the full
   name and id on hover) sits at the bottom of the sidebar, above the server status, and at the
   top of the More sheet on a phone. It opens the stream's own page, `/watch`, and goes away when
@@ -591,7 +592,9 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
     health, network policy (peer mode, allowlist size, outbound proxy mode and path, provider
     networks), inbound reachability, port mapping state, memory counters and, for engines with
     direct video, its CORS state, with relative times such as "3 min ago". An on/off list of the
-    engine's features closes the grid. Its configuration is under Settings.
+    engine's features closes the grid. Cards that only say a feature is off or not reported
+    stack together, and an unreachable engine shows its error once. Its configuration is under
+    Settings.
   - **Cast devices:** the DLNA/UPnP renderers each engine found on its own network
     (`GET /cast/targets`, needs `OUTPACE_ENABLE_CAST=1` on the engine), with their transport
     state and the stream each one is casting. Each renderer's status refreshes every 5 seconds;
