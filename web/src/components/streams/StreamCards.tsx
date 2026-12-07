@@ -42,7 +42,7 @@ export function StreamCards({
             <button
               type="button"
               onClick={() => onOpen(row.entry.key)}
-              className="flex w-full min-w-0 items-center gap-2 rounded-xl border bg-card px-3 py-2.5 text-left outline-none hover:bg-accent/40 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="flex w-full min-w-0 items-center gap-2 rounded-xl border bg-card px-3 py-2.5 text-left outline-none hover:bg-accent/40 focus-visible:ring-[3px] focus-visible:ring-ring"
             >
               <span className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="flex min-w-0 items-center justify-between gap-2">

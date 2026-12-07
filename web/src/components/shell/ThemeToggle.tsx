@@ -69,7 +69,7 @@ export function ThemeSegmented() {
           aria-pressed={choice === value}
           onClick={() => setChoice(value)}
           className={cn(
-            "flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            "flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
             choice === value && "bg-card text-foreground shadow-sm",
           )}
         >

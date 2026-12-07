@@ -20,13 +20,13 @@ import { sections } from "@/lib/sections";
 import { cn } from "@/lib/utils";
 
 const tabClass =
-  "flex min-w-0 flex-col items-center gap-1 rounded-lg py-2 text-[11px] text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
+  "flex min-w-0 flex-col items-center gap-1 rounded-lg py-2 text-[11px] text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring";
 const tabActiveClass = "text-primary";
 
 export function PhoneTopBar() {
   return (
     <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b bg-background/90 px-4 py-2.5 backdrop-blur md:hidden">
-      <Brand />
+      <Brand compact />
       <EngineSwitcher variant="compact" />
     </header>
   );

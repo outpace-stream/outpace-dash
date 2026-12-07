@@ -80,7 +80,12 @@ Performance and resource efficiency are core goals, as in the engine.
   `?engine=<id>` search param (absent means All engines).
 - Dark theme by default (light and system are options), palette: background `#0b0d12`, panel
   `#12151c`, panel2 `#171b24`, line `#232836`, text `#e6e8ee`, muted `#8a91a3`, accent
-  `#7c5cff`, ok `#2ecc8f`, warn `#f5b84b`, bad `#ff5d6c` (tokens in `web/src/index.css`).
+  `#fd582c` (Outpace brand orange; `#ad3a11` in the light theme), ok `#2ecc8f`, warn `#facc15`,
+  bad `#ff5c8a` (tokens in `web/src/index.css`). Keep every accent and state pairing at WCAG AA
+  and check it with `python3 web/scripts/check-contrast.py` when changing a token.
+- Branding: the logo is vendored in `web/brand/` from `outpace-stream/assets`; regenerate the
+  mark, favicons and app icons with `python3 web/scripts/build-brand-assets.py` (needs
+  `rsvg-convert`) after refreshing it.
 
 ## Testing Guidelines
 

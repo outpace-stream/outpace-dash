@@ -8,7 +8,7 @@ import { ThemeMenu } from "@/components/shell/ThemeToggle";
 import { sections } from "@/lib/sections";
 
 export const navLinkClass =
-  "flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
+  "flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring";
 export const navLinkActiveClass = "bg-primary/15 text-foreground hover:bg-primary/20";
 
 export function Sidebar() {
