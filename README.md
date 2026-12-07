@@ -500,8 +500,14 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   engine id), so links keep it, and your last choice is remembered in this browser. With neither,
   or when that engine is no longer configured, the first reachable engine is shown.
 - **Broadcasts:** lists the selected engine's broadcasts with
-  their state, active producer, pull source status, catalog registration, content id and key
-  name. You can create a broadcast (an empty `PUT /broadcast/{name}`, which creates the identity
+  their state, active producer, pull source status, catalog registration, served peer count,
+  content id and key name. The peer count (or **Peers** in a broadcast's menu) opens the peers
+  the engine serves that broadcast to (`GET /broadcast/{name}/peers`, polled every 2 seconds
+  while open): address, client, choke and interest flags, upload rate, bytes uploaded and
+  connection time, sortable by column. Only peers fetching directly from the engine are listed,
+  not viewers further down the swarm, and the engine reports only IPv4 addresses, none in private
+  peer mode. An engine without the route shows a dash for
+  the count and a notice in the dialog. You can create a broadcast (an empty `PUT /broadcast/{name}`, which creates the identity
   without media, optionally with a pull source). Creating is not side-effect free: the engine
   starts announcing the broadcast on its trackers, publishes its key name when key names are on,
   and registers it with the catalog when `OUTPACE_BROADCAST_CATALOG_REGISTER=1` (the dialog then

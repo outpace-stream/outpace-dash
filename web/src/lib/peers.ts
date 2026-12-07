@@ -140,9 +140,9 @@ export function nextSort(current: PeerSort, key: SortKey): PeerSort {
   return { key, direction: current.direction === "asc" ? "desc" : "asc" };
 }
 
-/** Sorts IPv4 numerically by octet, then port; other forms (IPv6) as text. */
+/** Sorts IPv4 numerically by octet, then port (when present); other forms (IPv6) as text. */
 function addressKey(address: string): string {
-  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}):(\d{1,5})$/.exec(address);
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?::(\d{1,5}))?$/.exec(address);
   if (!match) return `1${address}`;
   const parts = match.slice(1, 5).map((part) => part.padStart(3, "0"));
   return `0${parts.join(".")}:${(match[5] ?? "").padStart(5, "0")}`;

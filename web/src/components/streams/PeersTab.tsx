@@ -54,9 +54,15 @@ function distance(peer: Peer): string {
   return peer.distanceFromSource === 0 ? "source" : String(peer.distanceFromSource);
 }
 
-function AddressText({ peer }: { peer: Peer }) {
+export function AddressText({
+  peer,
+  hiddenTitle = "Private peer mode hides peer addresses",
+}: {
+  peer: Peer;
+  hiddenTitle?: string;
+}) {
   return peer.address === null ? (
-    <span className="text-muted-foreground" title="Private peer mode hides peer addresses">
+    <span className="text-muted-foreground" title={hiddenTitle}>
       hidden
     </span>
   ) : (
@@ -66,7 +72,7 @@ function AddressText({ peer }: { peer: Peer }) {
   );
 }
 
-function Flags({ peer, words = false }: { peer: Peer; words?: boolean }) {
+export function Flags({ peer, words = false }: { peer: Peer; words?: boolean }) {
   const flags = peerFlags(peer);
   if (flags.length === 0) return <span className="text-muted-foreground">{NONE}</span>;
   return (

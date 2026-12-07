@@ -5,6 +5,7 @@ import {
   buildSourceConfig,
   createBroadcast,
   describeError,
+  fetchBroadcastPeers,
   fetchBroadcasts,
   httpIngestUrl,
   ingestEndpoint,
@@ -156,6 +157,7 @@ describe("parsers", () => {
           ingest: "pull",
           source: { state: "backoff", attempts: 2, last_error: "upstream_eof", retry_in_ms: 950 },
           catalog: "pending",
+          peers: 3,
           extra: true,
         },
         { content_id: PLACEHOLDER },
@@ -173,8 +175,10 @@ describe("parsers", () => {
         ingest: "pull",
         source: { state: "backoff", attempts: 2, lastError: "upstream_eof", retryInMs: 950 },
         catalog: "pending",
+        peers: 3,
       },
     ]);
+    expect(parseBroadcasts({ broadcasts: [{ name: "old" }] })[0]?.peers).toBeNull();
     expect(() => parseBroadcasts({})).toThrow();
   });
 
@@ -195,6 +199,52 @@ describe("parsers", () => {
 
 describe("engine calls", () => {
   const json = (body: unknown, status = 200) => Response.json(body, { status });
+
+  it("reads a broadcast's served peers, an old engine and a deleted broadcast", async () => {
+    const answers = [
+      json({
+        name: "my-channel",
+        peers: [
+          {
+            address: "203.0.113.24",
+            client: { version: "3020000", platform: "0" },
+            peer_interested: true,
+            am_choking: false,
+            uploaded: 4096,
+            upload_rate: 1024,
+            connected_ms: 5000,
+          },
+          { address: null, client: null, peer_interested: false, am_choking: true },
+        ],
+      }),
+      new Response("", { status: 404 }),
+      json({ error: { code: "broadcast_not_found" } }, 404),
+      json({ error: { code: "engine_unreachable" } }, 502),
+    ];
+    const fetchMock = vi.fn(async () => answers.shift() as Response);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const ok = await fetchBroadcastPeers("home", "my-channel");
+    expect(fetchMock).toHaveBeenCalledWith("/e/home/broadcast/my-channel/peers", expect.anything());
+    expect(ok.kind).toBe("ok");
+    const peers = ok.kind === "ok" ? ok.peers : [];
+    expect(peers).toHaveLength(2);
+    expect(peers[0]).toMatchObject({
+      address: "203.0.113.24",
+      clientVersion: "3020000",
+      peerInterested: true,
+      amChoking: false,
+      uploaded: 4096,
+      uploadRate: 1024,
+      connectedMs: 5000,
+      downloadRate: null,
+      seeder: false,
+    });
+    expect(peers[1]?.address).toBeNull();
+    expect(await fetchBroadcastPeers("home", "my-channel")).toEqual({ kind: "unsupported" });
+    expect(await fetchBroadcastPeers("home", "my-channel")).toEqual({ kind: "gone" });
+    await expect(fetchBroadcastPeers("home", "my-channel")).rejects.toBeInstanceOf(EngineApiError);
+  });
 
   it("tells a disabled feature from an engine without the route", async () => {
     vi.stubGlobal(

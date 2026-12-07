@@ -6,6 +6,7 @@ import {
   BroadcastCards,
   BroadcastTable,
 } from "@/components/broadcasts/BroadcastList";
+import { BroadcastPeersDialog } from "@/components/broadcasts/BroadcastPeers";
 import {
   CreateDialog,
   DeleteDialog,
@@ -189,6 +190,9 @@ export function EngineBroadcasts({ engine }: { engine: Engine }) {
       ) : null}
       {open?.kind === "delete" ? (
         <DeleteDialog broadcast={open.broadcast} onClose={close} actions={actions} />
+      ) : null}
+      {open?.kind === "peers" ? (
+        <BroadcastPeersDialog engineId={engine.id} broadcast={open.broadcast} onClose={close} />
       ) : null}
       {open?.kind === "key-name" ? (
         <KeyNameDialog engineId={engine.id} broadcast={open.broadcast} onClose={close} />

@@ -27,7 +27,49 @@ interface MockBroadcast {
   ingest: string | null;
   source: MockSource | null;
   catalog: string;
+  peers: MockPeer[];
 }
+
+interface MockPeer {
+  address: string | null;
+  client: { version: string; platform: string } | null;
+  peer_interested: boolean;
+  am_choking: boolean;
+  uploaded: number;
+  upload_rate: number | null;
+  connected_ms: number;
+}
+
+/** Documentation-range addresses (RFC 5737), never real peers. */
+const SERVED: MockPeer[] = [
+  {
+    address: "203.0.113.24",
+    client: { version: "3020000", platform: "0" },
+    peer_interested: true,
+    am_choking: false,
+    uploaded: 182_452_224,
+    upload_rate: 412_000,
+    connected_ms: 1_284_000,
+  },
+  {
+    address: "198.51.100.7",
+    client: { version: "3011700", platform: "1" },
+    peer_interested: true,
+    am_choking: false,
+    uploaded: 41_943_040,
+    upload_rate: 398_500,
+    connected_ms: 312_000,
+  },
+  {
+    address: null,
+    client: null,
+    peer_interested: true,
+    am_choking: true,
+    uploaded: 0,
+    upload_rate: null,
+    connected_ms: 900,
+  },
+];
 
 function seed(): Map<string, MockBroadcast> {
   const items: MockBroadcast[] = [
@@ -38,6 +80,7 @@ function seed(): Map<string, MockBroadcast> {
       ingest: "pull",
       source: { state: "backoff", attempts: 4, last_error: "upstream_eof", retry_in_ms: 950 },
       catalog: "off",
+      peers: [],
     },
     {
       name: "my-channel",
@@ -46,6 +89,7 @@ function seed(): Map<string, MockBroadcast> {
       ingest: "pull",
       source: { state: "streaming", attempts: 1, last_error: null, retry_in_ms: null },
       catalog: "registered",
+      peers: SERVED,
     },
     {
       name: "studio.test_2",
@@ -54,6 +98,7 @@ function seed(): Map<string, MockBroadcast> {
       ingest: null,
       source: null,
       catalog: "off",
+      peers: [],
     },
     {
       name: "synthetic-origin",
@@ -62,6 +107,7 @@ function seed(): Map<string, MockBroadcast> {
       ingest: "rtmp",
       source: null,
       catalog: "pending",
+      peers: [],
     },
   ];
   return new Map(items.map((item) => [item.name, item]));
@@ -110,6 +156,7 @@ function item(b: MockBroadcast) {
     ingest: b.ingest,
     source: b.source,
     catalog: b.catalog,
+    peers: b.peers.length,
   };
 }
 
@@ -131,6 +178,7 @@ function fresh(name: string): MockBroadcast {
     ingest: null,
     source: null,
     catalog: "off",
+    peers: [],
   };
 }
 
@@ -225,6 +273,10 @@ export function mockBroadcastAnswer(method: string, url: string, body?: string):
     }
     existing.catalog = "pending";
     return { status: 202, body: { name, catalog_content_id: null } };
+  }
+  if (sub === "peers" && method === "GET") {
+    if (!existing) return error(404, "broadcast_not_found");
+    return { status: 200, body: { name, peers: existing.peers } };
   }
   if (sub === "key-name" && method === "GET") {
     if (!existing) return error(404, "broadcast_not_found");

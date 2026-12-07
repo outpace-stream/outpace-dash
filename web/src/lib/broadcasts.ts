@@ -5,6 +5,7 @@
  * shape changes; unknown fields are ignored.
  */
 import { EngineApiError, engineUrl, getEngineJson } from "@/lib/engine-api";
+import { type Peer, parsePeers } from "@/lib/peers";
 
 export type BroadcastState = "ingesting" | "idle";
 export type IngestKind = "http_put" | "rtmp" | "srt" | "pull";
@@ -35,6 +36,8 @@ export interface Broadcast {
   ingest: IngestKind | string | null;
   source: SourceStatus | null;
   catalog: CatalogState | string;
+  /** Peers the engine serves this broadcast to; null from an engine that doesn't report it. */
+  peers: number | null;
 }
 
 /** What the Broadcasts page knows about an engine before listing. */
@@ -103,6 +106,7 @@ export function parseBroadcasts(body: unknown): Broadcast[] {
       ingest: str(item.ingest),
       source: parseSource(item.source),
       catalog: str(item.catalog) ?? "off",
+      peers: num(item.peers),
     });
   }
   return broadcasts;
@@ -403,6 +407,34 @@ export async function fetchEngineInfo(
 ): Promise<BroadcastEngineInfo | null> {
   const body = await getEngineJson(engineUrl(engineId, "engine"), { signal, allowNotFound: true });
   return body === null ? null : parseEngineInfo(body);
+}
+
+export type BroadcastPeersAnswer =
+  | { kind: "ok"; peers: Peer[] }
+  /** A bare 404: an engine too old to list a broadcast's peers. */
+  | { kind: "unsupported" }
+  /** `404 broadcast_not_found`: the broadcast was deleted meanwhile. */
+  | { kind: "gone" };
+
+/**
+ * `GET /broadcast/{name}/peers`: the peers the engine serves a broadcast to. Served peers carry
+ * upload figures only, and an IPv4 address only (never a port), none in private peer mode.
+ */
+export async function fetchBroadcastPeers(
+  engineId: string,
+  name: string,
+  signal?: AbortSignal,
+): Promise<BroadcastPeersAnswer> {
+  try {
+    const body = await getEngineJson(engineUrl(engineId, "broadcast", name, "peers"), { signal });
+    return { kind: "ok", peers: parsePeers(body) };
+  } catch (error) {
+    if (error instanceof EngineApiError && error.status === 404) {
+      if (error.code === "broadcast_not_found") return { kind: "gone" };
+      if (error.code === null) return { kind: "unsupported" };
+    }
+    throw error;
+  }
 }
 
 export interface CreatedBroadcast {
