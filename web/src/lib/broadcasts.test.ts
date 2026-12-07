@@ -158,6 +158,11 @@ describe("parsers", () => {
           source: { state: "backoff", attempts: 2, last_error: "upstream_eof", retry_in_ms: 950 },
           catalog: "pending",
           peers: 3,
+          ingesting_ms: 61_000,
+          ingested: 9_400,
+          uploaded: 1_000,
+          ingest_rate: 512,
+          upload_rate: null,
           extra: true,
         },
         { content_id: PLACEHOLDER },
@@ -176,9 +181,17 @@ describe("parsers", () => {
         source: { state: "backoff", attempts: 2, lastError: "upstream_eof", retryInMs: 950 },
         catalog: "pending",
         peers: 3,
+        ingestingMs: 61_000,
+        ingested: 9_400,
+        uploaded: 1_000,
+        ingestRate: 512,
+        uploadRate: null,
       },
     ]);
-    expect(parseBroadcasts({ broadcasts: [{ name: "old" }] })[0]?.peers).toBeNull();
+    const old = parseBroadcasts({ broadcasts: [{ name: "old" }] })[0];
+    expect(old?.peers).toBeNull();
+    expect(old?.ingestingMs).toBeNull();
+    expect(old?.uploaded).toBeNull();
     expect(() => parseBroadcasts({})).toThrow();
   });
 

@@ -20,6 +20,11 @@ function broadcast(overrides: Partial<Broadcast>): Broadcast {
     source: null,
     catalog: "off",
     peers: 0,
+    ingestingMs: null,
+    ingested: null,
+    uploaded: null,
+    ingestRate: null,
+    uploadRate: null,
     ...overrides,
   };
 }

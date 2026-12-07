@@ -194,16 +194,3 @@ export function CopyValue({
     </span>
   );
 }
-
-/** A short id: the first characters, with the full value available to copy. */
-export function ShortId({ value, label }: { value: string; label: string }) {
-  if (!value) return <span className="text-muted-foreground">-</span>;
-  return (
-    <span className="inline-flex min-w-0 items-center gap-1">
-      <code className="truncate font-mono text-xs" title={value}>
-        {value.length > 16 ? `${value.slice(0, 12)}…` : value}
-      </code>
-      <CopyButton text={value} label={label} />
-    </span>
-  );
-}

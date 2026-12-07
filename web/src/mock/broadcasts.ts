@@ -28,6 +28,14 @@ interface MockBroadcast {
   source: MockSource | null;
   catalog: string;
   peers: MockPeer[];
+  /** Synthetic traffic: received and served bytes, rates, and producer uptime. */
+  traffic?: {
+    ingested: number;
+    uploaded: number;
+    ingestRate: number | null;
+    uploadRate: number | null;
+    ingestingMs: number;
+  };
 }
 
 interface MockPeer {
@@ -90,6 +98,13 @@ function seed(): Map<string, MockBroadcast> {
       source: { state: "streaming", attempts: 1, last_error: null, retry_in_ms: null },
       catalog: "registered",
       peers: SERVED,
+      traffic: {
+        ingested: 1_843_200_000,
+        uploaded: 224_395_264,
+        ingestRate: 765_000,
+        uploadRate: 810_000,
+        ingestingMs: 9_252_000,
+      },
     },
     {
       name: "studio.test_2",
@@ -108,6 +123,13 @@ function seed(): Map<string, MockBroadcast> {
       source: null,
       catalog: "pending",
       peers: [],
+      traffic: {
+        ingested: 52_428_800,
+        uploaded: 0,
+        ingestRate: null,
+        uploadRate: null,
+        ingestingMs: 42_000,
+      },
     },
   ];
   return new Map(items.map((item) => [item.name, item]));
@@ -157,6 +179,11 @@ function item(b: MockBroadcast) {
     source: b.source,
     catalog: b.catalog,
     peers: b.peers.length,
+    ingesting_ms: b.ingest && b.traffic ? b.traffic.ingestingMs : null,
+    ingested: b.traffic?.ingested ?? 0,
+    uploaded: b.traffic?.uploaded ?? 0,
+    ingest_rate: b.traffic?.ingestRate ?? null,
+    upload_rate: b.traffic?.uploadRate ?? null,
   };
 }
 
