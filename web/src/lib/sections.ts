@@ -29,7 +29,7 @@ export const sections: Section[] = [
     path: "/streams",
     label: "Streams",
     icon: Activity,
-    description: "Every stream on the selected engines, with peers, viewers and live stats.",
+    description: "Every stream on the selected engine, with peers, viewers and live stats.",
     phoneTab: true,
   },
   {

@@ -112,13 +112,11 @@ function Notice({ title, description }: { title: string; description: string }) 
 
 function Monitor({
   engines,
-  showEngine,
   scope,
   store,
 }: {
   engines: Engine[];
-  showEngine: boolean;
-  /** Engine id, or `all`: the sparkline history key. */
+  /** Engine id: the sparkline history key. */
   scope: string;
   store: Map<string, TotalsHistory>;
 }) {
@@ -236,7 +234,6 @@ function Monitor({
         <div className="xl:hidden">
           <StreamCards
             rows={monitor.rows}
-            showEngine={showEngine}
             onOpen={(key) => {
               setSelected(key);
               setSheetOpen(true);
@@ -249,7 +246,6 @@ function Monitor({
             table={
               <StreamsTable
                 rows={monitor.rows}
-                showEngine={showEngine}
                 selectedKey={selectedKey}
                 onSelect={setSelected}
                 onKill={setKillTarget}
@@ -265,7 +261,6 @@ function Monitor({
                 >
                   <StreamDetail
                     row={selectedRow}
-                    showEngine={showEngine}
                     onKill={() => setKillTarget(selectedRow)}
                     onCast={canCast(selectedRow) ? () => openCast(selectedRow) : undefined}
                     fill
@@ -289,7 +284,6 @@ function Monitor({
               <div className="flex min-h-0 flex-auto flex-col pr-6">
                 <StreamDetail
                   row={sheetRow}
-                  showEngine={showEngine}
                   onKill={() => setKillTarget(sheetRow)}
                   onCast={canCast(sheetRow) ? () => openCast(sheetRow) : undefined}
                   fill
@@ -319,15 +313,13 @@ function Monitor({
   );
 }
 
-/** The Streams section: totals, every stream in scope, and the selected stream's detail. */
+/** The Streams section: totals, the selected engine's streams, and the selected stream's detail. */
 export function StreamsPage() {
-  // Sparkline history per scope, kept while this page is open (bounded: one entry per scope).
+  // Sparkline history per engine, kept while this page is open (bounded: one entry per engine).
   const historyStore = useRef(new Map<string, TotalsHistory>());
   const section = sectionFor("/streams");
   const engines = useEngines();
-  const { engineId } = useEngineScope();
-  const all = engines.data?.engines ?? [];
-  const inScope = engineId === null ? all : all.filter((engine) => engine.id === engineId);
+  const { engine } = useEngineScope();
 
   let content: ReactNode;
   if (engines.isPending) {
@@ -349,7 +341,7 @@ export function StreamsPage() {
         />
       </>
     );
-  } else if (inScope.length === 0) {
+  } else if (!engine) {
     content = (
       <>
         <TotalsStrip />
@@ -360,15 +352,9 @@ export function StreamsPage() {
       </>
     );
   } else {
-    // Keyed by scope: switching engines starts that scope's own selection and history.
+    // Keyed by engine: switching engines starts that engine's own selection and history.
     content = (
-      <Monitor
-        key={engineId ?? "all"}
-        engines={inScope}
-        showEngine={engineId === null}
-        scope={engineId ?? "all"}
-        store={historyStore.current}
-      />
+      <Monitor key={engine.id} engines={[engine]} scope={engine.id} store={historyStore.current} />
     );
   }
 

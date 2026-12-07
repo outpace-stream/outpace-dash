@@ -17,11 +17,9 @@ function Metric({ label, value }: { label: string; value: string }) {
 /** Phone and tablet stream list: one card per stream; tapping opens its detail sheet. */
 export function StreamCards({
   rows,
-  showEngine,
   onOpen,
 }: {
   rows: StreamRow[];
-  showEngine: boolean;
   onOpen: (key: string) => void;
 }) {
   return (
@@ -50,7 +48,6 @@ export function StreamCards({
                   <StatePill badge={rowBadge(row)} className="shrink-0" />
                 </span>
                 <span className="truncate font-mono text-[11px] text-muted-foreground">
-                  {showEngine ? `${row.engine.name} · ` : ""}
                   {row.entry.network} · {shortId(row.entry.id)}
                 </span>
                 <span className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs text-muted-foreground sm:grid-cols-4">

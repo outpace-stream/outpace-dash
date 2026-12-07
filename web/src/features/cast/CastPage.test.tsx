@@ -178,16 +178,19 @@ describe("Cast devices", () => {
     expect(await screen.findByTestId("cast-off")).toHaveTextContent("predates");
   });
 
-  it("isolates each engine in the All engines view", async () => {
+  it("shows only the selected engine", async () => {
     stubCast();
     renderApp("/cast");
-    const home = await screen.findByRole("region", { name: "Home server" });
-    const list = await within(home).findByRole("list", { name: "Renderers" });
+    // With nothing selected, the first reachable engine (Home server) is shown.
+    const list = await screen.findByRole("list", { name: "Renderers" });
     expect(within(list).getByText("Living room TV")).toBeInTheDocument();
-    const nas = screen.getByRole("region", { name: "NAS" });
-    expect(await within(nas).findByTestId("cast-off")).toBeInTheDocument();
-    const office = screen.getByRole("region", { name: "Office laptop" });
-    expect(await within(office).findByRole("alert")).toHaveTextContent("could not reach");
+    expect(screen.queryByTestId("cast-off")).toBeNull();
+  });
+
+  it("shows an unreachable engine's error", async () => {
+    stubCast();
+    renderApp("/cast?engine=office");
+    expect(await screen.findByRole("alert")).toHaveTextContent("could not reach");
   });
 
   it("explains a loopback bind when a cast fails", async () => {

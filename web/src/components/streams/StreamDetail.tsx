@@ -344,14 +344,12 @@ function Viewers({ row }: { row: StreamRow }) {
 /** Selected stream: header with actions, then the Overview, Viewers, Peers, Charts, Pieces and Log tabs. */
 export function StreamDetail({
   row,
-  showEngine,
   onKill,
   onCast,
   headerActions = true,
   fill = false,
 }: {
   row: StreamRow;
-  showEngine: boolean;
   onKill: () => void;
   /** Opens the cast picker; left out when the engine reports casting off. */
   onCast?: () => void;
@@ -373,7 +371,6 @@ export function StreamDetail({
             <StatePill badge={rowBadge(row)} className="shrink-0" />
           </div>
           <p className="truncate font-mono text-xs text-muted-foreground" title={row.entry.id}>
-            {showEngine ? `${row.engine.name} · ` : ""}
             {row.entry.network} · {row.entry.id}
           </p>
         </div>

@@ -348,8 +348,8 @@ arrive more than once. Both are idempotent: they describe the whole current stat
 replaces its state with them instead of adding to it (the app drops a snapshot identical to the
 last one it delivered for that engine). `EventSource` only delivers named events it listens for,
 so the leader relays the types the app knows plus any other type a tab subscribes to by name; a
-type no tab names is not relayed. The app uses it for the "Live updates" indicator in the sidebar (how many engines are
-followed, and how many are polled) and for the Streams monitor (see [Live updates](#live-updates)); the
+type no tab names is not relayed. The app uses it for the "Live updates" indicator in the sidebar (whether the selected engine
+is followed live, polled or not reachable) and for the Streams monitor (see [Live updates](#live-updates)); the
 other pages still poll their data.
 
 ### Live updates
@@ -395,7 +395,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   the bottom tab bar and the rest are under More. Settings · Engines is a placeholder in this
   release.
 - **Streams:** totals (download, upload, peers and peers served, sessions against the admission
-  limit, viewers, memory; summed in the All engines view), then every stream with its state,
+  limit, viewers, memory), then every stream with its state,
   viewers, peers, rates, bitrate, buffer, how far it is behind live and how it is watched (outputs:
   `ts`, `hls`, `timeshift`, `cast`, on engines that report them). On a desktop the streams
   are a table and the selected stream's detail sits below it; on a phone and tablet they are
@@ -449,19 +449,17 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   seconds between updates (the engine stopped answering, the browser tab was hidden) shows as a
   break in the lines, and the note under the charts says whether updates are live, polled or
   paused. The charts library is loaded
-  only when the tab is first opened. Engines on the live feed update every second (see
-  [Live updates](#live-updates)); other engines' lists refresh every 3 seconds and the selected
-  stream every 2, only
-  while the tab is visible. An engine that does not answer gets a banner and is retried every
-  15 seconds; its streams stay dimmed after one failed check and disappear after two, while the
-  others keep updating. The download and upload tiles draw the last few minutes of totals.
+  only when the tab is first opened. An engine on the live feed updates every second (see
+  [Live updates](#live-updates)); otherwise its list refreshes every 3 seconds and the selected
+  stream every 2, only while the tab is visible. An engine that does not answer gets a banner and
+  is retried every 15 seconds; its streams stay dimmed after one failed check and disappear after
+  two. The download and upload tiles draw the last few minutes of totals.
   The download rate is the engine's measured rate. The upload rate is the engine's own
   `upload_bps` on engines that report it; on older engines it is computed from the change in
   each stream's uploaded bytes between refreshes, so it appears after the second refresh.
 
-- **Operations pages:** each shows one card group per engine in All engines scope, polls every
-  5 seconds while the tab is visible (every 15 seconds for an engine whose last request failed),
-  and isolates errors per engine. Sections for a feature an engine reports as off (in its
+- **Operations pages:** each shows the selected engine and polls every 5 seconds while the tab
+  is visible (every 15 seconds while the engine's last request failed). Sections for a feature an engine reports as off (in its
   `GET /engine` summary) show a notice instead; engines older than that summary show what their
   other routes report and mark the rest "not reported by this engine version".
   - **Support sources:** state, reason, attempts, emitted bytes and retry delay per declaration;
@@ -487,11 +485,12 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
     never fetch through the dashboard and need to reach the engine's `OUTPACE_BIND` address
     (a loopback bind fails with an explanation). Engines that report casting off, or predate it,
     show a notice instead.
-- **Engine scope:** the switcher at the top of the sidebar (top bar on a phone) shows "All
-  engines" (the default) or one engine, each with a reachability dot and version. The scope is
-  part of the URL (`/streams?engine=home`, using the engine id), so links keep it, and your last
-  choice is remembered in this browser.
-- **Broadcasts:** lists each engine's broadcasts (grouped by engine in the All engines view) with
+- **Engine:** the dashboard shows one engine at a time. The switcher at the bottom of the
+  sidebar, next to the theme button (top bar on a phone), lists the configured engines with a
+  reachability dot and version. The engine is part of the URL (`/streams?engine=home`, using the
+  engine id), so links keep it, and your last choice is remembered in this browser. With neither,
+  or when that engine is no longer configured, the first reachable engine is shown.
+- **Broadcasts:** lists the selected engine's broadcasts with
   their state, active producer, pull source status, catalog registration, content id and key
   name. You can create a broadcast (an empty `PUT /broadcast/{name}`, which creates the identity
   without media, optionally with a pull source). Creating is not side-effect free: the engine
@@ -512,8 +511,8 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
 - **Theme:** dark by default; light or "follow the system" can be picked from the sidebar footer
   or the More sheet, and is remembered in this browser.
 - **Play / Search:** paste a content id, `acestream://` link, magnet link, infohash (`ih:<hash>`,
-  or a bare hash with "Treat as an infohash") or key name, and pick the engine when the scope is
-  All engines. **Play** watches the engine's native HLS (`/streams/ace/<id>.m3u8`) in the browser
+  or a bare hash with "Treat as an infohash") or key name, to watch on the selected engine.
+  **Play** watches the engine's native HLS (`/streams/ace/<id>.m3u8`) in the browser
   through the proxy (or straight from the engine, see [Direct video](#direct-video)); **Start** warms the stream up with no viewer (`POST /streams/ace/<id>`, kept
   about a minute by the engine) and follows its phase. Engines with search enabled
   (`OUTPACE_COMPAT_ACESTREAM_SERVICES=1`, reported by `GET /engine`) also get a search box whose

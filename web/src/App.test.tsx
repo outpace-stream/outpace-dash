@@ -6,9 +6,21 @@ import { THEME_KEY } from "@/lib/theme";
 import { mockEnginesLong } from "@/mock/engines";
 import { renderApp, stubApi } from "@/test/render";
 
+/** The engine switcher's trigger; both the sidebar and the phone top bar render one. */
+function switcher() {
+  // jsdom applies no media queries, so both are in the document.
+  const [trigger] = screen.getAllByRole("button", { name: /^Engine:/ });
+  if (!trigger) throw new Error("no engine switcher");
+  return trigger;
+}
+
+/** Waits until the switcher shows `name` as the selected engine. */
+async function expectEngine(name: string) {
+  await waitFor(() => expect(switcher()).toHaveAccessibleName(new RegExp(`^Engine: ${name},`)));
+}
+
 function openSwitcher() {
-  // Both the sidebar and the phone top bar render a switcher; jsdom applies no media queries.
-  const [trigger] = screen.getAllByRole("button", { name: /^Engine scope:/ });
+  const trigger = switcher();
   if (!trigger) throw new Error("no engine switcher");
   fireEvent.keyDown(trigger, { key: "Enter" });
   return screen.getByRole("menu");
@@ -53,11 +65,10 @@ describe("App shell", () => {
   it("lists engines with their status in the switcher", async () => {
     stubApi();
     renderApp();
-    await screen.findAllByRole("button", { name: /3 engines · 2 reachable/ });
+    await expectEngine("Home server");
     const menu = openSwitcher();
     const items = within(menu).getAllByRole("menuitemradio");
     expect(items.map((item) => item.textContent)).toEqual([
-      "All engines3",
       "ReachableHome serverv1.5.0",
       "ReachableNASv1.4.2",
       "UnreachableOffice laptopunreachable",
@@ -65,15 +76,31 @@ describe("App shell", () => {
     expect(items[0]).toHaveAttribute("aria-checked", "true");
   });
 
-  it("scopes to one engine, keeps it across sections and saves it", async () => {
+  it("shows the first reachable engine when nothing selects one", async () => {
+    stubApi({
+      engines: () =>
+        Response.json({
+          engines: [
+            { id: "off", name: "Off", public_url: "http://off:6878", reachable: false },
+            { id: "on", name: "On", public_url: "http://on:6878", reachable: true },
+          ],
+        }),
+    });
+    const { router } = renderApp();
+    await expectEngine("On");
+    expect(router.state.location.search).toEqual({});
+    expect(window.localStorage.getItem(SCOPE_KEY)).toBeNull();
+  });
+
+  it("selects one engine, keeps it across sections and saves it", async () => {
     stubApi();
     const { router } = renderApp();
-    await screen.findAllByRole("button", { name: /3 engines/ });
+    await expectEngine("Home server");
     fireEvent.click(within(openSwitcher()).getByRole("menuitemradio", { name: /NAS/ }));
 
     await waitFor(() => expect(router.state.location.search).toEqual({ engine: "nas" }));
     expect(window.localStorage.getItem(SCOPE_KEY)).toBe("nas");
-    expect(screen.getByTestId("scope-chip")).toHaveTextContent("NAS");
+    await expectEngine("NAS");
 
     const nav = screen.getByRole("navigation", { name: "Sections" });
     fireEvent.click(within(nav).getByRole("link", { name: "Broadcasts" }));
@@ -84,9 +111,9 @@ describe("App shell", () => {
       "page",
     );
 
-    fireEvent.click(within(openSwitcher()).getByRole("menuitemradio", { name: /All engines/ }));
-    await waitFor(() => expect(router.state.location.search).toEqual({}));
-    expect(window.localStorage.getItem(SCOPE_KEY)).toBe("all");
+    fireEvent.click(within(openSwitcher()).getByRole("menuitemradio", { name: /Home server/ }));
+    await waitFor(() => expect(router.state.location.search).toEqual({ engine: "home" }));
+    expect(window.localStorage.getItem(SCOPE_KEY)).toBe("home");
   });
 
   it("restores the saved engine when the URL has none", async () => {
@@ -94,7 +121,7 @@ describe("App shell", () => {
     stubApi();
     const { router } = renderApp("/play");
     expect(router.state.location.search).toEqual({ engine: "home" });
-    await waitFor(() => expect(screen.getByTestId("scope-chip")).toHaveTextContent("Home server"));
+    await expectEngine("Home server");
   });
 
   it("keeps the saved engine when opening the bare root URL", async () => {
@@ -103,7 +130,7 @@ describe("App shell", () => {
     const { router } = renderApp("/");
     await waitFor(() => expect(router.state.location.pathname).toBe("/streams"));
     expect(router.state.location.search).toEqual({ engine: "home" });
-    await waitFor(() => expect(screen.getByTestId("scope-chip")).toHaveTextContent("Home server"));
+    await expectEngine("Home server");
     expect(window.localStorage.getItem(SCOPE_KEY)).toBe("home");
   });
 
@@ -114,33 +141,28 @@ describe("App shell", () => {
     expect(router.state.location.search).toEqual({ engine: "nas" });
   });
 
-  it("falls back to All engines for an unknown engine id", async () => {
+  it("falls back to the first reachable engine for an unknown engine id", async () => {
     stubApi();
     const { router } = renderApp("/streams?engine=gone");
     await waitFor(() => expect(router.state.location.search).toEqual({}));
+    await expectEngine("Home server");
     expect(window.localStorage.getItem(SCOPE_KEY)).toBeNull();
   });
 
   it("handles digits-only engine ids in the URL, the switcher and the saved scope", async () => {
     stubApi({ engines: () => Response.json(mockEnginesLong) });
     const first = renderApp("/streams?engine=2");
-    await waitFor(() =>
-      expect(screen.getByTestId("scope-chip")).toHaveTextContent("Second engine"),
-    );
+    await expectEngine("Second engine");
     expect(first.router.state.location.search).toEqual({ engine: "2" });
     expect(window.localStorage.getItem(SCOPE_KEY)).toBe("2");
 
-    fireEvent.click(within(openSwitcher()).getByRole("menuitemradio", { name: /All engines/ }));
-    await waitFor(() => expect(first.router.state.location.search).toEqual({}));
     fireEvent.click(within(openSwitcher()).getByRole("menuitemradio", { name: /Second engine/ }));
     await waitFor(() => expect(first.router.state.location.href).toBe("/streams?engine=2"));
     first.unmount();
 
     const second = renderApp("/play");
     expect(second.router.state.location.href).toBe("/play?engine=2");
-    await waitFor(() =>
-      expect(screen.getByTestId("scope-chip")).toHaveTextContent("Second engine"),
-    );
+    await expectEngine("Second engine");
   });
 
   it("restores the saved engine over an invalid engine param", async () => {
@@ -164,10 +186,9 @@ describe("App shell", () => {
 
   it("ignores engine params that are not engine ids", async () => {
     stubApi();
-    renderApp("/streams?engine=nas.lan");
-    await waitFor(() =>
-      expect(screen.getByTestId("scope-chip")).toHaveTextContent("All engines (3)"),
-    );
+    const { router } = renderApp("/streams?engine=nas.lan");
+    await expectEngine("Home server");
+    expect(router.state.location.search).toEqual({});
   });
 
   it("reports an invalid config file", async () => {

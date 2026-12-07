@@ -1,34 +1,29 @@
 import { StatusDot } from "@/components/shell/StatusDot";
-import { useEngines } from "@/lib/engines";
-import { type EngineLink, useEventFeed } from "@/lib/event-feed";
-
-function live(link: EngineLink | undefined) {
-  return link?.state === "connected" || link?.state === "unsupported";
-}
+import { useEventFeed } from "@/lib/event-feed";
+import { useEngineScope } from "@/lib/scope";
 
 /**
- * The live event feed: how many configured engines the dashboard server currently follows
- * (through their `/events`, or by polling engines without it).
+ * The live event feed for the selected engine: followed through its `/events`, polled by the
+ * dashboard server (engines without the route), or not followed right now.
  */
 export function FeedStatus() {
   const feed = useEventFeed();
-  const engines = useEngines();
-  const list = engines.data?.engines ?? [];
-  if (feed.connection === "unavailable" || list.length === 0) return null;
-  const following = list.filter((engine) => live(feed.engines[engine.id])).length;
-  const polled = list.filter((engine) => feed.engines[engine.id]?.state === "unsupported").length;
-  const text =
-    feed.connection !== "open"
-      ? "Live updates reconnecting"
-      : `Live updates ${following}/${list.length}${polled > 0 ? ` (${polled} polled)` : ""}`;
-  const dot =
-    feed.connection !== "open"
-      ? "unknown"
-      : following === list.length
-        ? "ok"
-        : following === 0
-          ? "bad"
-          : "warn";
+  const { engine } = useEngineScope();
+  if (feed.connection === "unavailable" || !engine) return null;
+  const link = feed.engines[engine.id];
+  let text: string;
+  let dot: "ok" | "warn" | "bad" | "unknown";
+  if (feed.connection !== "open") {
+    [text, dot] = ["Live updates reconnecting", "unknown"];
+  } else if (link?.state === "connected") {
+    [text, dot] = ["Live updates on", "ok"];
+  } else if (link?.state === "unsupported") {
+    [text, dot] = ["Live updates polled", "ok"];
+  } else if (link?.state === "unreachable") {
+    [text, dot] = ["Live updates off", "bad"];
+  } else {
+    [text, dot] = ["Live updates connecting", "warn"];
+  }
   return (
     <span className="inline-flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
       <StatusDot state={dot} label="" />

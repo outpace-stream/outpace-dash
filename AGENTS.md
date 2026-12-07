@@ -76,8 +76,9 @@ Performance and resource efficiency are core goals, as in the engine.
 - Phone-first. No horizontal page scroll at any width (check 360px wide; `pnpm e2e` asserts
   it). Wide tables become cards or stacked rows on a phone.
 - Client routes never reuse the server's prefixes (`/api`, `/e`, `/events`, `/healthz`) and
-  never end in a dotted segment (the server answers those with 404). The engine scope is the
-  `?engine=<id>` search param (absent means All engines).
+  never end in a dotted segment (the server answers those with 404). The selected engine is the
+  `?engine=<id>` search param (absent means the saved choice, else the first reachable engine;
+  there is no All-engines view).
 - Dark theme by default (light and system are options), palette: background `#0b0d12`, panel
   `#12151c`, panel2 `#171b24`, line `#232836`, text `#e6e8ee`, muted `#8a91a3`, accent
   `#fd582c` (Outpace brand orange; `#ad3a11` in the light theme), ok `#2ecc8f`, warn `#facc15`,
