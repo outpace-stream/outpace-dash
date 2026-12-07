@@ -492,6 +492,9 @@ test.describe("streams page fits the viewport", () => {
     const pane = page.getByRole("region", { name: "Streams table" });
     await expect(pane.getByRole("row")).toHaveCount(4);
     await separator.focus();
+    // Steps start from the reported value, also from the default.
+    await page.keyboard.press("ArrowDown");
+    await expect(separator).toHaveAttribute("aria-valuenow", "45");
     await page.keyboard.press("Home");
     await expect(separator).toHaveAttribute("aria-valuenow", "15");
     await pane.evaluate((element) => element.setAttribute("data-e2e", "pane"));
@@ -513,6 +516,57 @@ test.describe("streams page fits the viewport", () => {
       "aria-valuenow",
       "20",
     );
+  });
+
+  for (const size of [
+    { width: 1280, height: 600 },
+    { width: 1440, height: 500 },
+  ]) {
+    test(`${size.width}x${size.height}: no page scroll at the default and the largest split`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(size);
+      await page.goto("/streams");
+      const detail = page.getByRole("region", { name: "Stream detail" });
+      await expect(detail.getByRole("tab", { name: "Overview" })).toBeVisible();
+      const separator = page.getByRole("separator", { name: "Resize the streams table" });
+      for (const key of [null, "End"]) {
+        if (key) {
+          await separator.focus();
+          await page.keyboard.press(key);
+          await expect(separator).toHaveAttribute("aria-valuenow", "70");
+        }
+        const metrics = await scrollOf(page);
+        expect(metrics.doc.scroll).toBeLessThanOrEqual(metrics.doc.client);
+        expect(metrics.main.scroll).toBeLessThanOrEqual(metrics.main.client);
+        const tabs = await detail.getByRole("tablist").boundingBox();
+        expect((tabs?.y ?? Infinity) + (tabs?.height ?? 0)).toBeLessThanOrEqual(size.height);
+      }
+    });
+  }
+
+  test("the peers table scrolls under its header inside the tab", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await page.goto("/streams?engine=home");
+    const detail = page.getByRole("region", { name: "Stream detail" });
+    await detail.getByRole("tab", { name: /Peers/ }).click();
+    const table = detail.getByRole("table", { name: "Peers" });
+    await expect(table.getByRole("row")).toHaveCount(7);
+    const wrapper = await table.evaluate((element) => {
+      const box = element.parentElement as HTMLElement;
+      box.scrollTop = box.scrollHeight;
+      return {
+        scroll: box.scrollHeight,
+        client: box.clientHeight,
+        top: box.scrollTop,
+        y: box.getBoundingClientRect().top,
+      };
+    });
+    expect(wrapper.scroll).toBeGreaterThan(wrapper.client);
+    expect(wrapper.top).toBeGreaterThan(0);
+    const header = await table.getByRole("columnheader", { name: "Peer" }).boundingBox();
+    expect(header?.y ?? 0).toBeGreaterThanOrEqual(wrapper.y - 1);
+    await expectNoHorizontalOverflow(page);
   });
 
   test("phone 360px: the sheet has one scroller, its tab content", async ({ page }) => {

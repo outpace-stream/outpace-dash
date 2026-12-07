@@ -16,6 +16,9 @@ export const SPLIT_MIN = 15;
 export const SPLIT_MAX = 70;
 export const SPLIT_DEFAULT = 40;
 const STEP = 5;
+/** The detail's minimum height and the separator's height, kept in step with their classes. */
+export const DETAIL_MIN = "10rem";
+const SEPARATOR = "0.75rem";
 
 function clamp(value: number): number {
   return Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, Math.round(value)));
@@ -35,44 +38,34 @@ export function readSplit(): number {
  */
 export function StreamsSplit({ table, detail }: { table: ReactNode; detail: ReactNode }) {
   const [cap, setCap] = useState(readSplit);
+  // The latest cap for the pointer handlers, which save it once a drag ends.
+  const capRef = useRef(cap);
   const containerRef = useRef<HTMLDivElement>(null);
-  const paneRef = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
   const paneId = useId();
 
-  const commit = useCallback((next: number) => {
+  const update = useCallback((next: number) => {
     const value = clamp(next);
+    capRef.current = value;
     setCap(value);
-    writePreference(SPLIT_KEY, String(value));
+    return value;
   }, []);
-
-  /** Where the separator is now: the pane may be shorter than its cap (few rows). */
-  const shown = () => {
-    const container = containerRef.current?.getBoundingClientRect().height ?? 0;
-    const pane = paneRef.current?.getBoundingClientRect().height ?? 0;
-    if (container <= 0 || pane <= 0) return cap;
-    return Math.min(cap, (pane / container) * 100);
-  };
-
-  const fromPointer = (clientY: number) => {
-    const rect = containerRef.current?.getBoundingClientRect();
-    if (!rect || rect.height <= 0) return;
-    commit(((clientY - rect.top) / rect.height) * 100);
-  };
+  const save = useCallback((value: number) => writePreference(SPLIT_KEY, String(value)), []);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // Steps move the cap that aria-valuenow reports, so the value and the keys always agree.
     const keys: Record<string, () => number> = {
-      ArrowUp: () => shown() - STEP,
-      ArrowDown: () => shown() + STEP,
-      PageUp: () => shown() - STEP * 3,
-      PageDown: () => shown() + STEP * 3,
+      ArrowUp: () => cap - STEP,
+      ArrowDown: () => cap + STEP,
+      PageUp: () => cap - STEP * 3,
+      PageDown: () => cap + STEP * 3,
       Home: () => SPLIT_MIN,
       End: () => SPLIT_MAX,
     };
     const next = keys[event.key];
     if (!next) return;
     event.preventDefault();
-    commit(next());
+    save(update(next()));
   };
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -83,9 +76,13 @@ export function StreamsSplit({ table, detail }: { table: ReactNode; detail: Reac
     dragging.current = true;
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (dragging.current) fromPointer(event.clientY);
+    if (!dragging.current) return;
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect || rect.height <= 0) return;
+    update(((event.clientY - rect.top) / rect.height) * 100);
   };
   const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    if (dragging.current) save(capRef.current);
     dragging.current = false;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
@@ -95,9 +92,9 @@ export function StreamsSplit({ table, detail }: { table: ReactNode; detail: Reac
   return (
     <div ref={containerRef} className="flex min-h-0 flex-1 flex-col">
       <div
-        ref={paneRef}
-        style={{ maxHeight: `${cap}%` }}
-        className="flex min-h-24 shrink-0 flex-col overflow-hidden rounded-xl border bg-card"
+        // The cap never squeezes the detail below its minimum, so a short window still fits.
+        style={{ maxHeight: `min(${cap}%, 100% - ${DETAIL_MIN} - ${SEPARATOR})` }}
+        className="flex min-h-20 shrink-0 flex-col overflow-hidden rounded-xl border bg-card"
       >
         <section
           id={paneId}
@@ -133,7 +130,8 @@ export function StreamsSplit({ table, detail }: { table: ReactNode; detail: Reac
           className="h-1 w-10 rounded-full bg-border transition-colors group-hover:bg-muted-foreground group-focus-visible:bg-primary"
         />
       </div>
-      {detail}
+      {/* min-h-40 is DETAIL_MIN: room for the detail's header and tab row. */}
+      <div className="flex min-h-40 flex-1 flex-col">{detail}</div>
     </div>
   );
 }

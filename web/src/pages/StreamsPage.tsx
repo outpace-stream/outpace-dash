@@ -261,7 +261,7 @@ function Monitor({
               selectedRow ? (
                 <section
                   aria-label="Stream detail"
-                  className="flex min-h-64 flex-1 flex-col overflow-hidden rounded-xl border bg-card p-4"
+                  className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card p-4"
                 >
                   <StreamDetail
                     row={selectedRow}
