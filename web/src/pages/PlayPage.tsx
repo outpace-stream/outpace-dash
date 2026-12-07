@@ -1,25 +1,15 @@
-import { useNavigate, useSearch } from "@tanstack/react-router";
-import { Maximize2, MonitorPlay } from "lucide-react";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { HistoryPane } from "@/components/play/HistoryPane";
 import { StartPanel } from "@/components/play/StartPanel";
 import { type StreamAction, StreamActions } from "@/components/play/StreamActions";
-import { PlayerSlot, usePlayer } from "@/components/player/PlayerProvider";
-import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Notice } from "@/features/ops/components";
-import { useEngines } from "@/lib/engines";
-import { isNetworkName, PLAY_INPUT_ID, type PlaySearch, type PlayTab } from "@/lib/play/search";
+import { usePlayer } from "@/components/player/PlayerProvider";
+import { PLAY_INPUT_ID } from "@/lib/play/search";
 import { DEFAULT_NETWORK, describeKind, isBareHex, parseSelector } from "@/lib/play/selector";
 import { type StreamTarget as Target, useHeadlessStart } from "@/lib/play/start";
 import { useEngineScope } from "@/lib/scope";
 import { PageHeader, sectionFor } from "@/pages/SectionPage";
-
-/** A short label for a stream without a known name: its id, shortened in the middle. */
-function shortSelector(selector: string): string {
-  return selector.length > 20 ? `${selector.slice(0, 12)}…${selector.slice(-6)}` : selector;
-}
 
 export function PlayPage() {
   const inputId = PLAY_INPUT_ID;
@@ -28,20 +18,28 @@ export function PlayPage() {
   const [text, setText] = useState("");
   const [asInfohash, setAsInfohash] = useState(false);
   const [touched, setTouched] = useState(false);
-  const player = usePlayer();
+  const { play: playShared } = usePlayer();
   const { started, outcome, pending, start, abandon: abandonStart } = useHeadlessStart();
-  /** Why a `/play?id=...` link was not opened. */
-  const [linkProblem, setLinkProblem] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  // Fetch the shared player's chunk while the viewer picks a stream, so Play does not wait for it
-  // before hls.js.
+  const navigate = useNavigate();
+  // Fetch the shared player's and the watch page's chunks while the viewer picks a stream, so
+  // Watch does not wait for them before hls.js.
   useEffect(() => {
     void import("@/components/player/PlayerHost");
+    void import("@/pages/WatchPage");
   }, []);
-  // Playback belongs to the shared player, so it carries on in the pop-up after leaving the page.
-  const { play: playShared } = player;
-  const playTarget = useCallback(
-    (target: Target) =>
+
+  // Closing the player on the watch page comes back here with focus for the stream input.
+  const focusInput = useRouterState({ select: (state) => state.location.state.focusPlayInput });
+  useEffect(() => {
+    if (focusInput) inputRef.current?.focus();
+  }, [focusInput]);
+
+  // Playback belongs to the shared player, so it carries on in the pop-up after leaving the
+  // watch page; it shows docked on the watch page.
+  const play = useCallback(
+    (target: Target) => {
+      abandonStart();
       playShared(
         {
           engine: target.engine,
@@ -49,119 +47,18 @@ export function PlayPage() {
           selector: target.selector,
           title: target.title,
         },
-        { returnFocus: () => inputRef.current },
-      ),
-    [playShared],
-  );
-
-  // A link such as the Streams monitor's Play (`/play?engine=home&id=...`) opens the player
-  // once the engine record is known, then drops `id` and `network` from the URL so a later
-  // visit or Back does not reopen it.
-  const search = useSearch({ strict: false }) as PlaySearch;
-  const navigate = useNavigate();
-  const linkedId = search.id ?? null;
-  const linkedNetwork = search.network;
-  const engineList = useEngines();
-  const enginesSettled = !engineList.isPending;
-  const linkedScope = search.engine ?? null;
-  // A link naming an engine opens only on that engine, never on the fallback one.
-  const linkedEngine = !linkedId
-    ? null
-    : linkedScope === null
-      ? engine
-      : (engineList.data?.engines.find((item) => item.id === linkedScope) ?? null);
-  useEffect(() => {
-    if (!linkedId) return;
-    const clearLink = () =>
-      void navigate({
-        to: ".",
-        search: (prev: PlaySearch) => ({ engine: prev.engine, tab: prev.tab }),
-        replace: true,
-      });
-    if (linkedNetwork !== undefined && !isNetworkName(linkedNetwork)) {
-      setLinkProblem("The link names an invalid provider network, so the stream was not opened.");
-      clearLink();
-      return;
-    }
-    if (!linkedEngine) {
-      if (!enginesSettled) return;
-      setLinkProblem(
-        linkedScope
-          ? `The link's engine "${linkedScope}" is not configured in the dashboard, so the stream was not opened.`
-          : "No engine is configured in the dashboard, so the stream was not opened.",
+        { returnFocus: () => document.getElementById(PLAY_INPUT_ID) },
       );
-      clearLink();
-      return;
-    }
-    setLinkProblem(null);
-    abandonStart();
-    setText(linkedId);
-    setAsInfohash(false);
-    playTarget({ engine: linkedEngine, selector: linkedId, network: linkedNetwork });
-    void navigate({
-      to: ".",
-      search: (prev: PlaySearch) => ({ engine: prev.engine, tab: "stream" as const }),
-      replace: true,
-    });
-  }, [
-    linkedId,
-    linkedEngine,
-    linkedNetwork,
-    linkedScope,
-    enginesSettled,
-    navigate,
-    playTarget,
-    abandonStart,
-  ]);
+      void navigate({ to: "/watch" });
+    },
+    [abandonStart, playShared, navigate],
+  );
 
   const bare = isBareHex(text);
   const parsed = parseSelector(text, { asInfohash: bare && asInfohash });
   const showMessage = touched || text.trim() !== "";
 
-  const current = player.state.current;
-  const poppedOut = player.mode === "popup";
-  // Without a `tab` param the open stream's tab shows while the stream is docked; a player in the
-  // pop-up (after Pop out, or after leaving this page) stays there, so Play shows instead.
-  const tab: PlayTab =
-    search.tab === "stream"
-      ? current
-        ? "stream"
-        : "play"
-      : (search.tab ?? (current && !player.state.poppedOut ? "stream" : "play"));
-  const { dock } = player;
-  const setTab = useCallback(
-    (next: PlayTab) => {
-      // Choosing the stream's tab brings the player back from the pop-up, like Expand.
-      if (next === "stream") dock();
-      void navigate({
-        to: ".",
-        search: (prev: PlaySearch) => ({ engine: prev.engine, tab: next }),
-        replace: true,
-      });
-    },
-    [navigate, dock],
-  );
-
-  // Closing the player shows the Play tab again; focus goes back to its input once it is visible
-  // (it was hidden with its tab when the player asked for it).
-  const hadStream = useRef(false);
-  useEffect(() => {
-    const active = document.activeElement;
-    if (hadStream.current && !current && tab === "play" && (!active || active === document.body)) {
-      inputRef.current?.focus();
-    }
-    hadStream.current = current !== null;
-  }, [current, tab]);
-
-  const play = (target: Target) => {
-    setLinkProblem(null);
-    abandonStart();
-    playTarget(target);
-    setTab("stream");
-  };
-
   const startHeadless = (target: Target) => {
-    setLinkProblem(null);
     void start(target);
   };
 
@@ -196,149 +93,93 @@ export function PlayPage() {
     />
   ) : null;
 
-  const heading = player.state.heading;
-  const streamLabel = current
-    ? (current.title ??
-      (heading && heading !== current.selector ? heading : shortSelector(current.selector)))
-    : null;
-
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader section={sectionFor("/play")} />
 
-      {linkProblem ? (
-        <Notice tone="bad" role="alert">
-          {linkProblem}
-        </Notice>
-      ) : null}
+      <form
+        onSubmit={submit}
+        aria-label="Play a stream"
+        className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4"
+      >
+        {engine && !engine.reachable ? (
+          <p className="text-sm text-warning">{engine.name} is unreachable right now.</p>
+        ) : null}
 
-      <Tabs value={tab} onValueChange={(value) => setTab(value as PlayTab)}>
-        <TabsList aria-label="Watch" className="max-w-full justify-start overflow-x-auto">
-          <TabsTrigger value="play">Play</TabsTrigger>
-          {current && streamLabel ? (
-            <TabsTrigger
-              value="stream"
-              data-testid="stream-tab"
-              title={current.title ? `${current.title} (${current.selector})` : current.selector}
-              className="min-w-0 max-w-56"
-            >
-              <MonitorPlay aria-hidden className="size-4" />
-              <span className="truncate">{streamLabel}</span>
-            </TabsTrigger>
-          ) : null}
-        </TabsList>
-
-        {/* Play stays mounted (hidden) so its input survives a tab switch; the stream tab mounts
-            its player slot only while it shows. */}
-        <TabsContent
-          value="play"
-          forceMount
-          className="flex flex-col gap-4 data-[state=inactive]:hidden"
-        >
-          <form
-            onSubmit={submit}
-            aria-label="Play a stream"
-            className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4"
-          >
-            {engine && !engine.reachable ? (
-              <p className="text-sm text-warning">{engine.name} is unreachable right now.</p>
-            ) : null}
-
-            <div className="flex min-w-0 flex-col gap-1">
-              <label htmlFor={inputId} className="text-sm font-medium">
-                Stream
-              </label>
-              <input
-                ref={inputRef}
-                id={inputId}
-                value={text}
-                onChange={(event) => setText(event.target.value)}
-                onBlur={() => setTouched(true)}
-                placeholder="Content id, acestream:// link, magnet or infohash"
-                autoComplete="off"
-                spellCheck={false}
-                aria-invalid={showMessage && !parsed.ok}
-                aria-describedby={messageId}
-                className="w-full min-w-0 rounded-md border bg-background px-3 py-2 font-mono text-sm"
-              />
-              <p id={messageId} aria-live="polite" className="min-h-5 text-xs break-all">
-                {!showMessage ? null : parsed.ok ? (
-                  <span className="text-muted-foreground">
-                    {describeKind(parsed.kind)}: {DEFAULT_NETWORK}/{parsed.selector}
-                  </span>
-                ) : (
-                  <span className="text-destructive">{parsed.message}</span>
-                )}
-              </p>
-              {bare ? (
-                <label className="flex items-start gap-2 text-xs text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    checked={asInfohash}
-                    onChange={(event) => setAsInfohash(event.target.checked)}
-                    className="mt-0.5"
-                  />
-                  <span>
-                    Treat as an infohash. A bare id is a content id; infohashes can also be written
-                    ih:&lt;hash&gt;.
-                  </span>
-                </label>
-              ) : null}
-            </div>
-
-            <StreamActions
-              submit
-              engine={engine}
-              network={DEFAULT_NETWORK}
-              // Watch and Start validate on click and say why; VLC needs a valid stream.
-              selector={parsed.ok ? parsed.selector : null}
-              startDisabled={pending}
-              onAction={formAction}
-            />
-            <p className="text-xs text-muted-foreground">
-              Watch in browser plays it here, in its own tab. Start headless warms it up on the
-              engine with no viewer, for a player or a cast later. Open in VLC hands VLC the
-              engine's address.
-            </p>
-          </form>
-
-          {tab === "play" ? startPanel : null}
-
-          <HistoryPane
-            active={tab === "play"}
-            startPending={pending}
-            onAction={(rowEngine, entry, action) =>
-              act(
-                {
-                  engine: rowEngine,
-                  network: entry.network,
-                  selector: entry.id,
-                  title: entry.name ?? undefined,
-                },
-                action,
-              )
-            }
+        <div className="flex min-w-0 flex-col gap-1">
+          <label htmlFor={inputId} className="text-sm font-medium">
+            Stream
+          </label>
+          <input
+            ref={inputRef}
+            id={inputId}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            onBlur={() => setTouched(true)}
+            placeholder="Content id, acestream:// link, magnet or infohash"
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={showMessage && !parsed.ok}
+            aria-describedby={messageId}
+            className="w-full min-w-0 rounded-md border bg-background px-3 py-2 font-mono text-sm"
           />
-        </TabsContent>
-
-        <TabsContent value="stream" className="flex flex-col gap-3">
-          {current && poppedOut ? (
-            <div
-              data-testid="stream-popped-out"
-              className="flex min-w-0 flex-col items-start gap-2 rounded-xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <p className="text-sm text-muted-foreground">
-                {streamLabel} is playing in the pop-up player.
-              </p>
-              <Button type="button" size="sm" variant="outline" onClick={dock}>
-                <Maximize2 aria-hidden />
-                Show it here
-              </Button>
-            </div>
+          <p id={messageId} aria-live="polite" className="min-h-5 text-xs break-all">
+            {!showMessage ? null : parsed.ok ? (
+              <span className="text-muted-foreground">
+                {describeKind(parsed.kind)}: {DEFAULT_NETWORK}/{parsed.selector}
+              </span>
+            ) : (
+              <span className="text-destructive">{parsed.message}</span>
+            )}
+          </p>
+          {bare ? (
+            <label className="flex items-start gap-2 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={asInfohash}
+                onChange={(event) => setAsInfohash(event.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                Treat as an infohash. A bare id is a content id; infohashes can also be written
+                ih:&lt;hash&gt;.
+              </span>
+            </label>
           ) : null}
-          {current ? <PlayerSlot /> : null}
-        </TabsContent>
-      </Tabs>
+        </div>
+
+        <StreamActions
+          submit
+          engine={engine}
+          network={DEFAULT_NETWORK}
+          // Watch and Start validate on click and say why; VLC needs a valid stream.
+          selector={parsed.ok ? parsed.selector : null}
+          startDisabled={pending}
+          onAction={formAction}
+        />
+        <p className="text-xs text-muted-foreground">
+          Watch in browser plays it on its Now playing page. Start headless warms it up on the
+          engine with no viewer, for a player or a cast later. Open in VLC hands VLC the engine's
+          address.
+        </p>
+      </form>
+
+      {startPanel}
+
+      <HistoryPane
+        startPending={pending}
+        onAction={(rowEngine, entry, action) =>
+          act(
+            {
+              engine: rowEngine,
+              network: entry.network,
+              selector: entry.id,
+              title: entry.name ?? undefined,
+            },
+            action,
+          )
+        }
+      />
     </div>
   );
 }

@@ -1,25 +1,17 @@
 import { type ScopeSearch, validateScopeSearch } from "@/lib/scope";
 
 /**
- * Search params of `/play`. `id` (with an optional `network`) opens the player for that stream
- * straight away, on the engine named by the shared `engine` scope param. The Streams monitor's
- * Play action links here: `/play?engine=home&network=ace&id=cid:...`.
+ * Search params of `/watch`, the stream playing in the browser. `id` (with an optional
+ * `network`) opens the player for that stream straight away, on the engine named by the shared
+ * `engine` scope param. The Streams monitor's Play action links here:
+ * `/watch?engine=home&network=ace&id=cid:...`.
  */
-export interface PlaySearch extends ScopeSearch {
+export interface WatchSearch extends ScopeSearch {
   id?: string;
   network?: string;
-  /** The Play page's tab: Play (with history) or the stream open in the browser. */
-  tab?: PlayTab;
 }
 
-export type PlayTab = "play" | "stream";
-
-const TABS: readonly PlayTab[] = ["play", "stream"];
-
-/**
- * The Play form's stream input. Fixed, so a stream started from another page (Search) can hand
- * focus back to it when its player closes.
- */
+/** The Play form's stream input. Fixed, so closing the player on `/watch` can focus it. */
 export const PLAY_INPUT_ID = "play-stream-input";
 
 const NETWORK_PATTERN = /^[a-z0-9_-]{1,32}$/;
@@ -34,9 +26,8 @@ function isSelector(value: unknown): value is string {
   return typeof value === "string" && value.length <= 512 && /^[\x21-\x7e]+$/.test(value);
 }
 
-export function validatePlaySearch(search: Record<string, unknown>): PlaySearch {
-  const result: PlaySearch = validateScopeSearch(search);
-  if (TABS.includes(search.tab as PlayTab)) result.tab = search.tab as PlayTab;
+export function validateWatchSearch(search: Record<string, unknown>): WatchSearch {
+  const result: WatchSearch = validateScopeSearch(search);
   if (isSelector(search.id)) {
     result.id = search.id;
     // Kept even when malformed (but bounded), so the page can say why it did not open the link

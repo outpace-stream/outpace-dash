@@ -197,7 +197,7 @@ Other methods return 405. Unknown `/api/*` paths return 404. Every route answers
 ## Play history
 
 The dashboard server records every stream each configured engine plays, whoever plays it (the
-dashboard, VLC, a TV or any other client), and serves it on `GET /api/history` for the Play tab.
+dashboard, VLC, a TV or any other client), and serves it on `GET /api/history` for the Play page.
 
 - **Recording.** The server keeps one `GET /events` subscription open per configured engine for as
   long as it runs, separate from the browser feed, and follows config reloads (an added engine is
@@ -475,6 +475,10 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   **Broadcast & seed** (Broadcasts, Support sources) and **System** (Network & peers, Engine,
   Settings · Engines). On a phone, Streams, Play, Search and Broadcast are in the bottom tab bar and the
   rest are under More, in the same groups. Settings · Engines is a placeholder in this release.
+  While a stream plays in the browser, a **Now playing** entry with its name (truncated; the full
+  name and id on hover) sits at the bottom of the sidebar, above the server status, and at the
+  top of the More sheet on a phone. It opens the stream's own page, `/watch`, and goes away when
+  the player closes.
   An entry is disabled, with the setting that turns it on, when the selected engine's
   `GET /engine` summary reports its feature off: Search (`search`,
   `OUTPACE_COMPAT_ACESTREAM_SERVICES=1`), Broadcasts (`broadcasts`), Support sources
@@ -529,8 +533,8 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   dropped entries and keeps the newest 500 in the browser. Both tabs refresh every 2 seconds while open and the
   browser tab is visible, and back off (up to 30 seconds) while the engine fails to answer. An
   engine older than either route shows "Not available on this engine version". Kill force-stops a stream on its engine after a confirmation. Play
-  opens the Play page with the player on that stream and engine (a link,
-  `/play?engine=<id>&network=<network>&id=<stream id>`). Cast opens a picker with the renderers
+  opens the Now playing page with the player on that stream and engine (a link,
+  `/watch?engine=<id>&network=<network>&id=<stream id>`). Cast opens a picker with the renderers
   of the stream's engine (see Cast devices); it is left out for engines that report casting off.
   The Charts tab draws the selected stream's last 10 minutes: download and upload (bits per
   second), peers connected and served, the server-side buffer, and how far it is behind live, one
@@ -613,40 +617,43 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   off, predates `GET /broadcasts`, or is unreachable.
 - **Theme:** dark by default; light or "follow the system" can be picked from the sidebar footer
   or the More sheet, and is remembered in this browser.
-- **Play:** tabs for **Play** and, while a stream is open in the browser, that stream (labelled
-  with its name). The tab is the `tab` search param (`play` or `stream`); without it the open
-  stream's tab shows, else Play. Play takes a content id,
-  `acestream://` link, magnet link, infohash (`ih:<hash>`, or a bare hash with "Treat as an
+- **Play** (`/play`): the stream input, its actions and the history, with no tabs. Play takes a
+  content id, `acestream://` link, magnet link, infohash (`ih:<hash>`, or a bare hash with "Treat as an
   infohash") or key name, for the selected engine. Every stream, in the Play form, the history and
   the search results, has three actions: **Watch in browser** plays the engine's native HLS
   (`/streams/ace/<id>.m3u8`) through the proxy (or straight from the engine, see
-  [Direct video](#direct-video)) in the stream's own tab; **Start headless** warms the stream up
+  [Direct video](#direct-video)) on the Now playing page; **Start headless** warms the stream up
   with no viewer (`POST /streams/ace/<id>`, kept about a minute by the engine) and follows its
   phase; **Open in VLC** is a `vlc://` link to the engine's `public_url` (disabled without one;
   VLC registers the handler on iOS and Android, desktop installs usually do not). Below the Play
   form is the **History**: every stream the dashboard's engines played (see
   [Play history](#play-history)), newest first, with its name, engine, when it was last played and
   how often, refreshed every 10 seconds. A row of an engine no longer configured keeps its place
-  but has no actions. Switching tabs keeps the Play input; leaving the stream's tab moves the
-  player into the pop-up, and coming back docks it. A `/play?id=...` link opens the stream's tab; one whose engine is not
-  configured, or whose network is invalid, is not opened: the page says why and drops the stream
-  from the URL.
+  but has no actions.
+- **Now playing** (`/watch`): the stream playing in the browser, with its name, its engine and the
+  docked player. Every Watch in browser (Play, its history, Search, the Streams monitor's Play)
+  opens it. Leaving it moves the player into the pop-up; coming back (the Now playing entry, or
+  **Expand**) docks it again. Closing the player here goes back to Play with focus on its stream
+  input. A `/watch?id=...` link opens that stream; one whose engine is not configured, or whose
+  network is invalid, is not opened: the page says why and drops the stream from the URL. With
+  nothing playing, the page says so and links to Play. Old `/play?tab=...` and `/play?id=...`
+  links are not redirected.
 - **Search** (`/search`): stream names from the AceStream search service, through the selected
   engine (`GET /search`). Its entry is disabled unless the engine reports search on
   (`OUTPACE_COMPAT_ACESTREAM_SERVICES=1`, reported by `GET /engine`), and the page says so when
   opened anyway. Every result has the same three actions as Play: **Watch in browser** opens the
-  stream in the Play page's stream tab (on the same engine), **Start headless** follows the start
+  stream on the Now playing page (on the same engine), **Start headless** follows the start
   on the Search page, and **Open in VLC**. The results list has the same size as the Play history
   (on a phone both flow with the page).
-- **Pop-up player:** playback belongs to the dashboard, not to the Play page, and one stream plays
-  at a time. Leaving the Play page while a stream plays (sidebar, phone tab bar, More sheet, or
+- **Pop-up player:** playback belongs to the dashboard, not to a page, and one stream plays
+  at a time. Leaving the Now playing page while a stream plays (sidebar, phone tab bar, More sheet, or
   **Pop out** in the player's header, the way out of the full-screen player on a phone) moves the
   player into a floating pop-up that keeps playing without reloading. Drag it by its title bar
   (or focus the title bar and use the arrow keys): it stays inside the window, never covers the
   phone tab bar, snaps to the nearest corner and remembers that corner for the browser tab
-  session. Coming back to the Play page through the navigation keeps the pop-up; **Expand**, a
-  Play link from the Streams monitor or a new Play docks it again. On touch screens its buttons
-  are 44 px targets. Its buttons: **Expand** (back to the Play page, docked), mute, fullscreen, **Stop
+  session. Coming back to the Now playing page (its navigation entry, **Expand**, a Play link from
+  the Streams monitor or a new Watch in browser) docks it again. On touch screens its buttons
+  are 44 px targets. Its buttons: **Expand** (back to the Now playing page, docked), mute, fullscreen, **Stop
   stream** (asks first, then force-stops the stream on its engine like the Streams Kill action)
   and **Close** (stops playing here only; the engine keeps the stream). Escape moves focus from
   the pop-up back to the page.

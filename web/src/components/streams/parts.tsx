@@ -86,8 +86,8 @@ export interface StreamRef {
 }
 
 /**
- * Play, Cast and Kill. Play links to the Play page, which opens the player for this stream on
- * its engine; Cast opens the renderer picker and is left out when `onCast` is not given (the
+ * Play, Cast and Kill. Play links to the Now playing page, which opens the player for this
+ * stream on its engine; Cast opens the renderer picker and is left out when `onCast` is not given (the
  * engine reports casting off).
  */
 export function StreamActions({
@@ -112,7 +112,7 @@ export function StreamActions({
     <div className={cn("flex shrink-0 items-center gap-1", className)}>
       <Button asChild variant="ghost" size={size} className={iconClass}>
         <Link
-          to="/play"
+          to="/watch"
           search={{ engine: stream.engineId, network: stream.network, id: stream.id }}
           aria-label={labels ? undefined : `Play ${name}`}
           title="Play in the browser"
