@@ -66,7 +66,7 @@ export function PlaybackFallback({
   reason: FallbackReason;
 }) {
   const features = useEngineFeatures(engine.id).data;
-  // Tri-state, as on the Streams monitor: only an engine that reports casting off loses the
+  // Tri-state, as on the Overview: only an engine that reports casting off loses the
   // button. One that does not say (older engines) keeps it, and the picker explains.
   const castOff = features?.cast === false;
   const [casting, setCasting] = useState(false);

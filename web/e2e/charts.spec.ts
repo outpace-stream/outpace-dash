@@ -34,7 +34,7 @@ test.describe("live updates", () => {
       const path = new URL(request.url()).pathname;
       if (/^\/e\/home\/streams(\/|$)/.test(path)) polled.push(path);
     });
-    await page.goto("/streams?engine=home");
+    await page.goto("/overview?engine=home");
     const detail = page.getByRole("region", { name: "Stream detail" });
     await detail.getByRole("tab", { name: "Charts" }).click();
     // The mock feed sends detail every second: once samples flow the monitor is on the feed.
@@ -43,7 +43,7 @@ test.describe("live updates", () => {
     // The feed reports how each stream is watched.
     await expect(
       page
-        .getByRole("table", { name: "Streams" })
+        .getByRole("table", { name: "Activity" })
         .locator("tr", { hasText: "Synthetic channel A" }),
     ).toContainText("ts");
     const before = polled.length;
@@ -62,7 +62,7 @@ test.describe("live updates", () => {
       const path = new URL(request.url()).pathname;
       if (/^\/e\/home\/(streams|engine)$/.test(path)) polled.push(path);
     });
-    await page.goto("/streams?engine=home");
+    await page.goto("/overview?engine=home");
     const detail = page.getByRole("region", { name: "Stream detail" });
     await detail.getByRole("tab", { name: "Charts" }).click();
     await expect(detail).toContainText("live from the event feed", { timeout: 10_000 });
@@ -79,7 +79,7 @@ test.describe("live updates", () => {
       const path = new URL(request.url()).pathname;
       if (/^\/e\/nas\/streams$/.test(path)) polled.push(path);
     });
-    await page.goto("/streams?engine=nas");
+    await page.goto("/overview?engine=nas");
     await expect.poll(() => polled.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
   });
 });
@@ -92,13 +92,13 @@ for (const viewport of [
     test.use({ viewport: { width: viewport.width, height: viewport.height } });
 
     test("draws the selected stream's history and keeps it across tabs", async ({ page }) => {
-      await page.goto("/streams?engine=home");
+      await page.goto("/overview?engine=home");
       let scope: Locator;
       if (viewport.width >= 1280) {
         scope = page.getByRole("region", { name: "Stream detail" });
       } else {
         await page
-          .getByRole("list", { name: "Streams" })
+          .getByRole("list", { name: "Activity" })
           .getByRole("button", { name: /^Synthetic channel A/ })
           .click();
         scope = page.getByRole("dialog", { name: "Stream detail" });
@@ -133,16 +133,16 @@ test("charts screenshots", async ({ page }) => {
   for (const theme of ["dark", "light"]) {
     await page.addInitScript((value) => localStorage.setItem("outpace-dash:theme", value), theme);
     await page.setViewportSize({ width: 1280, height: 1100 });
-    await page.goto("/streams?engine=home");
+    await page.goto("/overview?engine=home");
     const detail = page.getByRole("region", { name: "Stream detail" });
     await detail.getByRole("tab", { name: "Charts" }).click();
     await expect.poll(() => samples(page), { timeout: 20_000 }).toBeGreaterThanOrEqual(15);
     await detail.locator('[data-chart="transfer"] .recharts-surface').hover();
     await page.screenshot({ path: `${dir}/charts-desktop-${theme}.png`, fullPage: true });
     await page.setViewportSize({ width: 360, height: 760 });
-    await page.goto("/streams?engine=home");
+    await page.goto("/overview?engine=home");
     await page
-      .getByRole("list", { name: "Streams" })
+      .getByRole("list", { name: "Activity" })
       .getByRole("button", { name: /^Synthetic channel A/ })
       .click();
     const sheet = page.getByRole("dialog", { name: "Stream detail" });

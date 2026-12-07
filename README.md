@@ -5,8 +5,8 @@ engines.
 
 **Status: early.** This release serves the app shell (navigation, engine switcher, theme), a
 health route, the configured engine list with reachability, the engine proxy the app talks to
-engines through, the Streams monitor, Broadcasts, Play with an in-browser player, Search, and
-the Support sources, Origin HLS, Network & peers, Engine and Cast devices pages. Engine settings
+engines through, the Overview (traffic totals and one table of played streams and broadcasts),
+Broadcasts, Play with an in-browser player, Search, and the Support sources, Origin HLS, Network & peers, Engine and Cast devices pages. Engine settings
 arrive in an upcoming release (tracked in outpace-stream/outpace-engine#696).
 
 ## Run with Docker Compose
@@ -183,7 +183,7 @@ Other methods return 405. Unknown `/api/*` paths return 404. Every route answers
   unreachable (for example `timed out`, a TLS certificate error, or an HTTP 403 hint about
   the engine's `OUTPACE_ALLOWED_HOSTS`), or `not checked yet` before its first probe.
 - `dashboard_address` is this server's own address towards the engine, which the engine lists
-  as the address of viewers playing through the dashboard (the Streams page marks them "this
+  as the address of viewers playing through the dashboard (the Overview marks them "this
   dashboard"). It is the local end of a UDP socket connected to the engine (no packet is sent),
   worked out on the first successful probe and kept until the config reloads; `null` while the
   engine is unreachable. NAT, Docker port publishing or a reverse proxy between the dashboard
@@ -430,18 +430,20 @@ replaces its state with them instead of adding to it (the app drops a snapshot i
 last one it delivered for that engine). `EventSource` only delivers named events it listens for,
 so the leader relays the types the app knows plus any other type a tab subscribes to by name; a
 type no tab names is not relayed. The app uses it for the "Live updates" indicator in the sidebar (whether the selected engine
-is followed live, polled or not reachable) and for the Streams monitor (see [Live updates](#live-updates)); the
+is followed live, polled or not reachable) and for the Overview (see [Live updates](#live-updates)); the
 other pages still poll their data.
 
 ### Live updates
 
-The Streams monitor reads an engine from the merged [event feed](#event-feed) instead of polling
+The Overview reads an engine from the merged [event feed](#event-feed) instead of polling
 it when the dashboard server follows that engine through the engine's own `/events` (`engine_status`
 `connected`, mode `sse`) and the browser's feed is open:
 
 - The stream list and the session counts come from the engine's `snapshot` every second.
-  `/engine` is still polled every 30 seconds for what snapshots lack (memory, version, uptime and
-  whether casting is on).
+  So do the traffic totals (`traffic`), on engines that report them. `/engine` is still polled
+  every 30 seconds for what snapshots lack (memory, version, uptime and feature flags).
+- Broadcasts are not on the feed: the Overview polls `GET /broadcasts` every 5 seconds (not at
+  all on an engine that reports broadcasting off or has no such route).
 - Status and peers come from `stream` messages. The monitor asks the feed for detail on the
   streams of those engines in list order, at most 8 per engine (the engine's limit) and 32 in all;
   the selected stream moves to the front only when its engine has more streams than that, so
@@ -471,9 +473,9 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
 
 ## Using the dashboard
 
-- **Sections:** grouped as **Watch** (Streams, Play, Search, Cast devices, Origin HLS),
+- **Sections:** grouped as **Watch** (Overview, Play, Search, Cast devices, Origin HLS),
   **Broadcast & seed** (Broadcasts, Support sources) and **System** (Network & peers, Engine,
-  Settings · Engines). On a phone, Streams, Play, Search and Broadcast are in the bottom tab bar and the
+  Settings · Engines). On a phone, Overview, Play, Search and Broadcast are in the bottom tab bar and the
   rest are under More, in the same groups. Settings · Engines is a placeholder in this release.
   An entry is disabled, with the setting that turns it on, when the selected engine's
   `GET /engine` summary reports its feature off: Search (`search`,
@@ -482,15 +484,29 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   `OUTPACE_ENABLE_CAST=1`) and Origin HLS (`managed_hls`, `OUTPACE_MANAGED_HLS=1`). Engines that
   don't report a flag keep the entry, and its page explains what it finds. The navigation
   rechecks the flags every minute.
-- **Streams:** totals (download, upload, peers and peers served, sessions against the admission
-  limit, viewers, memory), then every stream with its state,
-  viewers, peers, rates, bitrate, buffer, how far it is behind live and how it is watched (outputs:
-  `ts`, `hls`, `timeshift`, `cast`, on engines that report them). On a desktop the streams
-  are a table in a pane about 2/5 of the window tall (less on short windows), which scrolls its
-  rows under a fixed header, and the selected stream's detail fills the space below it. Click a
-  column header to sort by it (numbers largest first, text A to Z; click again to reverse;
-  unknown values last). The sort is remembered in this browser and also orders the cards on a
-  phone and tablet, where the cards open the detail in a bottom sheet. The detail has an Overview tab (every status
+- **Overview** (`/overview`, also where `/` lands): traffic KPIs, then one activity table of
+  everything active on the selected engine. The KPIs are download (split into swarm, for played
+  and seeding streams, and ingest, from broadcast producers), upload (split into relay, from
+  played streams, broadcast and seeding), upstream peers with peers served, sessions against the
+  admission limit, viewers and memory. Rates come from the engine's `traffic` totals
+  (`GET /engine`, and every second from the event feed); an engine without them (Outpace 1.5.1
+  and older) gets the sum of the table's rows instead, marked "sum of rows", with no seeding
+  part. The activity table lists played streams and broadcasts that have a producer attached or
+  serve a peer (idle broadcasts are only on the Broadcasts page), with a Kind column and filter
+  chips (All, Played, Broadcasts; the choice is remembered in this browser). Shared columns: In
+  (swarm download, or ingest for a broadcast), Out (upload), peers (upstream, with served in
+  brackets), viewers, outputs (how it is watched: `ts`, `hls`, `timeshift`, `cast`, on engines
+  that report them), state, bitrate, buffer and how far it is behind live, blank where they do
+  not apply to a broadcast. Bitrate and outputs show on wide screens (and in the detail). On a
+  desktop the rows are a table in a pane about 2/5 of the window tall (less on short windows),
+  which scrolls its rows under a fixed header, and the selected row's detail fills the space
+  below it. Click a column header to sort by it (numbers largest first, text A to Z; click
+  again to reverse; unknown or blank values last). The sort is remembered in this browser and
+  also orders the cards on a phone and tablet, where the cards open the detail in a bottom
+  sheet. A broadcast's detail has an Overview tab (producer and its uptime, ingest and upload
+  rates and totals, pull source state, catalog registration and key name, content id) and a
+  Served peers tab (the peers the engine serves it to, as in Broadcasts), with a link to
+  Broadcasts, where it is managed. A played stream's detail has an Overview tab (every status
   field, including the typed failure code), a Viewers tab (each viewer's address and when it
   joined; viewers playing through the dashboard are marked "this dashboard", see
   `dashboard_address` below), and a Peers tab: every swarm peer the stream downloads from (from
@@ -545,10 +561,11 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   [Live updates](#live-updates)); otherwise its list refreshes every 3 seconds and the selected
   stream every 2, only while the tab is visible. An engine that does not answer gets a banner and
   is retried every 15 seconds; its streams stay dimmed after one failed check and disappear after
-  two. The download and upload tiles draw the last few minutes of totals.
-  The download rate is the engine's measured rate. The upload rate is the engine's own
-  `upload_bps` on engines that report it; on older engines it is computed from the change in
-  each stream's uploaded bytes between refreshes, so it appears after the second refresh.
+  two. The download and upload tiles draw the last few minutes of totals (at most 60 samples).
+  In the table and in the summed fallback, a stream's download rate is the engine's measured
+  rate and its upload rate is the engine's own `upload_bps` on engines that report it; on older
+  engines it is computed from the change in each stream's uploaded bytes between refreshes, so
+  it appears after the second refresh.
 
 - **Operations pages:** each shows the selected engine and polls every 5 seconds while the tab
   is visible (every 15 seconds while the engine's last request failed). Sections for a feature an engine reports as off (in its
@@ -645,7 +662,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   (or focus the title bar and use the arrow keys): it stays inside the window, never covers the
   phone tab bar, snaps to the nearest corner and remembers that corner for the browser tab
   session. Coming back to the Play page through the navigation keeps the pop-up; **Expand**, a
-  Play link from the Streams monitor or a new Play docks it again. On touch screens its buttons
+  Play link from the Overview or a new Play docks it again. On touch screens its buttons
   are 44 px targets. Its buttons: **Expand** (back to the Play page, docked), mute, fullscreen, **Stop
   stream** (asks first, then force-stops the stream on its engine like the Streams Kill action)
   and **Close** (stops playing here only; the engine keeps the stream). Escape moves focus from

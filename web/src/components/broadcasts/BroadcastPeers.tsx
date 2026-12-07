@@ -184,7 +184,14 @@ function Message({ children, testId }: { children: ReactNode; testId?: string })
   );
 }
 
-function PeersBody({ engineId, broadcast }: { engineId: string; broadcast: Broadcast }) {
+/** The served-peer list of one broadcast, polled every 2 seconds while shown. */
+export function BroadcastPeersPanel({
+  engineId,
+  broadcast,
+}: {
+  engineId: string;
+  broadcast: Broadcast;
+}) {
   const query = useBroadcastPeers(engineId, broadcast.name);
   const [sort, setSort] = useState<PeerSort>(DEFAULT_SORT);
   if (query.error && !query.data) {
@@ -253,7 +260,7 @@ export function BroadcastPeersDialog({
             swarm, who get it from these peers, are not listed.
           </DialogDescription>
         </DialogHeader>
-        <PeersBody engineId={engineId} broadcast={broadcast} />
+        <BroadcastPeersPanel engineId={engineId} broadcast={broadcast} />
         <DialogFooter>
           <DialogClose asChild>
             <Button>Close</Button>

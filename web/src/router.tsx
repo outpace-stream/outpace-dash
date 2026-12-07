@@ -26,14 +26,14 @@ const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   beforeLoad: () => {
-    throw redirect({ to: "/streams", replace: true });
+    throw redirect({ to: "/overview", replace: true });
   },
 });
 
-const streamsRoute = createRoute({
+const overviewRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "/streams",
-  component: lazyRouteComponent(() => import("@/pages/StreamsPage"), "StreamsPage"),
+  path: "/overview",
+  component: lazyRouteComponent(() => import("@/pages/OverviewPage"), "OverviewPage"),
 });
 
 const playRoute = createRoute({
@@ -94,7 +94,7 @@ const settingsEnginesRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  streamsRoute,
+  overviewRoute,
   playRoute,
   searchRoute,
   broadcastsRoute,

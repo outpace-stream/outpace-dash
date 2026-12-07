@@ -15,13 +15,13 @@ import type { StreamRow } from "@/lib/monitor";
 import { downloadRate, type StreamStatus, streamName, type Viewer } from "@/lib/streams";
 import { cn } from "@/lib/utils";
 
-interface Field {
+export interface Field {
   label: string;
   value: ReactNode;
   tone?: "warn" | "bad";
 }
 
-function FieldGroup({ title, fields }: { title: string; fields: Field[] }) {
+export function FieldGroup({ title, fields }: { title: string; fields: Field[] }) {
   return (
     <section className="min-w-0">
       <h3 className="mb-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
@@ -230,12 +230,12 @@ function ChunkFailed({ label }: { label: string }) {
 /**
  * Loads a detail tab's chunk. A failed load (the dashboard was upgraded and the old chunk is
  * gone, or the network dropped) renders a notice in the tab instead of rejecting into the
- * route's error page, which would replace the whole Streams page.
+ * route's error page, which would replace the whole Overview.
  */
-export function loadDetailTab(
+export function loadDetailTab<Props = { row: StreamRow }>(
   label: string,
-  load: () => Promise<DetailTabComponent>,
-): Promise<{ default: DetailTabComponent }> {
+  load: () => Promise<ComponentType<Props>>,
+): Promise<{ default: ComponentType<Props> }> {
   return load().then(
     (component) => ({ default: component }),
     () => ({ default: () => <ChunkFailed label={label} /> }),
@@ -261,11 +261,11 @@ const LogTab = lazy(() =>
 );
 
 /** A tab panel that scrolls inside a filled detail; the inset ring shows keyboard focus. */
-const PANEL_FILL =
+export const PANEL_FILL =
   "min-h-0 flex-auto overflow-y-auto rounded-md focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset";
 
 /** Tab triggers: tighter below `sm`, and a fixed height so a wrapped row stays even. */
-const TRIGGER = "h-7 px-1.5 text-[13px] sm:px-3 sm:text-sm";
+export const TRIGGER = "h-7 px-1.5 text-[13px] sm:px-3 sm:text-sm";
 
 function Loading({ what }: { what: string }) {
   return <p className="text-sm text-muted-foreground">Loading {what}…</p>;

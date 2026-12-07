@@ -1,6 +1,6 @@
 /**
  * Recent totals for the sparklines: a small client-side ring of per-poll samples, kept per
- * engine scope while the Streams page is open. Bounded at HISTORY_SAMPLES per scope.
+ * engine scope while the Overview is open. Bounded at HISTORY_SAMPLES per scope.
  */
 
 import type { MonitorTotals } from "@/lib/streams";

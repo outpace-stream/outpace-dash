@@ -334,6 +334,7 @@ export function useMonitor(engines: Engine[], selected: string | null): Monitor 
               viewers: cached.viewers,
               occupiedSessions: cached.occupiedSessions,
               maxSessions: cached.maxSessions,
+              traffic: cached.traffic ?? summary.traffic,
             }
           : summary;
       },

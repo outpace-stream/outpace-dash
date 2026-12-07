@@ -8,7 +8,7 @@ const viewports = [
 ];
 
 const routes = [
-  "/streams",
+  "/overview",
   "/play",
   "/search",
   "/broadcasts",
@@ -60,7 +60,7 @@ for (const viewport of viewports) {
     }
 
     test("engine switcher menu fits", async ({ page }) => {
-      await page.goto("/streams");
+      await page.goto("/overview");
       await page
         .getByRole("button", { name: /^Engine:/ })
         .filter({ visible: true })
@@ -85,7 +85,7 @@ test.describe("peers tab", () => {
 
   async function openPeers(page: Page, width: number) {
     await page.setViewportSize({ width, height: 800 });
-    await page.goto("/streams?engine=home");
+    await page.goto("/overview?engine=home");
     const detail = page.getByRole("region", { name: "Stream detail" });
     await detail.getByRole("tab", { name: /Peers/ }).click();
     const table = detail.getByRole("table", { name: "Peers" });
@@ -119,9 +119,9 @@ test.describe("peers tab", () => {
 
   test("phone 360px: peers are cards in the sheet", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 760 });
-    await page.goto("/streams?engine=nas");
+    await page.goto("/overview?engine=nas");
     await page
-      .getByRole("list", { name: "Streams" })
+      .getByRole("list", { name: "Activity" })
       .getByRole("button", { name: /^Synthetic channel C/ })
       .click();
     const sheet = page.getByRole("dialog", { name: "Stream detail" });
@@ -147,7 +147,7 @@ test.describe("pieces and log tabs", () => {
 
   test("desktop 1280px: strip, legend and log fit", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto("/streams?engine=home");
+    await page.goto("/overview?engine=home");
     const detail = page.getByRole("region", { name: "Stream detail" });
     await expectTabsFit(page, detail);
     await detail.getByRole("tab", { name: "Pieces" }).click();
@@ -161,9 +161,9 @@ test.describe("pieces and log tabs", () => {
 
   test("phone 360px: tabs, strip and log fit in the sheet", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 760 });
-    await page.goto("/streams?engine=home");
+    await page.goto("/overview?engine=home");
     await page
-      .getByRole("list", { name: "Streams" })
+      .getByRole("list", { name: "Activity" })
       .getByRole("button", { name: /^Synthetic channel A/ })
       .click();
     const sheet = page.getByRole("dialog", { name: "Stream detail" });
@@ -189,7 +189,7 @@ test("pieces and log screenshots", async ({ page }) => {
       localStorage.setItem("outpace-dash:theme", value);
     }, theme);
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto("/streams?engine=home");
+    await page.goto("/overview?engine=home");
     const detail = page.getByRole("region", { name: "Stream detail" });
     await detail.getByRole("tab", { name: "Pieces" }).click();
     await expect(detail.getByTestId("piece-strip")).toBeVisible();
@@ -199,9 +199,9 @@ test("pieces and log screenshots", async ({ page }) => {
     await page.screenshot({ path: `${dir}/streams-desktop-log-${theme}.png`, fullPage: true });
   }
   await page.setViewportSize({ width: 360, height: 760 });
-  await page.goto("/streams?engine=home");
+  await page.goto("/overview?engine=home");
   await page
-    .getByRole("list", { name: "Streams" })
+    .getByRole("list", { name: "Activity" })
     .getByRole("button", { name: /^Synthetic channel A/ })
     .click();
   const sheet = page.getByRole("dialog", { name: "Stream detail" });
@@ -218,7 +218,7 @@ test.describe("phone navigation", () => {
   test.use({ viewport: { width: 360, height: 760 } });
 
   test("totals are a 2x2 grid and the More sheet fits", async ({ page }) => {
-    await page.goto("/streams");
+    await page.goto("/overview");
     const tiles = page.getByRole("region", { name: "Totals" }).locator("[data-total]:visible");
     await expect(tiles).toHaveCount(4);
     const boxes = await tiles.evaluateAll((elements) =>
@@ -237,25 +237,25 @@ test.describe("phone navigation", () => {
   });
 
   test("keyboard reaches the tab bar with a visible focus ring", async ({ page }) => {
-    await page.goto("/streams");
-    const streamsTab = page.getByRole("navigation", { name: "Tabs" }).getByRole("link", {
-      name: "Streams",
+    await page.goto("/overview");
+    const overviewTab = page.getByRole("navigation", { name: "Tabs" }).getByRole("link", {
+      name: "Overview",
     });
-    await expect(streamsTab).toHaveAttribute("aria-current", "page");
-    // Tab from the top of the page until the Streams tab has focus.
+    await expect(overviewTab).toHaveAttribute("aria-current", "page");
+    // Tab from the top of the page until the Overview tab has focus.
     let reached = false;
     for (let presses = 0; presses < 30 && !reached; presses++) {
       await page.keyboard.press("Tab");
-      reached = await streamsTab.evaluate((element) => element === document.activeElement);
+      reached = await overviewTab.evaluate((element) => element === document.activeElement);
     }
     expect(reached).toBe(true);
-    const ring = await streamsTab.evaluate((element) => getComputedStyle(element).boxShadow);
+    const ring = await overviewTab.evaluate((element) => getComputedStyle(element).boxShadow);
     expect(ring).not.toBe("none");
   });
 
   test("long engine names and a config error fit", async ({ page }) => {
     await page.route("**/api/engines", (route) => route.fulfill({ json: mockEnginesLong }));
-    await page.goto("/streams?engine=living-room-media-server-with-a-long-id");
+    await page.goto("/overview?engine=living-room-media-server-with-a-long-id");
     await expect(
       page
         .getByRole("button", {
@@ -263,7 +263,7 @@ test.describe("phone navigation", () => {
         })
         .filter({ visible: true }),
     ).toBeVisible();
-    // The Streams page may add its own engine banners; this is the config-file one.
+    // The Overview may add its own engine banners; this is the config-file one.
     await expect(
       page.getByRole("alert").filter({ hasText: "config file is invalid" }),
     ).toContainText("unterminated string");
@@ -275,7 +275,7 @@ test.describe("phone navigation", () => {
     await expect(page.getByRole("menuitemradio", { name: /Second engine/ })).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await page.keyboard.press("Escape");
-    await page.goto("/streams?engine=2");
+    await page.goto("/overview?engine=2");
     await expect(
       page.getByRole("button", { name: /^Engine: Second engine,/ }).filter({ visible: true }),
     ).toBeVisible();
@@ -287,7 +287,7 @@ test.describe("desktop", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
   test("totals sit six across", async ({ page }) => {
-    await page.goto("/streams");
+    await page.goto("/overview");
     const tiles = page.getByRole("region", { name: "Totals" }).locator("[data-total]");
     // evaluateAll does not wait: before the lazy page renders it would see no tiles.
     await expect(tiles).toHaveCount(6);
@@ -299,14 +299,14 @@ test.describe("desktop", () => {
   });
 
   test("the sidebar shows the selected engine's live feed link", async ({ page }) => {
-    await page.goto("/streams?engine=home");
+    await page.goto("/overview?engine=home");
     await expect(page.getByTestId("feed-status").first()).toHaveText("Live updates on");
-    await page.goto("/streams?engine=office");
+    await page.goto("/overview?engine=office");
     await expect(page.getByTestId("feed-status").first()).toHaveText("Live updates off");
   });
 
   test("the sidebar's status labels show in full", async ({ page }) => {
-    await page.goto("/streams");
+    await page.goto("/overview");
     const sidebar = page.locator("aside");
     const feed = sidebar.getByTestId("feed-status");
     await expect(feed).toHaveText("Live updates on");
@@ -330,11 +330,11 @@ test.describe("streams monitor", () => {
   for (const viewport of [...viewports, { name: "tablet", width: 1024, height: 768 }]) {
     test(`fits with live data at ${viewport.width}px`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
-      await page.goto("/streams");
+      await page.goto("/overview");
       const desktop = viewport.width >= 1280;
       const list = desktop
-        ? page.getByRole("table", { name: "Streams" })
-        : page.getByRole("list", { name: "Streams" });
+        ? page.getByRole("table", { name: "Activity" })
+        : page.getByRole("list", { name: "Activity" });
       await expect(list).toBeVisible();
       await expect(list.getByText("28 (9)")).toBeVisible();
       await expect(page.locator('[data-total="download"]')).toContainText("MB/s");
@@ -344,9 +344,9 @@ test.describe("streams monitor", () => {
 
   test("phone: a card opens the stream sheet and the kill dialog fits", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 760 });
-    await page.goto("/streams?engine=home");
+    await page.goto("/overview?engine=home");
     await page
-      .getByRole("list", { name: "Streams" })
+      .getByRole("list", { name: "Activity" })
       .getByRole("button", { name: /^Synthetic channel B/ })
       .click();
     const sheet = page.getByRole("dialog", { name: "Stream detail" });
@@ -372,8 +372,8 @@ test.describe("streams monitor", () => {
       deletes.push(new URL(route.request().url()).pathname);
       return route.fulfill({ status: 204 });
     });
-    await page.goto("/streams?engine=home");
-    const table = page.getByRole("table", { name: "Streams" });
+    await page.goto("/overview?engine=home");
+    const table = page.getByRole("table", { name: "Activity" });
     const first = table.getByRole("button", { name: /^Synthetic channel A/ });
     await expect(first).toHaveAttribute("aria-pressed", "true");
     await first.focus();
@@ -438,7 +438,7 @@ test.describe("desktop shell", () => {
   });
 
   test("totals draw sparklines from recent polls", async ({ page }) => {
-    await page.goto("/streams?engine=home");
+    await page.goto("/overview?engine=home");
     // Two polls (3 s apart) give the first line.
     await expect(page.locator('[data-total="download"] svg[data-sparkline]')).toBeVisible({
       timeout: 10_000,
@@ -446,7 +446,7 @@ test.describe("desktop shell", () => {
   });
 });
 
-test.describe("streams page fits the viewport", () => {
+test.describe("overview page fits the viewport", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
   /** Vertical scroll metrics of the document, the main area and an element. */
@@ -466,9 +466,9 @@ test.describe("streams page fits the viewport", () => {
   }
 
   test("1280x800: table and detail tabs show without page scrolling", async ({ page }) => {
-    await page.goto("/streams");
+    await page.goto("/overview");
     const detail = page.getByRole("region", { name: "Stream detail" });
-    await expect(page.getByRole("table", { name: "Streams" }).getByRole("row")).not.toHaveCount(0);
+    await expect(page.getByRole("table", { name: "Activity" }).getByRole("row")).not.toHaveCount(0);
     await expect(detail.getByRole("tab", { name: "Overview" })).toBeVisible();
     const metrics = await scrollOf(page);
     expect(metrics.doc.scroll).toBeLessThanOrEqual(metrics.doc.client);
@@ -479,7 +479,7 @@ test.describe("streams page fits the viewport", () => {
   });
 
   test("the detail tab scrolls inside its panel", async ({ page }) => {
-    await page.goto("/streams?engine=home");
+    await page.goto("/overview?engine=home");
     const detail = page.getByRole("region", { name: "Stream detail" });
     await detail.getByRole("tab", { name: "Log" }).click();
     await expect(
@@ -512,8 +512,11 @@ test.describe("streams page fits the viewport", () => {
       viewers: [],
     }));
     await page.route("**/e/home/streams", (route) => route.fulfill({ json: { streams } }));
-    await page.goto("/streams?engine=home");
-    const pane = page.getByRole("region", { name: "Streams table" });
+    await page.route("**/e/home/broadcasts", (route) =>
+      route.fulfill({ json: { broadcasts: [] } }),
+    );
+    await page.goto("/overview?engine=home");
+    const pane = page.getByRole("region", { name: "Activity table" });
     await expect(pane.getByRole("row")).toHaveCount(21);
     const box = await pane.boundingBox();
     // 40% of 800px, inside the pane's 1px border.
@@ -526,7 +529,7 @@ test.describe("streams page fits the viewport", () => {
     });
     expect((await scrollOf(page, '[data-e2e="pane"]')).element?.top).toBeGreaterThan(0);
     // The header row stays in view while the rows scroll under it.
-    const header = await pane.getByRole("columnheader", { name: /Stream/ }).boundingBox();
+    const header = await pane.getByRole("columnheader", { name: /Name/ }).boundingBox();
     expect(header?.y ?? 0).toBeGreaterThanOrEqual((box?.y ?? 0) - 1);
     const after = await scrollOf(page);
     expect(after.main.scroll).toBeLessThanOrEqual(after.main.client);
@@ -534,9 +537,10 @@ test.describe("streams page fits the viewport", () => {
   });
 
   test("the pane keeps its height with few rows", async ({ page }) => {
-    await page.goto("/streams?engine=home");
-    const pane = page.getByRole("region", { name: "Streams table" });
-    await expect(pane.getByRole("row")).toHaveCount(4);
+    await page.goto("/overview?engine=home");
+    const pane = page.getByRole("region", { name: "Activity table" });
+    // Three played streams and three active broadcasts.
+    await expect(pane.getByRole("row")).toHaveCount(7);
     const box = await pane.boundingBox();
     expect(Math.abs((box?.height ?? 0) - 318)).toBeLessThanOrEqual(4);
   });
@@ -549,7 +553,7 @@ test.describe("streams page fits the viewport", () => {
       page,
     }) => {
       await page.setViewportSize(size);
-      await page.goto("/streams");
+      await page.goto("/overview");
       const detail = page.getByRole("region", { name: "Stream detail" });
       await expect(detail.getByRole("tab", { name: "Overview" })).toBeVisible();
       const metrics = await scrollOf(page);
@@ -562,7 +566,7 @@ test.describe("streams page fits the viewport", () => {
 
   test("the peers table scrolls under its header inside the tab", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 600 });
-    await page.goto("/streams?engine=home");
+    await page.goto("/overview?engine=home");
     const detail = page.getByRole("region", { name: "Stream detail" });
     await detail.getByRole("tab", { name: /Peers/ }).click();
     const table = detail.getByRole("table", { name: "Peers" });
@@ -586,9 +590,9 @@ test.describe("streams page fits the viewport", () => {
 
   test("phone 360px: the sheet has one scroller, its tab content", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 780 });
-    await page.goto("/streams?engine=home");
+    await page.goto("/overview?engine=home");
     await page
-      .getByRole("list", { name: "Streams" })
+      .getByRole("list", { name: "Activity" })
       .getByRole("button", { name: /^Synthetic channel A/ })
       .click();
     const sheet = page.getByRole("dialog", { name: "Stream detail" });
@@ -616,28 +620,45 @@ test("screenshots", async ({ page }) => {
       localStorage.setItem("outpace-dash:theme", value);
     }, theme);
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto("/streams");
+    await page.goto("/overview");
     await expect(
       page.getByRole("button", { name: /^Engine: Home server,/ }).filter({ visible: true }),
     ).toBeVisible();
-    await expect(page.getByRole("table", { name: "Streams" }).getByText("28 (9)")).toBeVisible();
+    await expect(page.getByRole("table", { name: "Activity" }).getByText("28 (9)")).toBeVisible();
     await page.waitForTimeout(10_000);
-    await page.screenshot({ path: `${dir}/streams-desktop-${theme}.png`, fullPage: true });
+    await page.screenshot({ path: `${dir}/overview-desktop-${theme}.png`, fullPage: true });
     await page.setViewportSize({ width: 360, height: 760 });
-    await page.goto("/streams");
-    await expect(page.getByRole("list", { name: "Streams" }).getByText("28 (9)")).toBeVisible();
-    await page.screenshot({ path: `${dir}/streams-phone-${theme}.png`, fullPage: true });
+    await page.goto("/overview");
+    await expect(page.getByRole("list", { name: "Activity" }).getByText("28 (9)")).toBeVisible();
+    await page.screenshot({ path: `${dir}/overview-phone-${theme}.png`, fullPage: true });
   }
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/streams?engine=nas");
+  await page.goto("/overview?engine=home");
+  await page
+    .getByRole("table", { name: "Activity" })
+    .getByRole("button", { name: /^my-channel/ })
+    .click();
+  await expect(page.getByRole("region", { name: "Broadcast detail" })).toBeVisible();
+  await page.screenshot({ path: `${dir}/overview-desktop-broadcast.png`, fullPage: true });
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page
+    .getByRole("list", { name: "Activity" })
+    .getByRole("button", { name: /^my-channel/ })
+    .click();
+  await expect(page.getByRole("dialog", { name: "Broadcast detail" })).toBeVisible();
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${dir}/overview-phone-broadcast.png` });
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/overview?engine=nas");
   await expect(page.getByTestId("stream-failure")).toBeVisible();
-  await page.screenshot({ path: `${dir}/streams-desktop-failed.png`, fullPage: true });
+  await page.screenshot({ path: `${dir}/overview-desktop-fallback.png`, fullPage: true });
   await page
     .getByRole("region", { name: "Stream detail" })
     .getByRole("tab", { name: /Viewers/ })
     .click();
   await page.screenshot({ path: `${dir}/streams-desktop-viewers.png`, fullPage: true });
-  await page.goto("/streams?engine=home");
+  await page.goto("/overview?engine=home");
   await page
     .getByRole("region", { name: "Stream detail" })
     .getByRole("tab", { name: /Peers/ })
@@ -645,9 +666,9 @@ test("screenshots", async ({ page }) => {
   await expect(page.getByRole("table", { name: "Peers" })).toBeVisible();
   await page.screenshot({ path: `${dir}/streams-desktop-peers.png`, fullPage: true });
   await page.setViewportSize({ width: 360, height: 760 });
-  await page.goto("/streams?engine=home");
+  await page.goto("/overview?engine=home");
   await page
-    .getByRole("list", { name: "Streams" })
+    .getByRole("list", { name: "Activity" })
     .getByRole("button", { name: /^Synthetic channel A/ })
     .click();
   await page.waitForTimeout(700);

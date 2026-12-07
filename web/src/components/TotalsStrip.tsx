@@ -7,6 +7,12 @@ export interface Total {
   value: string | null;
   /** Secondary text, such as peers served or the admission limit. */
   hint?: string;
+  /** Parts under the value, such as a rate's split by kind; they wrap, never truncate. */
+  detail?: string[];
+  /** A wide tile (two columns on desktop), for values with a detail split. */
+  wide?: boolean;
+  /** Tooltip for the whole tile, such as where its value comes from. */
+  title?: string;
   /** Rate tiles reserve room for a sparkline. */
   sparkline?: boolean;
   /** Recent samples for the sparkline, oldest first; null is a gap. */
@@ -17,8 +23,24 @@ export interface Total {
 
 /** Totals with no data yet (loading, or no engine in scope). */
 export const placeholderTotals: Total[] = [
-  { key: "download", label: "Download", value: null, sparkline: true, phone: true },
-  { key: "upload", label: "Upload", value: null, sparkline: true, phone: true },
+  {
+    key: "download",
+    label: "Download",
+    value: null,
+    detail: [],
+    wide: true,
+    sparkline: true,
+    phone: true,
+  },
+  {
+    key: "upload",
+    label: "Upload",
+    value: null,
+    detail: [],
+    wide: true,
+    sparkline: true,
+    phone: true,
+  },
   { key: "peers", label: "Peers", value: null, phone: true },
   { key: "sessions", label: "Sessions", value: null, phone: true },
   { key: "viewers", label: "Viewers", value: null },
@@ -90,7 +112,8 @@ export function Sparkline({ values: samples }: { values: (number | null)[] }) {
 }
 
 /**
- * Engine totals: 2x2 on a phone, three across on tablets, six across on desktop. Where the page
+ * Engine totals: 2x2 on a phone, three across on tablets, one row on desktop (wide tiles take two
+ * of its eight columns). Where the page
  * scrolls in the main area (tablets) the strip sticks to its top; on desktop it sits above the
  * split, which scrolls instead.
  */
@@ -98,15 +121,17 @@ export function TotalsStrip({ totals = placeholderTotals }: { totals?: Total[] }
   return (
     <section
       aria-label="Totals"
-      className="grid shrink-0 grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 md:max-xl:sticky md:max-xl:top-0 md:max-xl:z-20 md:max-xl:-my-2 md:max-xl:bg-background md:max-xl:py-2 xl:grid-cols-6"
+      className="grid shrink-0 grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 md:max-xl:sticky md:max-xl:top-0 md:max-xl:z-20 md:max-xl:-my-2 md:max-xl:bg-background md:max-xl:py-2 xl:grid-cols-8"
     >
       {totals.map((total) => (
         <div
           key={total.key}
           data-total={total.key}
+          title={total.title}
           className={cn(
             "min-w-0 rounded-xl border bg-card px-3 py-2.5 xl:py-2",
             !total.phone && "hidden sm:block",
+            total.wide && "xl:col-span-2",
           )}
         >
           <div className="truncate text-[11px] text-muted-foreground">{total.label}</div>
@@ -123,6 +148,18 @@ export function TotalsStrip({ totals = placeholderTotals }: { totals?: Total[] }
               <span className="truncate text-[11px] text-muted-foreground">{total.hint}</span>
             ) : null}
           </div>
+          {total.detail !== undefined ? (
+            <div
+              data-total-detail
+              className="flex min-h-[1lh] min-w-0 flex-wrap gap-x-2 text-[11px] text-muted-foreground tabular-nums"
+            >
+              {total.detail.map((part) => (
+                <span key={part} className="whitespace-nowrap">
+                  {part}
+                </span>
+              ))}
+            </div>
+          ) : null}
           {total.sparkline ? <Sparkline values={total.history ?? []} /> : null}
         </div>
       ))}

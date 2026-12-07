@@ -61,7 +61,7 @@ export function stubApi(api: FakeApi = {}) {
   return fetchMock;
 }
 /** Renders the whole app at `url`, restoring the saved scope as `main.tsx` does. */
-export function renderApp(url = "/streams") {
+export function renderApp(url = "/overview") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const history = createMemoryHistory({ initialEntries: [withSavedScope(url)] });
   const router = createAppRouter(history);

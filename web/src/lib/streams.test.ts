@@ -29,6 +29,8 @@ function summary(fields: Partial<EngineSummary>): EngineSummary {
     maxSessions: null,
     memoryResident: null,
     cast: null,
+    broadcasts: null,
+    traffic: null,
     ...fields,
   };
 }
@@ -242,7 +244,30 @@ describe("parseEngineSummary", () => {
       maxSessions: null,
       memoryResident: null,
       cast: null,
+      broadcasts: null,
+      traffic: null,
     });
+  });
+
+  it("reads traffic totals by kind, keeping unknown rates null", () => {
+    const kind = { downloaded: 10, uploaded: 4, download_rate: null, upload_rate: 2 };
+    const traffic = parseEngineSummary({
+      traffic: { played: kind, seeding: kind, broadcast: { downloaded: 7 }, total: kind },
+    }).traffic;
+    expect(traffic?.played).toEqual({
+      downloaded: 10,
+      uploaded: 4,
+      downloadRate: null,
+      uploadRate: 2,
+    });
+    expect(traffic?.broadcast).toEqual({
+      downloaded: 7,
+      uploaded: null,
+      downloadRate: null,
+      uploadRate: null,
+    });
+    // A partial object (a kind missing) reads as no traffic at all, so totals fall back.
+    expect(parseEngineSummary({ traffic: { played: kind } }).traffic).toBeNull();
   });
 
   it("reads whether casting is on", () => {

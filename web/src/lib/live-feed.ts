@@ -1,5 +1,5 @@
 /**
- * Maps the merged event feed onto the Streams monitor's data: engine `snapshot`s become stream
+ * Maps the merged event feed onto the Overview's data: engine `snapshot`s become stream
  * lists and session counts, `stream` messages become statuses and peer lists. The monitor writes
  * them into the same query cache its polling fills, so every view reads one source and polling
  * resumes from fresh data when the feed drops.
@@ -11,6 +11,7 @@ import {
   type EngineSummary,
   parseStatus,
   parseStreamList,
+  parseTraffic,
   type StreamEntry,
   type StreamStatus,
   streamKey,
@@ -115,6 +116,8 @@ export function summaryFromSnapshot(
     maxSessions: null,
     memoryResident: null,
     cast: null,
+    broadcasts: null,
+    traffic: null,
   };
   return {
     ...base,
@@ -123,6 +126,7 @@ export function summaryFromSnapshot(
     occupiedSessions: num(engine.occupied_sessions) ?? base.occupiedSessions,
     // `null` means unlimited here, so it is taken as sent.
     maxSessions: "max_sessions" in engine ? num(engine.max_sessions) : base.maxSessions,
+    traffic: parseTraffic(engine.traffic) ?? base.traffic,
   };
 }
 

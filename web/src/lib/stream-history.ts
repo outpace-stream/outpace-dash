@@ -152,5 +152,5 @@ export function summarize(samples: readonly HistorySample[], key: SeriesKey): Se
   return { latest, min, max };
 }
 
-/** The Streams monitor's history, for the Charts tab (null outside the monitor). */
+/** The Overview's stream history, for the Charts tab (null outside the monitor). */
 export const StreamHistoryContext = createContext<StreamHistory | null>(null);
