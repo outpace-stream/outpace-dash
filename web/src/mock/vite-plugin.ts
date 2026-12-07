@@ -4,7 +4,7 @@ import { type MockResponse as MockAnswer, mockAnswer } from "./answer.ts";
 import { mockEngines } from "./engines.ts";
 import { mockFeedSession } from "./events.ts";
 import { mockGeoip } from "./geoip.ts";
-import { mockHistory } from "./history.ts";
+import { mockHistoryDelete, mockHistoryFor, mockHistorySession } from "./history.ts";
 
 interface MockRequest {
   url?: string;
@@ -22,7 +22,8 @@ interface MockResponse {
 
 /**
  * Serves the synthetic engine list on `/api/engines`, `/healthz`, a moving merged event feed on
- * `/api/events` (see `events.ts`), and engine answers behind the
+ * `/api/events` (see `events.ts`), the play history on `/api/history` (see `history.ts`), and
+ * engine answers behind the
  * proxy prefix `/e/{engine}/...` from the Vite dev and preview servers, so the app can be
  * developed and screenshotted without a dashboard server or engines. Enabled by
  * `OUTPACE_DASH_MOCK=1`; it never ends up in the built app.
@@ -47,13 +48,17 @@ export function mockApi(): Plugin {
       req.on("close", () => clearInterval(timer));
       return;
     }
-    const engine = mockAnswer(req.method ?? "GET", url);
+    const method = req.method ?? "GET";
+    const historySession = () => mockHistorySession(String(req.headers?.cookie ?? ""));
+    const engine = mockAnswer(method, url);
     const answer: MockAnswer | null =
       engine ??
       (path === "/api/engines"
         ? { status: 200, body: mockEngines }
         : path === "/api/history"
-          ? { status: 200, body: mockHistory() }
+          ? method === "DELETE"
+            ? mockHistoryDelete(historySession(), url)
+            : { status: 200, body: mockHistoryFor(historySession()) }
           : path === "/api/geoip"
             ? { status: 200, body: mockGeoip(url) }
             : path === "/healthz"

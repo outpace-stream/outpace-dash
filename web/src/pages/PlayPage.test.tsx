@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mockHistory } from "@/mock/history";
 import { renderApp, stubApi } from "@/test/render";
 
 // Synthetic placeholder id only (see AGENTS.md, identifier hygiene).
@@ -242,6 +243,81 @@ describe("Play page", () => {
     expect(
       within(screen.getByRole("navigation", { name: "Now playing" })).getByRole("link"),
     ).toHaveAttribute("aria-current", "page");
+  });
+
+  it("removes one history entry at once and asks the server to", async () => {
+    const deletes: string[] = [];
+    let answer: ((response: Response) => void) | undefined;
+    stubApi({
+      history: (method, url) => {
+        if (method !== "DELETE") return Response.json(mockHistory());
+        deletes.push(url);
+        // The server answers only when the test says so: the row must go before that.
+        return new Promise<Response>((resolve) => {
+          answer = resolve;
+        }) as unknown as Response;
+      },
+    });
+    renderApp("/play?engine=home");
+    const history = await screen.findByRole("region", { name: "Play history" });
+    expect(await within(history).findAllByTestId("history-row")).toHaveLength(3);
+    fireEvent.click(
+      within(history).getByRole("button", { name: "Remove Synthetic Demo Channel from history" }),
+    );
+    await waitFor(() => expect(within(history).getAllByTestId("history-row")).toHaveLength(2));
+    expect(within(history).queryByText("Synthetic Demo Channel")).toBeNull();
+    expect(deletes).toEqual([`/api/history?engine=home&network=ace&id=cid%3A${ID}`]);
+    await act(async () => answer?.(new Response(null, { status: 204 })));
+  });
+
+  it("clears the selected engine's history after a confirmation naming it", async () => {
+    let cleared = false;
+    const deletes: string[] = [];
+    stubApi({
+      history: (method, url) => {
+        if (method === "DELETE") {
+          deletes.push(url);
+          cleared = true;
+          return new Response(null, { status: 204 });
+        }
+        const body = mockHistory();
+        return Response.json(
+          cleared ? { entries: body.entries.filter((e) => e.engine !== "home") } : body,
+        );
+      },
+    });
+    renderApp("/play?engine=home");
+    const history = await screen.findByRole("region", { name: "Play history" });
+    expect(await within(history).findAllByTestId("history-row")).toHaveLength(3);
+    fireEvent.click(within(history).getByRole("button", { name: "Clear history" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Clear the history of Home server?",
+    });
+    expect(within(dialog).getByText(/This removes 2 entries that Home server/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Clear 2 entries" }));
+    await waitFor(() => expect(within(history).getAllByTestId("history-row")).toHaveLength(1));
+    expect(deletes).toEqual(["/api/history?engine=home"]);
+    // Nothing of home is left, so there is nothing to clear.
+    expect(within(history).queryByRole("button", { name: "Clear history" })).toBeNull();
+  });
+
+  it("puts a refused removal back and says why", async () => {
+    stubApi({
+      history: (method) =>
+        method === "DELETE"
+          ? Response.json({ error: "history_failed", message: "disk I/O error" }, { status: 500 })
+          : Response.json(mockHistory()),
+    });
+    renderApp("/play?engine=home");
+    const history = await screen.findByRole("region", { name: "Play history" });
+    await within(history).findAllByTestId("history-row");
+    fireEvent.click(
+      within(history).getByRole("button", { name: "Remove Synthetic Demo Channel from history" }),
+    );
+    expect(await within(history).findByRole("alert")).toHaveTextContent(
+      "Could not remove Synthetic Demo Channel: disk I/O error",
+    );
+    expect(within(history).getAllByTestId("history-row")).toHaveLength(3);
   });
 
   it("says why when history is off on the server", async () => {

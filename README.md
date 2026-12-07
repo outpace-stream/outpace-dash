@@ -138,6 +138,7 @@ Commands:
 | `GET /api/engines` | the configured engines and config state, see below |
 | `GET /api/events` | the merged live event feed of every engine (Server-Sent Events), see [Event feed](#event-feed) |
 | `GET /api/history` | the streams every engine played, see [Play history](#play-history) |
+| `DELETE /api/history?engine=<id>[&network=<n>&id=<stream>]` | removes one history entry, or clears one engine's history, see [Play history](#play-history) |
 | `GET /api/geoip?ip=<a>,<b>,...` | peer address countries, see [Peer countries](#peer-countries) |
 | `/e/{engine}/{route}` | the engine proxy, see [Engine proxy](#engine-proxy) |
 | `GET /assets/*` | built, content-hashed app files, cached as immutable; 404 when missing |
@@ -243,6 +244,24 @@ engines unless `engine` names one; `limit` is 1 to 1000, default 200):
 `last_played` is Unix milliseconds; `name` is `null` until the engine knows the title. A
 malformed query is `400 invalid_query`; history that is off or could not be opened is
 `503 history_unavailable` with the reason in `message`.
+
+`DELETE /api/history?engine=<id>&network=<network>&id=<stream>` removes one entry (the `id` is
+percent-encoded, for example `cid%3A0123456789abcdef0123456789abcdef01234567`; without `network`
+the id is removed on every network). `DELETE /api/history?engine=<id>` clears every entry of that
+engine. `engine` is required, so no request clears every engine at once, and it may name an engine
+that is no longer configured. Answers:
+
+- `204` when done (clearing an engine with no entries is still `204`);
+- `404 not_found` when the named entry does not exist;
+- `400 invalid_query` for a missing or malformed `engine`, an empty or malformed `id`, or a
+  `network` without `id`;
+- `403 cross_origin` unless the request comes from the dashboard's own origin, with the same
+  `Origin` or `Sec-Fetch-Site` rule as the proxy's state-changing requests (see
+  [Engine proxy](#engine-proxy)); from `curl`, send `Origin: http://<dashboard host:port>`;
+- `503 history_unavailable` when history is off or could not be opened.
+
+The request has no body. A removed stream that is still running on its engine is recorded again
+when the dashboard next reconnects to that engine's feed, and any play adds it back.
 
 ## Peer countries
 
@@ -666,7 +685,11 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   form is the **History**: every stream the dashboard's engines played (see
   [Play history](#play-history)), newest first, with its name, engine, when it was last played and
   how often, refreshed every 10 seconds. A row of an engine no longer configured keeps its place
-  but has no actions.
+  but has no actions. Each row has a remove button (its accessible name is "Remove <stream> from
+  history"), and **Clear history** beside the list header clears the selected engine's entries
+  after a confirmation that names the engine and how many entries go. The list updates at once and
+  refetches afterwards; a removal the server refuses comes back with the reason shown above the
+  list.
 - **Now playing** (`/watch`): the stream playing in the browser, with its name, its engine and the
   docked player. Every Watch in browser (Play, its history, Search, the Overview's Play)
   opens it. Leaving it moves the player into the pop-up; coming back (the Now playing entry, or

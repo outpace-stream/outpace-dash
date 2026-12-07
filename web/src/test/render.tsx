@@ -14,7 +14,7 @@ import { createAppRouter } from "@/router";
 export interface FakeApi {
   health?: () => Response;
   engines?: () => Response;
-  history?: () => Response;
+  history?: (method: string, url: string) => Response;
   geoip?: (url: string) => Response;
   /** Engine routes behind the proxy; return undefined to fall back to the mock engines. */
   engine?: (method: string, url: string, body?: string) => Response | undefined;
@@ -53,7 +53,7 @@ export function stubApi(api: FakeApi = {}) {
       return api.geoip?.(url) ?? Response.json(mockGeoip(url));
     }
     if (url.startsWith("/api/history")) {
-      return api.history?.() ?? Response.json(mockHistory());
+      return api.history?.(method, url) ?? Response.json(mockHistory());
     }
     return new Response("not found", { status: 404 });
   });

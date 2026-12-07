@@ -1,8 +1,9 @@
 /**
  * The dashboard server's play history (`GET /api/history`): every stream each configured engine
- * played, recorded from the engines' event feeds, most recently played first.
+ * played, recorded from the engines' event feeds, most recently played first. Entries are removed
+ * one at a time or cleared per engine with `DELETE /api/history`.
  */
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 export interface HistoryEntry {
   engine: string;
@@ -49,25 +50,89 @@ export function parseHistory(body: unknown): HistoryEntry[] {
   return result;
 }
 
+/** The server's error message, or the status when the body has none. */
+async function failure(response: Response): Promise<HistoryError> {
+  let message = `HTTP ${response.status}`;
+  try {
+    const body = (await response.json()) as { message?: unknown };
+    if (typeof body.message === "string" && body.message) message = body.message;
+  } catch {
+    // Not JSON: keep the status.
+  }
+  return new HistoryError(message, response.status === 503);
+}
+
 export async function fetchHistory(signal?: AbortSignal): Promise<HistoryEntry[]> {
   const response = await fetch("/api/history", { signal, headers: { Accept: "application/json" } });
-  if (!response.ok) {
-    let message = `HTTP ${response.status}`;
-    try {
-      const body = (await response.json()) as { message?: unknown };
-      if (typeof body.message === "string" && body.message) message = body.message;
-    } catch {
-      // Not JSON: keep the status.
-    }
-    throw new HistoryError(message, response.status === 503);
-  }
+  if (!response.ok) throw await failure(response);
   return parseHistory(await response.json());
+}
+
+export const HISTORY_KEY = ["play-history"] as const;
+
+/** What to remove: one stream of an engine, or (without `target`) all of its entries. */
+export interface HistoryRemoval {
+  engine: string;
+  target?: { network: string; id: string };
+}
+
+export function historyDeleteUrl({ engine, target }: HistoryRemoval): string {
+  const params = new URLSearchParams({ engine });
+  if (target) {
+    params.set("network", target.network);
+    params.set("id", target.id);
+  }
+  return `/api/history?${params}`;
+}
+
+/** `entries` without the ones `removal` names. */
+export function withoutRemoved(
+  entries: readonly HistoryEntry[],
+  { engine, target }: HistoryRemoval,
+): HistoryEntry[] {
+  return entries.filter(
+    (entry) =>
+      entry.engine !== engine ||
+      (target !== undefined && (entry.network !== target.network || entry.id !== target.id)),
+  );
+}
+
+/** Removes entries on the server. An entry that is already gone (404) counts as removed. */
+export async function deleteHistory(removal: HistoryRemoval): Promise<void> {
+  const response = await fetch(historyDeleteUrl(removal), {
+    method: "DELETE",
+    headers: { Accept: "application/json" },
+  });
+  if (response.ok || (response.status === 404 && removal.target)) return;
+  throw await failure(response);
+}
+
+/**
+ * Removes history entries optimistically: the list drops them at once, comes back if the server
+ * refuses, and refetches either way.
+ */
+export function useRemoveHistory() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: deleteHistory,
+    onMutate: async (removal) => {
+      // A refetch in flight would overwrite the optimistic list.
+      await client.cancelQueries({ queryKey: HISTORY_KEY });
+      const previous = client.getQueryData<HistoryEntry[]>(HISTORY_KEY);
+      if (previous) client.setQueryData(HISTORY_KEY, withoutRemoved(previous, removal));
+      return { previous };
+    },
+    onError: (_error, _removal, context) => {
+      if (context?.previous) client.setQueryData(HISTORY_KEY, context.previous);
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: HISTORY_KEY }),
+  });
 }
 
 /** The history, refreshed while the list is on screen. */
 export function useHistory() {
   return useQuery({
-    queryKey: ["play-history"],
+    queryKey: HISTORY_KEY,
     queryFn: ({ signal }) => fetchHistory(signal),
     refetchInterval: HISTORY_REFRESH_MS,
     refetchIntervalInBackground: false,
