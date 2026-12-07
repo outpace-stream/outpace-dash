@@ -151,7 +151,7 @@ function applyText(row: SettingRow): string | null {
 
 function RowDetail({ row, id }: { row: SettingRow; id: string }) {
   const apply = applyText(row);
-  const effective = row.layers.length > 0 ? row.layers.length - 1 : -1;
+  const effective = row.effectiveLayer;
   return (
     <div id={id} className="flex min-w-0 flex-col gap-2 pb-2.5 pl-6 text-xs">
       {row.doc ? <p className="text-sm text-muted-foreground">{row.doc}</p> : null}

@@ -147,6 +147,38 @@ describe("displayValue", () => {
     ).toBe("Not set");
   });
 
+  it("never shows a secret's value, even when one is sent", () => {
+    for (const set of [true, false]) {
+      const shown = displayValue(
+        { value: "hunter2", set, keys: null },
+        { path: "x", type: "string", secret: true },
+      );
+      expect(shown.text).toBe(set ? "Set" : "Not set");
+    }
+    const [secret] = parseProperties({
+      properties: {
+        "proxy.url": {
+          value: "socks5://user:hunter2@example.com:1080",
+          set: true,
+          source: "env:OUTPACE_PROXY",
+          layers: [
+            { source: "default", value: null, set: false },
+            { source: "env:OUTPACE_PROXY", value: "socks5://user:hunter2@example.com:1080" },
+          ],
+          meta: { type: "string", secret: true, default: "hunter2" },
+        },
+      },
+    }).properties;
+    if (!secret) throw new Error("proxy.url");
+    const row = propertyRow(secret);
+    const texts = [row.value.text, row.defaultText, ...row.layers.map((layer) => layer.value.text)];
+    expect(texts.join(" ")).not.toContain("hunter2");
+  });
+
+  it("does not group port numbers", () => {
+    expect(displayValue(read(8621), { path: "x", unit: "port" }).text).toBe("8621");
+  });
+
   it("formats milliseconds and effects", () => {
     expect(formatMs(45_000)).toBe("45 s");
     expect(formatEffect("now")).toBe("immediately");
@@ -161,6 +193,30 @@ describe("rows", () => {
     if (!found) throw new Error(id);
     return found;
   };
+
+  it("marks the layer the engine names as in effect", () => {
+    const [property] = parseProperties({
+      properties: {
+        "http.bind": {
+          value: "127.0.0.1:1",
+          source: "env:OUTPACE_BIND",
+          layers: [
+            { source: "default", value: "127.0.0.1:6878" },
+            { source: "env:OUTPACE_BIND", value: "127.0.0.1:1" },
+            { source: "env:OUTPACE_HTTP_BIND", value: "127.0.0.1:2" },
+          ],
+          meta: { type: "addr", env: "OUTPACE_BIND", aliases: ["OUTPACE_HTTP_BIND"] },
+        },
+      },
+    }).properties;
+    if (!property) throw new Error("http.bind");
+    expect(propertyRow(property).effectiveLayer).toBe(1);
+    expect(row("stream.hls.window_segments").effectiveLayer).toBe(2);
+  });
+
+  it("names a list's element type", () => {
+    expect(row("http.allowed_hosts").typeText).toBe("list of string");
+  });
 
   it("splits paths into scope and name", () => {
     const history = row("stream.hls.history.max_bytes");

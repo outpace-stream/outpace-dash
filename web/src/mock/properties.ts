@@ -1104,6 +1104,11 @@ const HOME: Record<string, Setting[]> = {
   "diagnostics.metrics.enabled": [{ layer: "env", value: true }],
 };
 
+function listType(type: string): { type: string; items?: string } {
+  const list = /^list<(.+)>$/.exec(type);
+  return list ? { type: "list", items: list[1] } : { type };
+}
+
 function source(layer: Layer | "default", env: string): string {
   return layer === "env" ? `env:${env}` : layer;
 }
@@ -1136,7 +1141,8 @@ function entry(row: Row, settings: Setting[]) {
     pending: null,
     layers,
     meta: {
-      type,
+      // The engine sends lists as `type: "list"` with the element type in `items`.
+      ...listType(type),
       unit,
       default: defaultValue,
       ...(defaultNote ? { default_note: defaultNote } : {}),

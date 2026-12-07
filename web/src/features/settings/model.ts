@@ -41,6 +41,8 @@ export interface PropertyMeta {
   max: number | null;
   /** Allowed values of an enum. */
   values: string[] | null;
+  /** Element type of a list. */
+  items: string | null;
   doc: string | null;
 }
 
@@ -144,6 +146,7 @@ function parseMeta(value: unknown): PropertyMeta | null {
     min: num(meta.min),
     max: num(meta.max),
     values: Array.isArray(meta.values) ? strings(meta.values) : null,
+    items: str(meta.items),
     doc: str(meta.doc),
   };
 }
@@ -251,6 +254,8 @@ export function formatSeconds(seconds: number): string {
 
 const MONO_TYPES = new Set(["addr", "path", "string"]);
 
+const UNGROUPED_UNITS = new Set(["port"]);
+
 function isMonoType(type: string | null): boolean {
   if (!type) return false;
   return MONO_TYPES.has(type) || type.startsWith("list") || type === "enum";
@@ -276,7 +281,8 @@ export function displayValue(
   if (typeof value === "boolean") return { kind: value ? "on" : "off", text: value ? "on" : "off" };
   if (typeof value === "number") {
     const unit = unitOf(context.path, context.unit ?? null);
-    const exact = value.toLocaleString("en-US");
+    // Ports and other identifiers are not quantities: no thousands separator.
+    const exact = unit && UNGROUPED_UNITS.has(unit) ? String(value) : value.toLocaleString("en-US");
     if (unit === "bytes") {
       return value < 1024
         ? { kind: "number", text: `${value} B` }
@@ -368,6 +374,8 @@ export interface SettingRow {
   typeText: string | null;
   flags: string[];
   layers: Array<{ source: PropertySource; value: ValueDisplay; line: number | null }>;
+  /** Index of the layer whose value is in effect (the one `source` names), or -1. */
+  effectiveLayer: number;
   pending: PendingChange | null;
   /** The property behind the row (null for the fallback), for an editor to start from. */
   property: Property | null;
@@ -388,7 +396,18 @@ function typeText(meta: PropertyMeta): string | null {
   const unit = meta.unit ? `, ${meta.unit}` : "";
   const range =
     meta.min !== null || meta.max !== null ? `, ${meta.min ?? 0} to ${meta.max ?? "any"}` : "";
-  return `${meta.type}${values}${unit}${range}`;
+  const type = meta.type === "list" && meta.items ? `list of ${meta.items}` : meta.type;
+  return `${type}${values}${unit}${range}`;
+}
+
+/**
+ * The layer in effect is the one the engine names as the source, not simply the last: with a
+ * primary env variable and an alias both set, the primary wins although the alias is listed after.
+ */
+function effectiveLayer(property: Property): number {
+  const raw = property.source?.raw;
+  const index = raw ? property.layers.findIndex((layer) => layer.source.raw === raw) : -1;
+  return index >= 0 ? index : property.layers.length - 1;
 }
 
 export function propertyRow(property: Property): SettingRow {
@@ -437,6 +456,7 @@ export function propertyRow(property: Property): SettingRow {
       value: displayValue(layer, context),
       line: layer.line,
     })),
+    effectiveLayer: effectiveLayer(property),
     pending: property.pending,
     property,
     haystack: [property.path, meta?.env, ...(meta?.aliases ?? []), meta?.doc]
@@ -464,6 +484,7 @@ function fallbackRow(group: string, key: string, value: ConfigValue): SettingRow
     typeText: null,
     flags: [],
     layers: [],
+    effectiveLayer: -1,
     pending: null,
     property: null,
     haystack: path.toLowerCase(),
