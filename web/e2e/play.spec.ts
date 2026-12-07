@@ -53,7 +53,7 @@ for (const viewport of viewports) {
     test("start shows the phase progression", async ({ page }) => {
       await page.goto("/play?engine=home");
       await streamInput(page).fill(`magnet:?xt=urn:btih:${ID}&dn=Synthetic`);
-      await formButton(page, "Start").click();
+      await formButton(page, "Start headless").click();
       const panel = page.getByTestId("start-panel");
       await expect(panel.getByRole("list", { name: "Start progress" })).toBeVisible();
       await expectNoHorizontalOverflow(page);
@@ -66,7 +66,7 @@ for (const viewport of viewports) {
       const manifest = page.waitForRequest((request) =>
         request.url().endsWith(`/e/home/streams/ace/cid:${ID}.m3u8`),
       );
-      await formButton(page, "Play").click();
+      await formButton(page, "Watch in browser").click();
       await manifest;
       const player = page.getByTestId("player");
       await expect(player.getByRole("status")).toBeVisible();
@@ -89,7 +89,7 @@ for (const viewport of viewports) {
       );
       await page.goto("/play?engine=home");
       await streamInput(page).fill(ID);
-      await formButton(page, "Play").click();
+      await formButton(page, "Watch in browser").click();
       const fallback = page.getByTestId("playback-fallback");
       await expect(fallback.getByText("External HLS source")).toBeVisible();
       const url = `http://192.168.1.10:6878/streams/ace/cid:${ID}.m3u8`;
@@ -108,9 +108,9 @@ for (const viewport of viewports) {
 
     test("origin on start, without a public URL, explains", async ({ page }) => {
       await page.goto("/play?engine=nas");
-      await expect(page.getByTestId("search-off")).toBeVisible();
+      await expect(page.getByRole("tab", { name: "Search" })).toBeDisabled();
       await streamInput(page).fill(`ih:${ID}`);
-      await formButton(page, "Start").click();
+      await formButton(page, "Start headless").click();
       const fallback = page.getByTestId("playback-fallback");
       await expect(fallback.getByText("External HLS source")).toBeVisible();
       await expect(fallback.getByText(/has no public URL/)).toBeVisible();
@@ -120,21 +120,67 @@ for (const viewport of viewports) {
 
     test("search lists results with actions", async ({ page }) => {
       await page.goto("/play?engine=home");
+      await page.getByRole("tab", { name: "Search" }).click();
       await page.getByRole("searchbox", { name: "Search stream names" }).fill("synthetic");
-      await page.getByRole("button", { name: "Search" }).click();
+      await page.getByRole("button", { name: "Search", exact: true }).click();
       const results = page.getByTestId("search-result");
       await expect(results).toHaveCount(3);
-      await expect(results.nth(2).getByRole("button", { name: "Play" })).toBeDisabled();
+      await expect(
+        results.nth(2).getByRole("button", { name: /^Watch in browser/ }),
+      ).toBeDisabled();
+      await expect(results.first().getByRole("link", { name: /^Open in VLC/ })).toHaveAttribute(
+        "href",
+        `vlc://http://192.168.1.10:6878/streams/ace/ih:${ID}`,
+      );
       await expectNoHorizontalOverflow(page);
-      await results.first().getByRole("button", { name: "Play" }).click();
-      await expect(streamInput(page)).toHaveValue(`ih:${ID}`);
+      await results
+        .first()
+        .getByRole("button", { name: /^Watch in browser/ })
+        .click();
       await expect(page.getByTestId("player")).toBeVisible();
+      await expect(page.getByTestId("stream-tab")).toHaveText("Synthetic Demo Channel 1");
     });
 
-    test("an engine without search hides it", async ({ page }) => {
+    test("search and history lists have the same size", async ({ page }) => {
+      await page.goto("/play?engine=home");
+      const history = page.getByRole("region", { name: "Play history" });
+      await expect(history.getByTestId("history-row")).toHaveCount(3);
+      await expectNoHorizontalOverflow(page);
+      const historyBox = await history.boundingBox();
+      await page.getByRole("tab", { name: "Search" }).click();
+      const results = page.getByRole("region", { name: "Search results" });
+      await expect(results).toBeVisible();
+      const resultsBox = await results.boundingBox();
+      if (viewport.width >= 640) {
+        expect(resultsBox?.height).toBe(historyBox?.height);
+        expect(resultsBox?.width).toBe(historyBox?.width);
+      }
+    });
+
+    test("leaving the stream's tab pops the player out, coming back docks it", async ({ page }) => {
+      await page.goto("/play?engine=home");
+      await streamInput(page).fill(ID);
+      await formButton(page, "Watch in browser").click();
+      const popup = page.getByRole("region", { name: "Pop-up player" });
+      await expect(page.getByTestId("player-slot").getByTestId("player")).toBeVisible();
+      if (viewport.width < 640) {
+        // The inline player covers the phone screen: Pop out first.
+        await page.getByRole("button", { name: "Pop out player" }).click();
+        await expect(popup).toBeVisible();
+        return;
+      }
+      await page.getByRole("tab", { name: "Play" }).click();
+      await expect(popup).toBeVisible();
+      await expect(page.getByTestId("player-slot")).toHaveCount(0);
+      await expectNoHorizontalOverflow(page);
+      await page.getByTestId("stream-tab").click();
+      await expect(page.getByTestId("player-slot").getByTestId("player")).toBeVisible();
+      await expect(popup).toBeHidden();
+    });
+
+    test("an engine without search disables its tab", async ({ page }) => {
       await page.goto("/play?engine=nas");
-      await expect(page.getByRole("combobox", { name: "Engine" })).toHaveCount(0);
-      await expect(page.getByTestId("search-off")).toBeVisible();
+      await expect(page.getByRole("tab", { name: "Search" })).toBeDisabled();
       await expectNoHorizontalOverflow(page);
     });
   });
@@ -146,22 +192,27 @@ test("play screenshots", async ({ page }) => {
   for (const viewport of viewports) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.goto("/play?engine=home");
+    await expect(page.getByTestId("history-row")).toHaveCount(3);
+    await page.screenshot({ path: `${dir}/play-history-${viewport.name}.png`, fullPage: true });
+    await page.getByRole("tab", { name: "Search" }).click();
     await page.getByRole("searchbox", { name: "Search stream names" }).fill("synthetic");
-    await page.getByRole("button", { name: "Search" }).click();
+    await page.getByRole("button", { name: "Search", exact: true }).click();
     await expect(page.getByTestId("search-result")).toHaveCount(3);
+    await page.screenshot({ path: `${dir}/play-search-${viewport.name}.png`, fullPage: true });
+    await page.getByRole("tab", { name: "Play" }).click();
     await streamInput(page).fill(ID);
-    await formButton(page, "Start").click();
+    await formButton(page, "Start headless").click();
     await page.waitForTimeout(2000);
     await page.screenshot({ path: `${dir}/play-start-${viewport.name}.png`, fullPage: true });
 
-    await page.getByTestId("start-panel").getByRole("button", { name: "Play" }).click();
+    await page.getByTestId("start-panel").getByRole("button", { name: "Watch in browser" }).click();
     await expect(page.getByTestId("player").getByRole("status")).toBeVisible();
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${dir}/play-player-${viewport.name}.png` });
 
     await page.goto("/play?engine=nas");
     await streamInput(page).fill(ID);
-    await formButton(page, "Play").click();
+    await formButton(page, "Watch in browser").click();
     await expect(page.getByTestId("playback-fallback")).toBeVisible();
     await page.screenshot({ path: `${dir}/play-origin-fallback-${viewport.name}.png` });
   }
@@ -171,7 +222,7 @@ test("play screenshots", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
   await page.goto("/play?engine=home");
   await streamInput(page).fill(ID);
-  await formButton(page, "Play").click();
+  await formButton(page, "Watch in browser").click();
   await expect(page.getByTestId("playback-fallback")).toBeVisible();
   await page.screenshot({ path: `${dir}/play-fallback-public-url-phone.png` });
 });

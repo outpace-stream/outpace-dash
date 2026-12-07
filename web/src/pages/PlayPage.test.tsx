@@ -67,11 +67,11 @@ describe("Play page", () => {
     });
     renderApp("/play?engine=home");
     await enterStream();
-    fireEvent.click(formButton("Start"));
+    fireEvent.click(formButton("Start headless"));
     const panel = await screen.findByTestId("start-panel");
     await within(panel).findByText(/The stream ended\. Nobody joined/);
 
-    fireEvent.click(within(panel).getByRole("button", { name: "Play" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Watch in browser" }));
     const player = await screen.findByTestId("player");
     // The engine still holds the earlier run's end: not this attempt's.
     expect(within(player).getByRole("status")).toHaveTextContent("Starting the stream");
@@ -104,12 +104,14 @@ describe("Play page", () => {
     });
     renderApp("/play?engine=home");
     await enterStream();
-    fireEvent.click(formButton("Start"));
+    fireEvent.click(formButton("Start headless"));
     await screen.findByLabelText("Starting");
     // Play abandons the start in flight; a second start begins a new attempt.
-    fireEvent.click(formButton("Play"));
+    fireEvent.click(formButton("Watch in browser"));
     await screen.findByTestId("player");
-    fireEvent.click(formButton("Start"));
+    // Watching opens the stream's tab; back on Play, a second start begins a new attempt.
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Play" }));
+    fireEvent.click(formButton("Start headless"));
     const panel = await screen.findByTestId("start-panel");
     await within(panel).findByRole("list", { name: "Start progress" });
 
@@ -143,12 +145,12 @@ describe("Play page", () => {
     });
     renderApp("/play?engine=home");
     await enterStream();
-    fireEvent.click(formButton("Start"));
+    fireEvent.click(formButton("Start headless"));
     const panel = await screen.findByTestId("start-panel");
     expect(await within(panel).findByTestId("managed-hls")).toHaveTextContent(
       /relays it with managed HLS/,
     );
-    expect(within(panel).getByRole("button", { name: "Play" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Watch in browser" })).toBeInTheDocument();
     expect(within(panel).queryByTestId("playback-fallback")).toBeNull();
   });
 
@@ -172,11 +174,11 @@ describe("Play page", () => {
     });
     renderApp("/play?engine=home");
     await enterStream();
-    fireEvent.click(formButton("Start"));
+    fireEvent.click(formButton("Start headless"));
     const panel = await screen.findByTestId("start-panel");
     const fallback = await within(panel).findByTestId("playback-fallback");
     expect(fallback).toHaveTextContent(/enable managed HLS on the engine/);
-    expect(within(panel).queryByRole("button", { name: "Play" })).toBeNull();
+    expect(within(panel).queryByRole("button", { name: "Watch in browser" })).toBeNull();
     expect(within(panel).queryByTestId("managed-hls")).toBeNull();
   });
 
@@ -185,7 +187,7 @@ describe("Play page", () => {
     stubApi();
     renderApp("/play?engine=home");
     await enterStream();
-    const trigger = formButton("Play");
+    const trigger = formButton("Watch in browser");
     trigger.focus();
     fireEvent.click(trigger);
     const player = await screen.findByTestId("player");
@@ -201,7 +203,7 @@ describe("Play page", () => {
     stubApi();
     renderApp("/play?engine=home");
     await enterStream();
-    const trigger = formButton("Play");
+    const trigger = formButton("Watch in browser");
     trigger.focus();
     fireEvent.click(trigger);
     await screen.findByTestId("player");
@@ -216,8 +218,14 @@ describe("Play page", () => {
     });
     const { router } = renderApp(`/play?engine=home&network=ace&id=cid:${ID}`);
     expect(await screen.findByRole("region", { name: "Player" })).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Stream" })).toHaveValue(`cid:${ID}`);
-    await waitFor(() => expect(router.state.location.search).toEqual({ engine: "home" }));
+    expect(screen.getByRole("textbox", { name: "Stream", hidden: true })).toHaveValue(`cid:${ID}`);
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ engine: "home", tab: "stream" }),
+    );
+    expect(screen.getByRole("tab", { name: /^cid:01234567/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     // Still open after the URL changed.
     expect(screen.getByRole("region", { name: "Player" })).toBeInTheDocument();
   });
@@ -246,5 +254,57 @@ describe("Play page", () => {
     await waitFor(() => expect(router.state.location.search).toEqual({ engine: "home" }));
     expect(screen.queryByRole("region", { name: "Player" })).toBeNull();
     expect(screen.getByRole("textbox", { name: "Stream" })).toHaveValue("");
+  });
+
+  it("lists the play history and watches a row on its own engine, in the stream's tab", async () => {
+    stubApi();
+    renderApp("/play?engine=home");
+    const history = await screen.findByRole("region", { name: "Play history" });
+    const rows = await within(history).findAllByTestId("history-row");
+    expect(rows).toHaveLength(3);
+    expect(within(rows[0] as HTMLElement).getByText("Synthetic Demo Channel")).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByText("Unnamed stream")).toBeInTheDocument();
+    fireEvent.click(
+      within(rows[0] as HTMLElement).getByRole("button", {
+        name: "Watch in browser: Synthetic Demo Channel",
+      }),
+    );
+    await screen.findByTestId("player");
+    expect(screen.getByRole("tab", { name: "Synthetic Demo Channel" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
+  it("says why when history is off on the server", async () => {
+    stubApi({
+      history: () =>
+        Response.json(
+          { error: "history_unavailable", message: "history is unavailable: disabled" },
+          { status: 503 },
+        ),
+    });
+    renderApp("/play?engine=home");
+    const history = await screen.findByRole("region", { name: "Play history" });
+    expect(
+      await within(history).findByText(/History is off on the dashboard server/),
+    ).toBeInTheDocument();
+  });
+
+  it("links Open in VLC to the engine's public URL once the stream is valid", async () => {
+    stubApi();
+    renderApp("/play?engine=home");
+    await enterStream();
+    expect(within(form()).getByRole("link", { name: "Open in VLC" })).toHaveAttribute(
+      "href",
+      `vlc://http://192.168.1.10:6878/streams/ace/cid:${ID}`,
+    );
+  });
+
+  it("disables the Search tab on an engine with search off", async () => {
+    stubApi();
+    renderApp("/play?engine=nas");
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Search" })).toBeDisabled());
+    expect(screen.getByRole("tab", { name: "Play" })).toHaveAttribute("aria-selected", "true");
   });
 });

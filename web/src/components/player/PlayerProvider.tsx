@@ -33,6 +33,8 @@ export interface PlayerController {
   close: () => void;
   popOut: () => void;
   dock: () => void;
+  /** Internal: the player reports its heading for stream `token`. */
+  setHeading: (token: number, heading: string) => void;
   /** Internal: the slot and the host coordinate where the player's DOM lives. */
   registerSlot: (element: HTMLElement) => void;
   unregisterSlot: (element: HTMLElement) => void;
@@ -65,6 +67,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const close = useCallback(() => dispatch({ type: "close" }), []);
   const popOut = useCallback(() => dispatch({ type: "popOut" }), []);
   const dock = useCallback(() => dispatch({ type: "dock" }), []);
+  const setHeading = useCallback(
+    (token: number, heading: string) => dispatch({ type: "heading", token, heading }),
+    [],
+  );
   const registerSlot = useCallback(
     (element: HTMLElement) => dispatch({ type: "slot", element }),
     [],
@@ -85,12 +91,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       close,
       popOut,
       dock,
+      setHeading,
       registerSlot,
       unregisterSlot,
       parkRef,
       returnFocusRef,
     }),
-    [state, mode, play, close, popOut, dock, registerSlot, unregisterSlot],
+    [state, mode, play, close, popOut, dock, setHeading, registerSlot, unregisterSlot],
   );
 
   return (

@@ -1,15 +1,17 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { Play, Power } from "lucide-react";
+import { MonitorPlay } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 
+import { HistoryPane } from "@/components/play/HistoryPane";
 import { SearchPanel } from "@/components/play/SearchPanel";
 import { StartPanel } from "@/components/play/StartPanel";
+import { type StreamAction, StreamActions } from "@/components/play/StreamActions";
 import { PlayerSlot, usePlayer } from "@/components/player/PlayerProvider";
-import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Notice } from "@/features/ops/components";
 import { type Engine, useEngines } from "@/lib/engines";
 import { type StartOutcome, startStream, useEngineFeatures } from "@/lib/play/api";
-import { isNetworkName, type PlaySearch } from "@/lib/play/search";
+import { isNetworkName, type PlaySearch, type PlayTab } from "@/lib/play/search";
 import { DEFAULT_NETWORK, describeKind, isBareHex, parseSelector } from "@/lib/play/selector";
 import { useEngineScope } from "@/lib/scope";
 import { PageHeader, sectionFor } from "@/pages/SectionPage";
@@ -19,14 +21,23 @@ interface Target {
   selector: string;
   /** Provider network; the default one unless a link named another. */
   network?: string;
+  /** A name for the player's header and the stream tab, when one is known. */
+  title?: string;
+}
+
+/** A short label for a stream without a known name: its id, shortened in the middle. */
+function shortSelector(selector: string): string {
+  return selector.length > 20 ? `${selector.slice(0, 12)}…${selector.slice(-6)}` : selector;
 }
 
 function SearchSection({
   engine,
   onPick,
+  startPending,
 }: {
   engine: Engine;
-  onPick: (selector: string, action: "play" | "start") => void;
+  onPick: (selector: string, action: StreamAction, title: string) => void;
+  startPending: boolean;
 }) {
   const features = useEngineFeatures(engine.id);
   if (features.isPending) return null;
@@ -45,7 +56,9 @@ function SearchSection({
       </p>
     );
   }
-  return <SearchPanel key={engine.id} engine={engine} onPick={onPick} />;
+  return (
+    <SearchPanel key={engine.id} engine={engine} onPick={onPick} startPending={startPending} />
+  );
 }
 
 export function PlayPage() {
@@ -79,6 +92,7 @@ export function PlayPage() {
           engine: target.engine,
           network: target.network ?? DEFAULT_NETWORK,
           selector: target.selector,
+          title: target.title,
         },
         { returnFocus: () => inputRef.current },
       ),
@@ -106,7 +120,7 @@ export function PlayPage() {
     const clearLink = () =>
       void navigate({
         to: ".",
-        search: (prev: PlaySearch) => ({ engine: prev.engine }),
+        search: (prev: PlaySearch) => ({ engine: prev.engine, tab: prev.tab }),
         replace: true,
       });
     if (linkedNetwork !== undefined && !isNetworkName(linkedNetwork)) {
@@ -132,7 +146,11 @@ export function PlayPage() {
     setAsInfohash(false);
     setStarted(null);
     playTarget({ engine: linkedEngine, selector: linkedId, network: linkedNetwork });
-    clearLink();
+    void navigate({
+      to: ".",
+      search: (prev: PlaySearch) => ({ engine: prev.engine, tab: "stream" as const }),
+      replace: true,
+    });
   }, [linkedId, linkedEngine, linkedNetwork, linkedScope, enginesSettled, navigate, playTarget]);
 
   const bare = isBareHex(text);
@@ -146,11 +164,41 @@ export function PlayPage() {
     setPending(false);
   };
 
+  const current = player.state.current;
+  const features = useEngineFeatures(engine?.id ?? null);
+  const searchOn = features.data?.search === true;
+  const searchOffReason = !engine
+    ? "No engine selected"
+    : features.isPending
+      ? undefined
+      : features.isError
+        ? `${engine.name} does not report its features, so search is unavailable`
+        : !searchOn
+          ? `Search is off on ${engine.name} (OUTPACE_COMPAT_ACESTREAM_SERVICES=1 turns it on)`
+          : undefined;
+  // Without a `tab` param the open stream's tab shows while a stream is open, else Play.
+  const tab: PlayTab =
+    search.tab === "stream"
+      ? current
+        ? "stream"
+        : "play"
+      : (search.tab ?? (current ? "stream" : "play"));
+  const setTab = useCallback(
+    (next: PlayTab) =>
+      void navigate({
+        to: ".",
+        search: (prev: PlaySearch) => ({ engine: prev.engine, tab: next }),
+        replace: true,
+      }),
+    [navigate],
+  );
+
   const play = (target: Target) => {
     setLinkProblem(null);
     abandonStart();
     setStarted(null);
     playTarget(target);
+    setTab("stream");
   };
 
   const start = async (target: Target) => {
@@ -158,8 +206,6 @@ export function PlayPage() {
     abandonStart();
     const controller = new AbortController();
     startRef.current = controller;
-    // Warming a stream up replaces the player, as opening another stream did before.
-    player.close();
     setStarted(target);
     setOutcome(null);
     setPending(true);
@@ -167,7 +213,7 @@ export function PlayPage() {
     try {
       result = await startStream(
         target.engine.id,
-        DEFAULT_NETWORK,
+        target.network ?? DEFAULT_NETWORK,
         target.selector,
         controller.signal,
       );
@@ -180,23 +226,42 @@ export function PlayPage() {
     setPending(false);
   };
 
-  const submit = (action: "play" | "start") => (event?: FormEvent) => {
-    event?.preventDefault();
-    setTouched(true);
-    if (!parsed.ok || !engine) return;
-    const target = { engine, selector: parsed.selector };
-    if (action === "play") play(target);
+  const act = (target: Target, action: StreamAction) => {
+    if (action === "watch") play(target);
     else void start(target);
   };
 
-  const pickResult = (selector: string, action: "play" | "start") => {
-    if (!engine) return;
-    setText(selector);
-    setAsInfohash(false);
-    const target = { engine, selector };
-    if (action === "play") play(target);
-    else void start(target);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    setTouched(true);
+    if (!parsed.ok || !engine) return;
+    play({ engine, selector: parsed.selector });
   };
+
+  const formAction = (action: StreamAction) => {
+    setTouched(true);
+    if (!parsed.ok || !engine) return;
+    act({ engine, selector: parsed.selector }, action);
+  };
+
+  const startPanel = started ? (
+    <StartPanel
+      key={`${started.engine.id}/${started.network ?? DEFAULT_NETWORK}/${started.selector}`}
+      engine={started.engine}
+      network={started.network ?? DEFAULT_NETWORK}
+      selector={started.selector}
+      outcome={outcome}
+      pending={pending}
+      onPlay={() => play(started)}
+      onStartAgain={() => void start(started)}
+    />
+  ) : null;
+
+  const heading = player.state.heading;
+  const streamLabel = current
+    ? (current.title ??
+      (heading && heading !== current.selector ? heading : shortSelector(current.selector)))
+    : null;
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -208,94 +273,136 @@ export function PlayPage() {
         </Notice>
       ) : null}
 
-      <form
-        onSubmit={submit("play")}
-        aria-label="Play a stream"
-        className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4"
-      >
-        {engine && !engine.reachable ? (
-          <p className="text-sm text-warning">{engine.name} is unreachable right now.</p>
-        ) : null}
-
-        <div className="flex min-w-0 flex-col gap-1">
-          <label htmlFor={inputId} className="text-sm font-medium">
-            Stream
-          </label>
-          <input
-            ref={inputRef}
-            id={inputId}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            onBlur={() => setTouched(true)}
-            placeholder="Content id, acestream:// link, magnet or infohash"
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={showMessage && !parsed.ok}
-            aria-describedby={messageId}
-            className="w-full min-w-0 rounded-md border bg-background px-3 py-2 font-mono text-sm"
-          />
-          <p id={messageId} aria-live="polite" className="min-h-5 text-xs break-all">
-            {!showMessage ? null : parsed.ok ? (
-              <span className="text-muted-foreground">
-                {describeKind(parsed.kind)}: {DEFAULT_NETWORK}/{parsed.selector}
-              </span>
-            ) : (
-              <span className="text-destructive">{parsed.message}</span>
-            )}
-          </p>
-          {bare ? (
-            <label className="flex items-start gap-2 text-xs text-muted-foreground">
-              <input
-                type="checkbox"
-                checked={asInfohash}
-                onChange={(event) => setAsInfohash(event.target.checked)}
-                className="mt-0.5"
-              />
-              <span>
-                Treat as an infohash. A bare id is a content id; infohashes can also be written
-                ih:&lt;hash&gt;.
-              </span>
-            </label>
+      <Tabs value={tab} onValueChange={(value) => setTab(value as PlayTab)}>
+        <TabsList aria-label="Watch" className="max-w-full justify-start overflow-x-auto">
+          <TabsTrigger value="play">Play</TabsTrigger>
+          <span title={searchOffReason} className="inline-flex h-full">
+            <TabsTrigger value="search" disabled={!searchOn && tab !== "search"}>
+              Search
+            </TabsTrigger>
+          </span>
+          {current && streamLabel ? (
+            <TabsTrigger
+              value="stream"
+              data-testid="stream-tab"
+              title={current.title ? `${current.title} (${current.selector})` : current.selector}
+              className="min-w-0 max-w-56"
+            >
+              <MonitorPlay aria-hidden className="size-4" />
+              <span className="truncate">{streamLabel}</span>
+            </TabsTrigger>
           ) : null}
-        </div>
+        </TabsList>
 
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={!engine}>
-            <Play aria-hidden />
-            Play
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!engine || pending}
-            onClick={() => submit("start")()}
+        {/* Play and Search stay mounted (hidden) so their input and results survive a tab switch;
+            the stream tab mounts its player slot only while it shows. */}
+        <TabsContent
+          value="play"
+          forceMount
+          className="flex flex-col gap-4 data-[state=inactive]:hidden"
+        >
+          <form
+            onSubmit={submit}
+            aria-label="Play a stream"
+            className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4"
           >
-            <Power aria-hidden />
-            Start
-          </Button>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Play watches it here. Start warms it up on the engine with no viewer, for a player or a
-          cast later.
-        </p>
-      </form>
+            {engine && !engine.reachable ? (
+              <p className="text-sm text-warning">{engine.name} is unreachable right now.</p>
+            ) : null}
 
-      {player.state.current ? <PlayerSlot /> : null}
+            <div className="flex min-w-0 flex-col gap-1">
+              <label htmlFor={inputId} className="text-sm font-medium">
+                Stream
+              </label>
+              <input
+                ref={inputRef}
+                id={inputId}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                onBlur={() => setTouched(true)}
+                placeholder="Content id, acestream:// link, magnet or infohash"
+                autoComplete="off"
+                spellCheck={false}
+                aria-invalid={showMessage && !parsed.ok}
+                aria-describedby={messageId}
+                className="w-full min-w-0 rounded-md border bg-background px-3 py-2 font-mono text-sm"
+              />
+              <p id={messageId} aria-live="polite" className="min-h-5 text-xs break-all">
+                {!showMessage ? null : parsed.ok ? (
+                  <span className="text-muted-foreground">
+                    {describeKind(parsed.kind)}: {DEFAULT_NETWORK}/{parsed.selector}
+                  </span>
+                ) : (
+                  <span className="text-destructive">{parsed.message}</span>
+                )}
+              </p>
+              {bare ? (
+                <label className="flex items-start gap-2 text-xs text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={asInfohash}
+                    onChange={(event) => setAsInfohash(event.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    Treat as an infohash. A bare id is a content id; infohashes can also be written
+                    ih:&lt;hash&gt;.
+                  </span>
+                </label>
+              ) : null}
+            </div>
 
-      {started ? (
-        <StartPanel
-          key={`${started.engine.id}/${started.selector}`}
-          engine={started.engine}
-          network={DEFAULT_NETWORK}
-          selector={started.selector}
-          outcome={outcome}
-          pending={pending}
-          onPlay={() => play(started)}
-          onStartAgain={() => void start(started)}
-        />
-      ) : null}
+            <StreamActions
+              submit
+              engine={engine}
+              network={DEFAULT_NETWORK}
+              // Watch and Start validate on click and say why; VLC needs a valid stream.
+              selector={parsed.ok ? parsed.selector : null}
+              startDisabled={pending}
+              onAction={formAction}
+            />
+            <p className="text-xs text-muted-foreground">
+              Watch in browser plays it here, in its own tab. Start headless warms it up on the
+              engine with no viewer, for a player or a cast later. Open in VLC hands VLC the
+              engine's address.
+            </p>
+          </form>
 
-      {engine ? <SearchSection engine={engine} onPick={pickResult} /> : null}
+          {tab === "play" ? startPanel : null}
+
+          <HistoryPane
+            startPending={pending}
+            onAction={(rowEngine, entry, action) =>
+              act(
+                {
+                  engine: rowEngine,
+                  network: entry.network,
+                  selector: entry.id,
+                  title: entry.name ?? undefined,
+                },
+                action,
+              )
+            }
+          />
+        </TabsContent>
+
+        <TabsContent
+          value="search"
+          forceMount
+          className="flex flex-col gap-4 data-[state=inactive]:hidden"
+        >
+          {tab === "search" ? startPanel : null}
+          {engine ? (
+            <SearchSection
+              engine={engine}
+              startPending={pending}
+              onPick={(selector, action, title) => act({ engine, selector, title }, action)}
+            />
+          ) : null}
+        </TabsContent>
+
+        <TabsContent value="stream">{current ? <PlayerSlot /> : null}</TabsContent>
+      </Tabs>
     </div>
   );
 }

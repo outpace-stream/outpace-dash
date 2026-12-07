@@ -32,7 +32,7 @@ RUN touch server/src/main.rs server/src/lib.rs \
 
 # Files for the scratch image: a passwd/group entry for the fixed non-root user.
 FROM --platform=$BUILDPLATFORM alpine:3.23 AS rootfs
-RUN mkdir -p /rootfs/etc /rootfs/tmp \
+RUN mkdir -p /rootfs/etc /rootfs/tmp /rootfs-data/data \
     && echo 'outpace:x:10001:10001:outpace:/:/sbin/nologin' > /rootfs/etc/passwd \
     && echo 'outpace:x:10001:' > /rootfs/etc/group \
     && chmod 1777 /rootfs/tmp
@@ -42,10 +42,14 @@ LABEL org.opencontainers.image.source="https://github.com/outpace-stream/outpace
       org.opencontainers.image.description="Web dashboard for Outpace engines" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later"
 COPY --from=rootfs /rootfs/ /
+# The play history database; mount a volume here to keep it across container re-creation.
+COPY --from=rootfs --chown=10001:10001 /rootfs-data/ /
 COPY --from=server /outpace-dash /usr/local/bin/outpace-dash
 COPY LICENSE /usr/share/doc/outpace-dash/LICENSE
 # Inside the container the dashboard listens on all interfaces; publish the port deliberately.
 ENV OUTPACE_DASH_LISTEN=0.0.0.0:8080
+ENV OUTPACE_DASH_HISTORY_DB=/data/history.sqlite3
+VOLUME ["/data"]
 EXPOSE 8080/tcp
 USER 10001:10001
 HEALTHCHECK --interval=10s --timeout=5s --start-period=5s --retries=3 \

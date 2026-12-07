@@ -46,7 +46,7 @@ async function playOnPlayPage(page: Page) {
   await page.getByRole("textbox", { name: "Stream" }).fill(ID);
   await page
     .getByRole("form", { name: "Play a stream" })
-    .getByRole("button", { name: "Play", exact: true })
+    .getByRole("button", { name: "Watch in browser", exact: true })
     .click();
   await expect.poll(() => manifests.length).toBe(1);
   const video = page.getByTestId("player").locator("video");
@@ -321,7 +321,7 @@ test.describe("pop-up fallback 360px", () => {
     await page.getByRole("textbox", { name: "Stream" }).fill(ID);
     await page
       .getByRole("form", { name: "Play a stream" })
-      .getByRole("button", { name: "Play", exact: true })
+      .getByRole("button", { name: "Watch in browser", exact: true })
       .click();
     await expect(page.getByTestId("playback-fallback")).toBeVisible();
     await goToBroadcasts(page, true);

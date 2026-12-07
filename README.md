@@ -64,6 +64,7 @@ only the static `outpace-dash` binary (the web app is embedded in it), and runs 
 | `OUTPACE_DASH_MAX_PROXY_CONNECTIONS` | `256` | Most proxied requests in flight at once (1 to 65536); a playing video or an open event feed holds one for as long as it runs |
 | `OUTPACE_DASH_MAX_PROXY_CONNECTIONS_PER_CLIENT` | `32` | Most proxied requests in flight from one client address (an IPv4 address or an IPv6 /64), 1 to 65536. Behind a reverse proxy every browser shares the proxy's address, so raise it to the global cap there |
 | `OUTPACE_DASH_MAX_EVENT_SUBSCRIBERS` | `64` | Most open `/api/events` feeds at once (1 to 4096), see [Event feed](#event-feed) |
+| `OUTPACE_DASH_HISTORY_DB` | `$XDG_STATE_HOME/outpace-dash/history.sqlite3`, else `$HOME/.local/state/outpace-dash/history.sqlite3` | The play history database (SQLite), created with its directory on first start; `off` turns history off. The container image sets `/data/history.sqlite3`, see [Play history](#play-history) |
 
 Invalid values of the last five stop startup with an error.
 
@@ -133,6 +134,7 @@ Commands:
 | `GET /healthz` | `{"status":"ok","version":"<version>"}` |
 | `GET /api/engines` | the configured engines and config state, see below |
 | `GET /api/events` | the merged live event feed of every engine (Server-Sent Events), see [Event feed](#event-feed) |
+| `GET /api/history` | the streams every engine played, see [Play history](#play-history) |
 | `/e/{engine}/{route}` | the engine proxy, see [Engine proxy](#engine-proxy) |
 | `GET /assets/*` | built, content-hashed app files, cached as immutable; 404 when missing |
 | other `GET`/`HEAD` paths | a static file when one exists, else the app's `index.html` (client-side routes); paths that look like files return 404 when missing |
@@ -189,6 +191,54 @@ Other methods return 405. Unknown `/api/*` paths return 404. Every route answers
   stale engines (at most 8 at a time, 2 seconds each, 6 seconds in all), so a hung engine never
   stalls the page. Only an engine with no result yet (first request, or after a reload) makes a
   request wait, for at most the refresh deadline.
+
+## Play history
+
+The dashboard server records every stream each configured engine plays, whoever plays it (the
+dashboard, VLC, a TV or any other client), and serves it on `GET /api/history` for the Play tab.
+
+- **Recording.** The server keeps one `GET /events` subscription open per configured engine for as
+  long as it runs, separate from the browser feed, and follows config reloads (an added engine is
+  followed, a removed one dropped, a changed URL or token reconnects). A `stream_started` event
+  counts as a play. The first snapshot after each connection inserts streams already running that
+  have no row yet (they started while the dashboard was down) without changing when they were last
+  played, and later snapshots fill in the descriptor title once the engine knows it. Engines
+  without `/events` are not recorded; the server says so in its log and asks again every 5
+  minutes. Reconnects back off from 1 second to 1 minute.
+- **Engine cost.** An engine does no snapshot work while nobody subscribes to its feed. With the
+  recorder it builds one snapshot per second for as long as the dashboard runs, and the
+  subscription takes one of its 32 feed connections.
+- **Storage.** A SQLite database at `OUTPACE_DASH_HISTORY_DB` (see
+  [Configuration](#configuration)), behind a storage adapter, so other backends can be added
+  later. One row per engine and stream: playing it again moves its time and counts the play. At
+  most 1000 rows; the least recently played are dropped. Writes are batched off the feed path, and
+  a burst of more than 256 changes at once drops the excess. In the container image the database
+  lives in the `/data` volume; mount a named volume or a directory there (writable by uid 10001)
+  to keep it when the container is re-created.
+- **When it cannot open the database** (the path is not writable, or history is `off`), the
+  dashboard still runs, records nothing, logs why, and `GET /api/history` answers `503`.
+
+`GET /api/history[?engine=<id>][&limit=<n>]` lists the most recently played streams first (all
+engines unless `engine` names one; `limit` is 1 to 1000, default 200):
+
+```json
+{
+  "entries": [
+    {
+      "engine": "home",
+      "network": "ace",
+      "id": "cid:0123456789abcdef0123456789abcdef01234567",
+      "name": "Synthetic channel",
+      "last_played": 1796400000000,
+      "plays": 3
+    }
+  ]
+}
+```
+
+`last_played` is Unix milliseconds; `name` is `null` until the engine knows the title. A
+malformed query is `400 invalid_query`; history that is off or could not be opened is
+`503 history_unavailable` with the reason in `message`.
 
 ## Engine proxy
 
@@ -527,15 +577,27 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   off, predates `GET /broadcasts`, or is unreachable.
 - **Theme:** dark by default; light or "follow the system" can be picked from the sidebar footer
   or the More sheet, and is remembered in this browser.
-- **Play / Search:** paste a content id, `acestream://` link, magnet link, infohash (`ih:<hash>`,
-  or a bare hash with "Treat as an infohash") or key name, to watch on the selected engine.
-  **Play** watches the engine's native HLS (`/streams/ace/<id>.m3u8`) in the browser
-  through the proxy (or straight from the engine, see [Direct video](#direct-video)); **Start** warms the stream up with no viewer (`POST /streams/ace/<id>`, kept
-  about a minute by the engine) and follows its phase. Engines with search enabled
-  (`OUTPACE_COMPAT_ACESTREAM_SERVICES=1`, reported by `GET /engine`) also get a search box whose
-  results can be played, started or copied. A `/play?id=...` link whose engine is not
-  configured, or whose network is invalid, is not opened: the page says why and drops the
-  stream from the URL.
+- **Play / Search:** tabs for **Play**, **Search** and, while a stream is open in the browser,
+  that stream (labelled with its name). The tab is the `tab` search param (`play`, `search` or
+  `stream`); without it the open stream's tab shows, else Play. Play takes a content id,
+  `acestream://` link, magnet link, infohash (`ih:<hash>`, or a bare hash with "Treat as an
+  infohash") or key name, for the selected engine. Every stream, in the Play form, the history and
+  the search results, has three actions: **Watch in browser** plays the engine's native HLS
+  (`/streams/ace/<id>.m3u8`) through the proxy (or straight from the engine, see
+  [Direct video](#direct-video)) in the stream's own tab; **Start headless** warms the stream up
+  with no viewer (`POST /streams/ace/<id>`, kept about a minute by the engine) and follows its
+  phase; **Open in VLC** is a `vlc://` link to the engine's `public_url` (disabled without one;
+  VLC registers the handler on iOS and Android, desktop installs usually do not). Below the Play
+  form is the **History**: every stream the dashboard's engines played (see
+  [Play history](#play-history)), newest first, with its name, engine, when it was last played and
+  how often, refreshed every 10 seconds. A row of an engine no longer configured keeps its place
+  but has no actions. The **Search** tab is disabled unless the selected engine reports search on
+  (`OUTPACE_COMPAT_ACESTREAM_SERVICES=1`, reported by `GET /engine`); its results list has the
+  same size as the history (on a phone both flow with the page). Switching tabs keeps the Play
+  input and the search results; leaving the stream's tab moves the player into the pop-up, and
+  coming back docks it. A `/play?id=...` link opens the stream's tab; one whose engine is not
+  configured, or whose network is invalid, is not opened: the page says why and drops the stream
+  from the URL.
 - **Pop-up player:** playback belongs to the dashboard, not to the Play page, and one stream plays
   at a time. Leaving the Play page while a stream plays (sidebar, phone tab bar, More sheet, or
   **Pop out** in the player's header, the way out of the full-screen player on a phone) moves the

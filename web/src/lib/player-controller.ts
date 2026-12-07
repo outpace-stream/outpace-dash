@@ -29,6 +29,8 @@ export interface PlayerState {
    */
   poppedOut: boolean;
   nextToken: number;
+  /** The player's heading for the current stream (its status title once known), for the stream tab. */
+  heading: string | null;
 }
 
 export type PlayerAction =
@@ -37,7 +39,8 @@ export type PlayerAction =
   | { type: "slot"; element: HTMLElement }
   | { type: "unslot"; element: HTMLElement }
   | { type: "popOut" }
-  | { type: "dock" };
+  | { type: "dock" }
+  | { type: "heading"; token: number; heading: string };
 
 export type PlayerMode = "none" | "inline" | "popup";
 
@@ -46,6 +49,7 @@ export const initialPlayerState: PlayerState = {
   slot: null,
   poppedOut: false,
   nextToken: 1,
+  heading: null,
 };
 
 export function sameStream(a: PlayRequest, b: PlayRequest): boolean {
@@ -69,10 +73,11 @@ export function playerReducer(state: PlayerState, action: PlayerAction): PlayerS
         current: { ...action.request, token: state.nextToken },
         nextToken: state.nextToken + 1,
         poppedOut: false,
+        heading: null,
       };
     }
     case "close":
-      return { ...state, current: null, poppedOut: false };
+      return { ...state, current: null, poppedOut: false, heading: null };
     case "slot":
       return state.slot === action.element ? state : { ...state, slot: action.element };
     case "unslot":
@@ -81,6 +86,10 @@ export function playerReducer(state: PlayerState, action: PlayerAction): PlayerS
       return state.current ? { ...state, poppedOut: true } : state;
     case "dock":
       return { ...state, poppedOut: false };
+    case "heading":
+      return state.current?.token === action.token && state.heading !== action.heading
+        ? { ...state, heading: action.heading }
+        : state;
   }
 }
 

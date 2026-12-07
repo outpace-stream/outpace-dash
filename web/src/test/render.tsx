@@ -7,11 +7,13 @@ import { App } from "@/App";
 import { withSavedScope } from "@/lib/scope";
 import { mockAnswer } from "@/mock/answer";
 import { mockEngines } from "@/mock/engines";
+import { mockHistory } from "@/mock/history";
 import { createAppRouter } from "@/router";
 
 export interface FakeApi {
   health?: () => Response;
   engines?: () => Response;
+  history?: () => Response;
   /** Engine routes behind the proxy; return undefined to fall back to the mock engines. */
   engine?: (method: string, url: string, body?: string) => Response | undefined;
 }
@@ -44,6 +46,9 @@ export function stubApi(api: FakeApi = {}) {
     }
     if (url.startsWith("/api/engines")) {
       return api.engines?.() ?? Response.json(mockEngines);
+    }
+    if (url.startsWith("/api/history")) {
+      return api.history?.() ?? Response.json(mockHistory());
     }
     return new Response("not found", { status: 404 });
   });

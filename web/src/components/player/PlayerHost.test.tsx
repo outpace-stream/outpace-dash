@@ -38,7 +38,7 @@ async function playInline() {
   fireEvent.change(input, { target: { value: ID } });
   fireEvent.click(
     within(screen.getByRole("form", { name: "Play a stream" })).getByRole("button", {
-      name: "Play",
+      name: "Watch in browser",
     }),
   );
   await waitFor(() => expect(FakeHls.instances).toHaveLength(1));
@@ -119,7 +119,7 @@ describe("shared player", () => {
     fireEvent.change(input, { target: { value: ID } });
     fireEvent.click(
       within(screen.getByRole("form", { name: "Play a stream" })).getByRole("button", {
-        name: "Play",
+        name: "Watch in browser",
       }),
     );
     await waitFor(() => expect(screen.getByTestId("player-slot")).toContainElement(video));
@@ -216,7 +216,7 @@ describe("shared player", () => {
     fireEvent.change(input, { target: { value: `ih:${ID}` } });
     fireEvent.click(
       within(screen.getByRole("form", { name: "Play a stream" })).getByRole("button", {
-        name: "Play",
+        name: "Watch in browser",
       }),
     );
     await waitFor(() => expect(FakeHls.instances).toHaveLength(2));

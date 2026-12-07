@@ -8,7 +8,13 @@ import { type ScopeSearch, validateScopeSearch } from "@/lib/scope";
 export interface PlaySearch extends ScopeSearch {
   id?: string;
   network?: string;
+  /** The Watch tab: Play (with history), Search, or the stream open in the browser. */
+  tab?: PlayTab;
 }
+
+export type PlayTab = "play" | "search" | "stream";
+
+const TABS: readonly PlayTab[] = ["play", "search", "stream"];
 
 const NETWORK_PATTERN = /^[a-z0-9_-]{1,32}$/;
 
@@ -24,6 +30,7 @@ function isSelector(value: unknown): value is string {
 
 export function validatePlaySearch(search: Record<string, unknown>): PlaySearch {
   const result: PlaySearch = validateScopeSearch(search);
+  if (TABS.includes(search.tab as PlayTab)) result.tab = search.tab as PlayTab;
   if (isSelector(search.id)) {
     result.id = search.id;
     // Kept even when malformed (but bounded), so the page can say why it did not open the link
