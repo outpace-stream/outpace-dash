@@ -776,7 +776,7 @@ OUTPACE_MEDIA_CORS_ORIGINS=https://dash.example.com
 
 There is no authentication yet. Anyone who can reach the dashboard can control every
 configured engine through the proxy: stop streams, start broadcasts, cast, and see viewer
-addresses. They cannot add engines or change where the dashboard connects. Keep it on loopback
+addresses. They can also remove the dashboard's play history. They cannot add engines or change where the dashboard connects. Keep it on loopback
 or a trusted network.
 
 The dashboard protects itself against other web pages open in the same browser:
@@ -792,8 +792,8 @@ The dashboard protects itself against other web pages open in the same browser:
   DNS resolver; on networks you do not trust, set `OUTPACE_DASH_HOST_CHECK=strict` and list your
   names explicitly. These are the same rules as the engine's `OUTPACE_ALLOWED_HOSTS` and
   `OUTPACE_HOST_CHECK`.
-- **Cross-site requests.** Proxied `POST`, `PUT` and `DELETE` requests must come from the
-  dashboard's own origin (see [Engine proxy](#engine-proxy)). The engine's own cross-site check
+- **Cross-site requests.** Proxied `POST`, `PUT` and `DELETE` requests, and `DELETE
+  /api/history`, must come from the dashboard's own origin (see [Engine proxy](#engine-proxy)). The engine's own cross-site check
   cannot help here, because the proxy does not forward `Origin`.
 - **No open proxy.** Only configured engines, only native engine routes, never a redirect to
   another host. Engine URLs with `.`, `..`, empty or encoded-dot segments in their path are

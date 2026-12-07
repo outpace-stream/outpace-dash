@@ -19,6 +19,7 @@ import {
   HistoryError,
   type HistoryRemoval,
   useHistory,
+  useHistoryCount,
   useRemoveHistory,
 } from "@/lib/play-history";
 import { useEngineScope } from "@/lib/scope";
@@ -49,6 +50,8 @@ export function HistoryPane({
   const selectedCount = selected
     ? (history.data?.filter((entry) => entry.engine === selected.id).length ?? 0)
     : 0;
+
+  const count = useHistoryCount(selected?.id ?? null, confirming);
 
   const run = (removal: HistoryRemoval, what: string) => {
     setFailed(null);
@@ -85,9 +88,13 @@ export function HistoryPane({
           <AlertDialogHeader>
             <AlertDialogTitle>Clear the history of {selected?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              This removes {plural(selectedCount)} that {selected?.name} played from the dashboard's
-              history. Other engines keep theirs; streams still running are listed again when the
-              dashboard next reconnects to the engine.
+              {count.data !== undefined
+                ? `This removes ${plural(count.data)} that ${selected?.name} played from the dashboard's history.`
+                : count.isError
+                  ? `This removes every entry that ${selected?.name} played from the dashboard's history.`
+                  : "Counting the entries…"}{" "}
+              Other engines keep theirs; streams still running are listed again when the dashboard
+              next reconnects to the engine.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -95,12 +102,13 @@ export function HistoryPane({
             <Button
               type="button"
               variant="destructive"
+              disabled={count.isPending}
               onClick={() => {
                 setConfirming(false);
                 if (selected) run({ engine: selected.id }, `the history of ${selected.name}`);
               }}
             >
-              Clear {plural(selectedCount)}
+              {count.data !== undefined ? `Clear ${plural(count.data)}` : "Clear history"}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

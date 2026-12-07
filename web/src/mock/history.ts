@@ -24,14 +24,17 @@ export function mockHistorySession(cookie: string): string {
   return /(?:^|;\s*)outpace-dash-mock-history=([^;]+)/.exec(cookie)?.[1] ?? "";
 }
 
-/** The history as `session` sees it. */
-export function mockHistoryFor(session: string, now = Date.now()) {
+/** The history as `session` sees it, of one engine when `url` has `engine`. */
+export function mockHistoryFor(session: string, url = "/api/history", now = Date.now()) {
   const removed = removals.get(session);
-  const { entries } = mockHistory(now);
+  const engine = new URL(url, "http://mock.invalid").searchParams.get("engine");
   return {
-    entries: removed
-      ? entries.filter((e) => !removed.has(entryKey(e)) && !removed.has(e.engine))
-      : entries,
+    entries: mockHistory(now).entries.filter(
+      (e) =>
+        (engine === null || e.engine === engine) &&
+        !removed?.has(entryKey(e)) &&
+        !removed?.has(e.engine),
+    ),
   };
 }
 
@@ -44,7 +47,7 @@ export function mockHistoryDelete(session: string, url: string): { status: numbe
   if (!engine) {
     return { status: 400, body: { error: "invalid_query", message: "engine is required" } };
   }
-  const visible = mockHistoryFor(session).entries.filter(
+  const visible = mockHistoryFor(session, url).entries.filter(
     (e) =>
       e.engine === engine && (id === null || (e.id === id && (!network || e.network === network))),
   );

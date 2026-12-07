@@ -281,9 +281,14 @@ describe("Play page", () => {
           return new Response(null, { status: 204 });
         }
         const body = mockHistory();
-        return Response.json(
-          cleared ? { entries: body.entries.filter((e) => e.engine !== "home") } : body,
-        );
+        if (cleared)
+          return Response.json({ entries: body.entries.filter((e) => e.engine !== "home") });
+        // The pane's list is capped across engines; the engine's own full list is longer.
+        if (url === "/api/history?engine=home&limit=1000") {
+          const home = body.entries.filter((e) => e.engine === "home");
+          return Response.json({ entries: [...home, ...home, { ...home[0], id: "ih:more" }] });
+        }
+        return Response.json(body);
       },
     });
     renderApp("/play?engine=home");
@@ -293,8 +298,10 @@ describe("Play page", () => {
     const dialog = await screen.findByRole("alertdialog", {
       name: "Clear the history of Home server?",
     });
-    expect(within(dialog).getByText(/This removes 2 entries that Home server/)).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Clear 2 entries" }));
+    expect(
+      await within(dialog).findByText(/This removes 5 entries that Home server/),
+    ).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Clear 5 entries" }));
     await waitFor(() => expect(within(history).getAllByTestId("history-row")).toHaveLength(1));
     expect(deletes).toEqual(["/api/history?engine=home"]);
     // Nothing of home is left, so there is nothing to clear.

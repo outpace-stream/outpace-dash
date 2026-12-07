@@ -58,7 +58,7 @@ export function mockApi(): Plugin {
         : path === "/api/history"
           ? method === "DELETE"
             ? mockHistoryDelete(historySession(), url)
-            : { status: 200, body: mockHistoryFor(historySession()) }
+            : { status: 200, body: mockHistoryFor(historySession(), url) }
           : path === "/api/geoip"
             ? { status: 200, body: mockGeoip(url) }
             : path === "/healthz"
