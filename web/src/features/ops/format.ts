@@ -53,13 +53,6 @@ export function formatBytes(bytes: number | null): string {
   return unit === 0 ? `${value} ${BYTE_UNITS[0]}` : `${value.toFixed(1)} ${BYTE_UNITS[unit]}`;
 }
 
-/** Plain value for read-only config tables. */
-export function formatValue(value: string | number | boolean | null): string {
-  if (value === null) return "not set";
-  if (typeof value === "boolean") return value ? "yes" : "no";
-  return String(value);
-}
-
 const ACRONYMS = new Set(["http", "rtmp", "srt", "hls", "ts", "dht", "vod"]);
 
 /** `snake_case` keys as words: `max_inbound_peers` becomes `Max inbound peers`. */

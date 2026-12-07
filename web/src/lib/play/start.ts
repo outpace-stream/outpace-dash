@@ -10,7 +10,7 @@ export interface StreamTarget {
   selector: string;
   /** Provider network; the default one unless a link named another. */
   network?: string;
-  /** A name for the player's header and the stream tab, when one is known. */
+  /** A name for the player's header and the Now playing entry, when one is known. */
   title?: string;
 }
 

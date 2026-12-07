@@ -33,6 +33,14 @@ const formButton = (page: Page, name: string) =>
   page.getByRole("form", { name: "Play a stream" }).getByRole("button", { name, exact: true });
 
 for (const viewport of viewports) {
+  const phone = viewport.width < 640;
+  /** The section navigation shown at this width: the phone tab bar or the sidebar. */
+  const nav = (page: Page) => page.getByRole("navigation", { name: phone ? "Tabs" : "Sections" });
+  /** The Now playing entry: in the sidebar, or in the More sheet on a phone. */
+  const openNowPlaying = async (page: Page) => {
+    if (phone) await nav(page).getByRole("button", { name: "More" }).click();
+    await page.getByTestId("now-playing").filter({ visible: true }).click();
+  };
   test.describe(`play ${viewport.name} ${viewport.width}px`, () => {
     test.use({ viewport: { width: viewport.width, height: viewport.height } });
 
@@ -117,7 +125,7 @@ for (const viewport of viewports) {
       await expectNoHorizontalOverflow(page);
     });
 
-    test("search lists results with actions and watches in Play", async ({ page }) => {
+    test("search lists results with actions and watches on Now playing", async ({ page }) => {
       await page.goto("/search?engine=home");
       await page.getByRole("searchbox", { name: "Search stream names" }).fill("synthetic");
       await page.getByRole("button", { name: "Search", exact: true }).click();
@@ -135,10 +143,11 @@ for (const viewport of viewports) {
         .first()
         .getByRole("button", { name: /^Watch in browser/ })
         .click();
-      await expect(page).toHaveURL(/\/play\?engine=home&tab=stream$/);
+      await expect(page).toHaveURL(/\/watch\?engine=home$/);
       await expect(page.getByTestId("player-slot").getByTestId("player")).toBeVisible();
-      await expect(page.getByTestId("stream-tab")).toHaveText("Synthetic Demo Channel 1");
+      await expect(page.getByTestId("watch-title")).toHaveText("Synthetic Demo Channel 1");
       await expect(page.getByRole("region", { name: "Pop-up player" })).toBeHidden();
+      await expectNoHorizontalOverflow(page);
     });
 
     test("the navigation has separate Play and Search entries", async ({ page }) => {
@@ -172,28 +181,31 @@ for (const viewport of viewports) {
       }
     });
 
-    test("leaving the stream's tab pops the player out, coming back docks it", async ({ page }) => {
+    test("leaving Now playing pops the player out, its entry docks it again", async ({ page }) => {
       await page.goto("/play?engine=home");
+      await expect(page.getByRole("tablist")).toHaveCount(0);
+      await expect(page.getByTestId("now-playing")).toHaveCount(0);
       await streamInput(page).fill(ID);
       await formButton(page, "Watch in browser").click();
+      await expect(page).toHaveURL(/\/watch\?engine=home$/);
       const popup = page.getByRole("region", { name: "Pop-up player" });
       await expect(page.getByTestId("player-slot").getByTestId("player")).toBeVisible();
-      if (viewport.width < 640) {
+      if (phone) {
         // The inline player covers the phone screen: Pop out first.
         await page.getByRole("button", { name: "Pop out player" }).click();
-        await expect(popup).toBeVisible();
-        return;
       }
-      await page.getByRole("tab", { name: "Play" }).click();
+      await nav(page).getByRole("link", { name: "Play", exact: true }).click();
+      await expect(streamInput(page)).toBeVisible();
       await expect(popup).toBeVisible();
       await expect(page.getByTestId("player-slot")).toHaveCount(0);
       await expectNoHorizontalOverflow(page);
-      await page.getByTestId("stream-tab").click();
+      await openNowPlaying(page);
+      await expect(page).toHaveURL(/\/watch\?engine=home$/);
       await expect(page.getByTestId("player-slot").getByTestId("player")).toBeVisible();
       await expect(popup).toBeHidden();
     });
 
-    test("Pop out on the stream's tab leaves a way back, and Close focuses the input", async ({
+    test("Pop out on Now playing leaves a way back, and Close returns to Play", async ({
       page,
     }) => {
       await page.goto("/play?engine=home");
@@ -210,32 +222,43 @@ for (const viewport of viewports) {
       await expect(placeholder).toBeHidden();
       await page.getByRole("button", { name: "Close player" }).click();
       await expect(page.getByTestId("player")).toBeHidden();
+      await expect(page).toHaveURL(/\/play\?engine=home$/);
       await expect(streamInput(page)).toBeVisible();
       await expect(streamInput(page)).toBeFocused();
+      // The Now playing entry goes with the player.
+      await expect(page.getByTestId("now-playing")).toHaveCount(0);
     });
 
-    test("coming back with the player in the pop-up shows Play", async ({ page }) => {
+    test("the Now playing entry names the stream and marks its page", async ({ page }) => {
+      const long = `A synthetic stream with a very long name ${"that keeps going ".repeat(8)}`;
+      // The engine's status names the stream; a long name is truncated in the entry.
+      await page.route(
+        (url) => url.pathname === `/e/home/streams/ace/cid:${ID}/status`,
+        (route) =>
+          route.fulfill({
+            json: {
+              network: "ace",
+              id: `cid:${ID}`,
+              phase: "buffering",
+              peers: 0,
+              metadata: { title: long },
+            },
+          }),
+      );
       await page.goto("/play?engine=home");
       await streamInput(page).fill(ID);
       await formButton(page, "Watch in browser").click();
       await expect(page.getByTestId("player-slot").getByTestId("player")).toBeVisible();
-      if (viewport.width < 640) await page.getByRole("button", { name: "Pop out player" }).click();
-      const nav =
-        viewport.width < 640
-          ? page.getByRole("navigation", { name: "Tabs" })
-          : page.getByRole("navigation", { name: "Sections" });
-      await nav.getByRole("link", { name: /^Broadcast/ }).click();
-      await expect(page).toHaveURL(/\/broadcasts/);
-      await nav.getByRole("link", { name: /^Play/ }).click();
-      await expect(page.getByRole("region", { name: "Pop-up player" })).toBeVisible();
-      await expect(page.getByRole("tab", { name: "Play" })).toHaveAttribute(
-        "aria-selected",
-        "true",
-      );
-      await expect(streamInput(page)).toBeVisible();
+      if (phone) {
+        await page.getByRole("button", { name: "Pop out player" }).click();
+        await nav(page).getByRole("button", { name: "More" }).click();
+      }
+      const entry = page.getByTestId("now-playing").filter({ visible: true });
+      await expect(entry).toHaveAttribute("title", `${long} (cid:${ID})`);
+      await expect(entry).toHaveAttribute("aria-current", "page");
       await expectNoHorizontalOverflow(page);
-      await page.getByTestId("stream-tab").click();
-      await expect(page.getByTestId("player-slot").getByTestId("player")).toBeVisible();
+      const rect = await entry.boundingBox();
+      expect(rect && rect.x + rect.width).toBeLessThanOrEqual(viewport.width);
     });
 
     test("an engine without search disables its entry", async ({ page }) => {

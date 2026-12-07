@@ -197,14 +197,21 @@ describe("Network", () => {
 });
 
 describe("Engine", () => {
-  it("shows version, sessions, features and config", async () => {
+  it("shows version, sessions and features, and leaves configuration to Settings", async () => {
     renderApp("/engine?engine=home");
     await screen.findAllByText("1.5.0");
     expect(screen.getByText("of 8")).toBeInTheDocument();
     await screen.findByText("healthy");
     const features = screen.getByTestId("engine-features");
     expect(within(features).getByText("support sources")).toBeInTheDocument();
-    expect(screen.getByText("Seed store bytes").nextSibling?.textContent).toBe("128.0 MiB");
+    expect(features.querySelector('[data-feature="timeshift"]')).toHaveAttribute(
+      "data-on",
+      "false",
+    );
+    expect(screen.queryByText("Configuration (read-only)")).toBeNull();
+    expect(
+      within(screen.getByRole("main")).getByRole("link", { name: "Settings" }),
+    ).toHaveAttribute("href", expect.stringMatching(/^\/settings/));
   });
 
   it("hints when direct video is configured but the engine allows no origin", async () => {

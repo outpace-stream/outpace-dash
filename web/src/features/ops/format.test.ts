@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatBytes, formatDuration, formatRelative, formatValue, humanizeKey } from "./format";
+import { formatBytes, formatDuration, formatRelative, humanizeKey } from "./format";
 
 const NOW = 1_764_900_000_000;
 const now = NOW / 1000;
@@ -41,11 +41,8 @@ describe("formatBytes", () => {
   });
 });
 
-describe("formatValue and humanizeKey", () => {
-  it("formats config scalars", () => {
-    expect(formatValue(true)).toBe("yes");
-    expect(formatValue(null)).toBe("not set");
-    expect(formatValue(8)).toBe("8");
+describe("humanizeKey", () => {
+  it("turns keys into words", () => {
     expect(humanizeKey("max_inbound_peers")).toBe("Max inbound peers");
     expect(humanizeKey("audio_normalization.hls")).toBe("Audio normalization HLS");
     expect(humanizeKey("segment_duration_ms")).toBe("Segment duration ms");

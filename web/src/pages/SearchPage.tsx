@@ -53,7 +53,7 @@ function SearchSection({
 
 /**
  * Stream-name search on the selected engine. Start headless follows the start here; Watch in
- * browser opens the stream in the Play page's stream tab.
+ * browser opens the stream on the Now playing page.
  */
 export function SearchPage() {
   const { engine } = useEngineScope();
@@ -63,9 +63,9 @@ export function SearchPage() {
   // Fetch the shared player's chunk while the viewer searches, so Watch does not wait for it.
   useEffect(() => {
     void import("@/components/player/PlayerHost");
-    // Watch lands on Play; with its chunk loaded the player docks there at once instead of
-    // showing as the pop-up over this page first.
-    void import("@/pages/PlayPage");
+    // Watch lands on the Now playing page; with its chunk loaded the player docks there at once
+    // instead of showing as the pop-up over this page first.
+    void import("@/pages/WatchPage");
   }, []);
 
   const watch = (target: StreamTarget) => {
@@ -77,13 +77,11 @@ export function SearchPage() {
         selector: target.selector,
         title: target.title,
       },
-      // Closing the player on the Play page hands focus to its stream input.
+      // Closing the player (from the pop-up on Play, or on the Now playing page, which then
+      // goes to Play) hands focus to the Play page's stream input.
       { returnFocus: () => document.getElementById(PLAY_INPUT_ID) },
     );
-    void navigate({
-      to: "/play",
-      search: (prev) => ({ engine: prev.engine, tab: "stream" as const }),
-    });
+    void navigate({ to: "/watch" });
   };
 
   const act = (target: StreamTarget, action: StreamAction) => {

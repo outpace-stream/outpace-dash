@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Brand } from "@/components/shell/Brand";
 import { EngineSwitcher } from "@/components/shell/EngineSwitcher";
 import { FeedStatus } from "@/components/shell/FeedStatus";
+import { NowPlayingEntry } from "@/components/shell/NowPlaying";
 import { SectionNav } from "@/components/shell/SectionNav";
 import { ServerStatus } from "@/components/shell/ServerStatus";
 import { ThemeSegmented } from "@/components/shell/ThemeToggle";
@@ -39,9 +40,10 @@ export function PhoneTabBar() {
   const tabs = sections.filter((section) => section.phoneTab);
   const more = sections.filter((section) => !section.phoneTab);
   const availability = useSectionAvailability();
-  const moreActive = more.some(
-    (section) => pathname === section.path || pathname.startsWith(`${section.path}/`),
-  );
+  // The Now playing page is reached from the More sheet, so More lights up there too.
+  const moreActive =
+    pathname === "/watch" ||
+    more.some((section) => pathname === section.path || pathname.startsWith(`${section.path}/`));
 
   return (
     <nav
@@ -98,6 +100,7 @@ export function PhoneTabBar() {
             <SheetTitle>More</SheetTitle>
             <SheetDescription className="sr-only">Other sections and preferences</SheetDescription>
           </SheetHeader>
+          <NowPlayingEntry onNavigate={() => setMoreOpen(false)} className="px-2" />
           <SectionNav
             label="More sections"
             include={(section) => !section.phoneTab}

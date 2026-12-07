@@ -6,8 +6,10 @@ engines.
 **Status: early.** This release serves the app shell (navigation, engine switcher, theme), a
 health route, the configured engine list with reachability, the engine proxy the app talks to
 engines through, the Overview (traffic totals and one table of played streams and broadcasts),
-Broadcasts, Play with an in-browser player, Search, and the Support sources, Origin HLS, Network & peers, Engine and Cast devices pages. Engine settings
-arrive in an upcoming release (tracked in outpace-stream/outpace-engine#696).
+Broadcasts, Play with an in-browser player, Search, and the Support sources, Origin HLS, Network
+& peers, Engine and Cast devices pages, and a read-only Settings page for engine properties.
+Changing engine settings from the dashboard arrives in an upcoming release (tracked in
+outpace-stream/outpace-engine#696).
 
 ## Run with Docker Compose
 
@@ -197,7 +199,7 @@ Other methods return 405. Unknown `/api/*` paths return 404. Every route answers
 ## Play history
 
 The dashboard server records every stream each configured engine plays, whoever plays it (the
-dashboard, VLC, a TV or any other client), and serves it on `GET /api/history` for the Play tab.
+dashboard, VLC, a TV or any other client), and serves it on `GET /api/history` for the Play page.
 
 - **Recording.** The server keeps one `GET /events` subscription open per configured engine for as
   long as it runs, separate from the browser feed, and follows config reloads (an added engine is
@@ -283,7 +285,7 @@ names on a private network.
   anywhere else.
 - **Routes:** only the engine's native prefixes: `/streams`, `/vod`, `/search`, `/support`,
   `/broadcast`, `/broadcasts`, `/cast`, `/origin-hls`, `/networks`, `/network-policy`,
-  `/engine`, `/events`, `/healthz` and `/metrics`. Everything else, including the AceStream
+  `/engine`, `/properties`, `/events`, `/healthz` and `/metrics`. Everything else, including the AceStream
   compatibility routes (`/ace/*`, `/server/api`, `/webui/*`), is 404 `route_not_proxied`.
   Paths with `.` or `..` segments (also as `%2e`, or next to an encoded slash as in `..%2F`),
   backslashes or `//` are 400 `invalid_path`.
@@ -468,15 +470,20 @@ it when the dashboard server follows that engine through the engine's own `/even
 
 The development mock (`OUTPACE_DASH_MOCK=1`) serves a moving feed on `/api/events`: `home` is
 followed live (a snapshot and the requested streams' detail every second), `nas` is polled and
-`office` is unreachable. With the cookie `outpace-dash-mock-feed=idle` every message repeats its
+`office` is unreachable. For Settings, `home` answers `GET /properties` and `nas` predates it
+(404), so it shows the configuration summary instead. With the cookie `outpace-dash-mock-feed=idle` every message repeats its
 first data exactly, like an engine where nothing changes (the end-to-end tests use it).
 
 ## Using the dashboard
 
 - **Sections:** grouped as **Watch** (Overview, Play, Search, Cast devices, Origin HLS),
   **Broadcast & seed** (Broadcasts, Support sources) and **System** (Network & peers, Engine,
-  Settings · Engines). On a phone, Overview, Play, Search and Broadcast are in the bottom tab bar and the
-  rest are under More, in the same groups. Settings · Engines is a placeholder in this release.
+  Settings). On a phone, Overview, Play, Search and Broadcast are in the bottom tab bar and the
+  rest are under More, in the same groups.
+  While a stream plays in the browser, a **Now playing** entry with its name (truncated; the full
+  name and id on hover) sits at the bottom of the sidebar, above the server status, and at the
+  top of the More sheet on a phone. It opens the stream's own page, `/watch`, and goes away when
+  the player closes.
   An entry is disabled, with the setting that turns it on, when the selected engine's
   `GET /engine` summary reports its feature off: Search (`search`,
   `OUTPACE_COMPAT_ACESTREAM_SERVICES=1`), Broadcasts (`broadcasts`), Support sources
@@ -545,8 +552,8 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   dropped entries and keeps the newest 500 in the browser. Both tabs refresh every 2 seconds while open and the
   browser tab is visible, and back off (up to 30 seconds) while the engine fails to answer. An
   engine older than either route shows "Not available on this engine version". Kill force-stops a stream on its engine after a confirmation. Play
-  opens the Play page with the player on that stream and engine (a link,
-  `/play?engine=<id>&network=<network>&id=<stream id>`). Cast opens a picker with the renderers
+  opens the Now playing page with the player on that stream and engine (a link,
+  `/watch?engine=<id>&network=<network>&id=<stream id>`). Cast opens a picker with the renderers
   of the stream's engine (see Cast devices); it is left out for engines that report casting off.
   The Charts tab draws the selected stream's last 10 minutes: download and upload (bits per
   second), peers connected and served, the server-side buffer, and how far it is behind live, one
@@ -580,7 +587,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
     networks, listen addresses (with copy buttons), inbound reachability, port mapping state and
     DHT health, with relative times such as "3 min ago".
   - **Engine:** version, health, uptime, platform, sessions against the admission limit, memory
-    counters, enabled features and the read-only configuration summary.
+    counters and an on/off list of the engine's features. Its configuration is under Settings.
   - **Cast devices:** the DLNA/UPnP renderers each engine found on its own network
     (`GET /cast/targets`, needs `OUTPACE_ENABLE_CAST=1` on the engine), with their transport
     state and the stream each one is casting. Each renderer's status refreshes every 5 seconds;
@@ -594,6 +601,21 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
     never fetch through the dashboard and need to reach the engine's `OUTPACE_BIND` address
     (a loopback bind fails with an explanation). Engines that report casting off, or predate it,
     show a notice instead.
+- **Settings** (`/settings`): the selected engine's runtime properties, read-only for now, from
+  `GET /properties?meta=true&layers=true` (Outpace engines with runtime properties,
+  outpace-stream/outpace-engine#760). Properties are grouped by top-level scope (`engine`,
+  `http`, `stream`, `peer`, ...): a list with counts beside the page on wide screens, a select on
+  phones (`?group=<scope>` links straight to one). The filter matches the property path, its
+  `OUTPACE_*` variable and its description; **Changed only** hides properties still at their
+  built-in default. Each row shows the value formatted by type and unit (byte sizes, durations,
+  on/off; secrets only as Set or Not set), where it comes from (`default`, `image` for the image
+  defaults file, `file`, `env`, `cli` or `api`) and when a change would apply (`live`, `reload`
+  or `restart`). Expanding a row shows its description, default, variable, type, and the value
+  each layer sets, with the one in effect highlighted. The config file path and revision are
+  shown above the list. Engines without `/properties` (404, older releases) show their
+  `GET /engine` configuration summary in the same rows instead.
+  The **Engines** group under Dashboard lists the engines from the dashboard's own config file
+  with their reachability, version and public URL, and reports an invalid config file.
 - **Engine:** the dashboard shows one engine at a time. The switcher at the bottom of the
   sidebar, next to the theme button (top bar on a phone), lists the configured engines with a
   reachability dot and version. The engine is part of the URL (`/streams?engine=home`, using the
@@ -630,41 +652,44 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   off, predates `GET /broadcasts`, or is unreachable.
 - **Theme:** dark by default; light or "follow the system" can be picked from the sidebar footer
   or the More sheet, and is remembered in this browser.
-- **Play:** tabs for **Play** and, while a stream is open in the browser, that stream (labelled
-  with its name). The tab is the `tab` search param (`play` or `stream`); without it the open
-  stream's tab shows, else Play. Play takes a content id,
-  `acestream://` link, magnet link, infohash (`ih:<hash>`, or a bare hash with "Treat as an
+- **Play** (`/play`): the stream input, its actions and the history, with no tabs. Play takes a
+  content id, `acestream://` link, magnet link, infohash (`ih:<hash>`, or a bare hash with "Treat as an
   infohash") or key name, for the selected engine. Every stream, in the Play form, the history and
   the search results, has three actions: **Watch in browser** plays the engine's native HLS
   (`/streams/ace/<id>.m3u8`) through the proxy (or straight from the engine, see
-  [Direct video](#direct-video)) in the stream's own tab; **Start headless** warms the stream up
+  [Direct video](#direct-video)) on the Now playing page; **Start headless** warms the stream up
   with no viewer (`POST /streams/ace/<id>`, kept about a minute by the engine) and follows its
   phase; **Open in VLC** is a `vlc://` link to the engine's `public_url` (disabled without one;
   VLC registers the handler on iOS and Android, desktop installs usually do not). Below the Play
   form is the **History**: every stream the dashboard's engines played (see
   [Play history](#play-history)), newest first, with its name, engine, when it was last played and
   how often, refreshed every 10 seconds. A row of an engine no longer configured keeps its place
-  but has no actions. Switching tabs keeps the Play input; leaving the stream's tab moves the
-  player into the pop-up, and coming back docks it. A `/play?id=...` link opens the stream's tab; one whose engine is not
-  configured, or whose network is invalid, is not opened: the page says why and drops the stream
-  from the URL.
+  but has no actions.
+- **Now playing** (`/watch`): the stream playing in the browser, with its name, its engine and the
+  docked player. Every Watch in browser (Play, its history, Search, the Overview's Play)
+  opens it. Leaving it moves the player into the pop-up; coming back (the Now playing entry, or
+  **Expand**) docks it again. Closing the player here goes back to Play with focus on its stream
+  input. A `/watch?id=...` link opens that stream; one whose engine is not configured, or whose
+  network is invalid, is not opened: the page says why and drops the stream from the URL. With
+  nothing playing, the page says so and links to Play. Old `/play?tab=...` and `/play?id=...`
+  links are not redirected.
 - **Search** (`/search`): stream names from the AceStream search service, through the selected
   engine (`GET /search`). Its entry is disabled unless the engine reports search on
   (`OUTPACE_COMPAT_ACESTREAM_SERVICES=1`, reported by `GET /engine`), and the page says so when
   opened anyway. Every result has the same three actions as Play: **Watch in browser** opens the
-  stream in the Play page's stream tab (on the same engine), **Start headless** follows the start
+  stream on the Now playing page (on the same engine), **Start headless** follows the start
   on the Search page, and **Open in VLC**. The results list has the same size as the Play history
   (on a phone both flow with the page).
-- **Pop-up player:** playback belongs to the dashboard, not to the Play page, and one stream plays
-  at a time. Leaving the Play page while a stream plays (sidebar, phone tab bar, More sheet, or
+- **Pop-up player:** playback belongs to the dashboard, not to a page, and one stream plays
+  at a time. Leaving the Now playing page while a stream plays (sidebar, phone tab bar, More sheet, or
   **Pop out** in the player's header, the way out of the full-screen player on a phone) moves the
   player into a floating pop-up that keeps playing without reloading. Drag it by its title bar
   (or focus the title bar and use the arrow keys): it stays inside the window, never covers the
   phone tab bar, snaps to the nearest corner and remembers that corner for the browser tab
-  session. Coming back to the Play page through the navigation keeps the pop-up; **Expand**, a
-  Play link from the Overview or a new Play docks it again. On touch screens its buttons
-  are 44 px targets. Its buttons: **Expand** (back to the Play page, docked), mute, fullscreen, **Stop
-  stream** (asks first, then force-stops the stream on its engine like the Streams Kill action)
+  session. Coming back to the Now playing page (its navigation entry, **Expand**, a Play link from
+  the Overview or a new Watch in browser) docks it again. On touch screens its buttons
+  are 44 px targets. Its buttons: **Expand** (back to the Now playing page, docked), mute, fullscreen, **Stop
+  stream** (asks first, then force-stops the stream on its engine like the Overview's Kill action)
   and **Close** (stops playing here only; the engine keeps the stream). Escape moves focus from
   the pop-up back to the page.
 - **Browser playback limits:** the engine's HLS keeps the source codecs, and most browsers cannot

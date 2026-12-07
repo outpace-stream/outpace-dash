@@ -10,6 +10,7 @@ const viewports = [
 const routes = [
   "/overview",
   "/play",
+  "/watch",
   "/search",
   "/broadcasts",
   "/support",
@@ -17,7 +18,8 @@ const routes = [
   "/origin-hls",
   "/network",
   "/engine",
-  "/settings/engines",
+  "/settings",
+  "/settings?group=dashboard",
 ];
 
 /**
@@ -326,7 +328,7 @@ test.describe("desktop", () => {
   });
 });
 
-test.describe("streams monitor", () => {
+test.describe("overview monitor", () => {
   for (const viewport of [...viewports, { name: "tablet", width: 1024, height: 768 }]) {
     test(`fits with live data at ${viewport.width}px`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });

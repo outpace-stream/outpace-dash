@@ -64,12 +64,11 @@ export async function fetchHistory(signal?: AbortSignal): Promise<HistoryEntry[]
   return parseHistory(await response.json());
 }
 
-/** The history, refreshed while `enabled` (the list is on screen). */
-export function useHistory(enabled = true) {
+/** The history, refreshed while the list is on screen. */
+export function useHistory() {
   return useQuery({
     queryKey: ["play-history"],
     queryFn: ({ signal }) => fetchHistory(signal),
-    enabled,
     refetchInterval: HISTORY_REFRESH_MS,
     refetchIntervalInBackground: false,
     retry: false,
