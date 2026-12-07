@@ -5,8 +5,8 @@ import { useState } from "react";
 import { Brand } from "@/components/shell/Brand";
 import { EngineSwitcher } from "@/components/shell/EngineSwitcher";
 import { FeedStatus } from "@/components/shell/FeedStatus";
+import { SectionNav } from "@/components/shell/SectionNav";
 import { ServerStatus } from "@/components/shell/ServerStatus";
-import { navLinkActiveClass, navLinkClass } from "@/components/shell/Sidebar";
 import { ThemeSegmented } from "@/components/shell/ThemeToggle";
 import {
   Sheet,
@@ -16,6 +16,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import { useSectionAvailability } from "@/lib/nav";
 import { sections } from "@/lib/sections";
 import { cn } from "@/lib/utils";
 
@@ -37,6 +38,7 @@ export function PhoneTabBar() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const tabs = sections.filter((section) => section.phoneTab);
   const more = sections.filter((section) => !section.phoneTab);
+  const availability = useSectionAvailability();
   const moreActive = more.some(
     (section) => pathname === section.path || pathname.startsWith(`${section.path}/`),
   );
@@ -46,12 +48,37 @@ export function PhoneTabBar() {
       aria-label="Tabs"
       className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 gap-1 border-t bg-card px-2 pb-[env(safe-area-inset-bottom)] md:hidden"
     >
-      {tabs.map(({ path, label, shortLabel, icon: Icon }) => (
-        <Link key={path} to={path} className={tabClass} activeProps={{ className: tabActiveClass }}>
-          <Icon aria-hidden className="size-5" />
-          <span className="truncate">{shortLabel ?? label}</span>
-        </Link>
-      ))}
+      {tabs.map((section) => {
+        const { path, label, shortLabel, icon: Icon } = section;
+        const state = availability(section);
+        if (state.disabled) {
+          return (
+            <button
+              type="button"
+              key={path}
+              aria-disabled="true"
+              title={state.reason ?? undefined}
+              data-section-disabled={path}
+              className={cn(tabClass, "cursor-not-allowed opacity-45")}
+            >
+              <Icon aria-hidden className="size-5" />
+              <span className="truncate">{shortLabel ?? label}</span>
+              <span className="sr-only">. {state.reason}</span>
+            </button>
+          );
+        }
+        return (
+          <Link
+            key={path}
+            to={path}
+            className={tabClass}
+            activeProps={{ className: tabActiveClass }}
+          >
+            <Icon aria-hidden className="size-5" />
+            <span className="truncate">{shortLabel ?? label}</span>
+          </Link>
+        );
+      })}
       <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
         <SheetTrigger asChild>
           <button
@@ -71,20 +98,12 @@ export function PhoneTabBar() {
             <SheetTitle>More</SheetTitle>
             <SheetDescription className="sr-only">Other sections and preferences</SheetDescription>
           </SheetHeader>
-          <nav aria-label="More sections" className="flex flex-col gap-0.5 overflow-y-auto px-2">
-            {more.map(({ path, label, icon: Icon }) => (
-              <Link
-                key={path}
-                to={path}
-                onClick={() => setMoreOpen(false)}
-                className={navLinkClass}
-                activeProps={{ className: navLinkActiveClass }}
-              >
-                <Icon aria-hidden className="size-4 shrink-0" />
-                {label}
-              </Link>
-            ))}
-          </nav>
+          <SectionNav
+            label="More sections"
+            include={(section) => !section.phoneTab}
+            onNavigate={() => setMoreOpen(false)}
+            className="overflow-y-auto px-2"
+          />
           <div className="flex flex-col gap-3 border-t px-4 pt-3">
             <ThemeSegmented />
             <ServerStatus />

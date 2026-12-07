@@ -103,10 +103,10 @@ describe("App shell", () => {
     await expectEngine("NAS");
 
     const nav = screen.getByRole("navigation", { name: "Sections" });
-    fireEvent.click(within(nav).getByRole("link", { name: "Broadcasts" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/broadcasts"));
+    fireEvent.click(within(nav).getByRole("link", { name: "Network & peers" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/network"));
     expect(router.state.location.search).toEqual({ engine: "nas" });
-    expect(within(nav).getByRole("link", { name: "Broadcasts" })).toHaveAttribute(
+    expect(within(nav).getByRole("link", { name: "Network & peers" })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -189,6 +189,49 @@ describe("App shell", () => {
     const { router } = renderApp("/streams?engine=nas.lan");
     await expectEngine("Home server");
     expect(router.state.location.search).toEqual({});
+  });
+
+  it("groups the sections into Watch, Broadcast & seed and System", async () => {
+    stubApi();
+    renderApp("/streams?engine=home");
+    const nav = await screen.findByRole("navigation", { name: "Sections" });
+    const group = (name: string) =>
+      within(within(nav).getByRole("list", { name }))
+        .getAllByRole("listitem")
+        .map((item) => item.textContent);
+    expect(group("Watch")).toEqual(["Streams", "Play / Search", "Cast devices", "Origin HLS"]);
+    expect(group("Broadcast & seed")).toEqual(["Broadcasts", "Support sources"]);
+    expect(group("System")).toEqual(["Network & peers", "Engine", "Settings · Engines"]);
+  });
+
+  it("disables sections the selected engine reports off, and only those", async () => {
+    stubApi();
+    renderApp("/streams?engine=nas");
+    const nav = await screen.findByRole("navigation", { name: "Sections" });
+    const broadcasts = await within(nav).findByRole("button", { name: /^Broadcasts/ });
+    expect(broadcasts).toHaveAttribute("aria-disabled", "true");
+    expect(broadcasts).toHaveAccessibleName(/Off on NAS: broadcasting is off/);
+    expect(within(nav).getByRole("button", { name: /^Cast devices/ })).toHaveAccessibleName(
+      /OUTPACE_ENABLE_CAST=1/,
+    );
+    expect(within(nav).queryByRole("link", { name: "Broadcasts" })).toBeNull();
+    // NAS does not report managed HLS or support sources, so those stay enabled.
+    expect(within(nav).getByRole("link", { name: "Origin HLS" })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Support sources" })).toBeInTheDocument();
+    // The phone tab bar disables Broadcast too.
+    const tabs = screen.getByRole("navigation", { name: "Tabs" });
+    expect(within(tabs).getByRole("button", { name: /^Broadcast/ })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
+  it("keeps every section enabled while an engine's flags are unknown", async () => {
+    stubApi();
+    renderApp("/streams?engine=office");
+    const nav = await screen.findByRole("navigation", { name: "Sections" });
+    await waitFor(() => expect(within(nav).getAllByRole("link")).toHaveLength(9));
+    expect(nav.querySelector("[data-section-disabled]")).toBeNull();
   });
 
   it("reports an invalid config file", async () => {
