@@ -86,7 +86,15 @@ function snapshot(engine: string, nowMs: number): Json {
   });
   const sessions = isObject(summary?.sessions) ? summary.sessions : {};
   return {
-    engine: live ? { ...sessions, peers, download_bps: download, upload_bps: upload } : sessions,
+    engine: live
+      ? {
+          ...sessions,
+          peers,
+          download_bps: download,
+          upload_bps: upload,
+          ...(isObject(summary?.traffic) ? { traffic: summary.traffic } : {}),
+        }
+      : sessions,
     streams: entries,
   };
 }

@@ -114,6 +114,8 @@ describe("snapshot mapping", () => {
       maxSessions: 8,
       memoryResident: 212,
       cast: false,
+      broadcasts: true,
+      traffic: null,
     };
     expect(summaryFromSnapshot(previous, data)).toEqual({
       ...previous,
@@ -127,6 +129,19 @@ describe("snapshot mapping", () => {
       viewers: 3,
     });
     expect(summaryFromSnapshot(previous, {})).toBe(previous);
+  });
+
+  it("takes traffic totals from the snapshot, keeping the last ones when it has none", () => {
+    const kind = { downloaded: 100, uploaded: 50, download_rate: 10, upload_rate: 5 };
+    const traffic = { played: kind, seeding: kind, broadcast: kind, total: kind };
+    const live = summaryFromSnapshot(undefined, { engine: { ...data.engine, traffic } });
+    expect(live?.traffic?.total).toEqual({
+      downloaded: 100,
+      uploaded: 50,
+      downloadRate: 10,
+      uploadRate: 5,
+    });
+    expect(summaryFromSnapshot(live, data)?.traffic).toBe(live?.traffic);
   });
 });
 

@@ -95,7 +95,7 @@ export function mockPlayAnswer(method: string, url: string): MockResponse | null
 
   if (suffix === "/status" && method === "GET") {
     const at = started.get(key);
-    // Streams this page never started are the Streams monitor mock's.
+    // Streams this page never started are the Overview mock's.
     return at === undefined ? null : { status: 200, body: statusBody(canonical, at) };
   }
   if (suffix === ".m3u8" && method === "GET") {

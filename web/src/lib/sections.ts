@@ -14,7 +14,7 @@ import type * as React from "react";
 
 /** Client routes. Never use the server's own prefixes (`/api`, `/e`, `/events`, `/healthz`). */
 export type SectionPath =
-  | "/streams"
+  | "/overview"
   | "/play"
   | "/search"
   | "/broadcasts"
@@ -57,11 +57,12 @@ export interface Section {
 
 export const sections: Section[] = [
   {
-    path: "/streams",
+    path: "/overview",
     group: "watch",
-    label: "Streams",
+    label: "Overview",
     icon: Activity,
-    description: "Every stream on the selected engine, with peers, viewers and live stats.",
+    description:
+      "Traffic totals and everything active on the selected engine: played streams and broadcasts.",
     phoneTab: true,
   },
   {

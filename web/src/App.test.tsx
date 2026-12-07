@@ -36,11 +36,11 @@ describe("App shell", () => {
     vi.restoreAllMocks();
   });
 
-  it("redirects / to the streams section with placeholder totals", async () => {
+  it("redirects / to the overview section with placeholder totals", async () => {
     stubApi();
     const { router } = renderApp("/");
-    await waitFor(() => expect(router.state.location.pathname).toBe("/streams"));
-    expect(await screen.findByRole("heading", { name: "Streams" })).toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/overview"));
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     const totals = screen.getByRole("region", { name: "Totals" });
     for (const label of ["Download", "Upload", "Peers", "Sessions", "Viewers", "Memory"]) {
       expect(within(totals).getByText(label)).toBeInTheDocument();
@@ -128,7 +128,7 @@ describe("App shell", () => {
     window.localStorage.setItem(SCOPE_KEY, "home");
     stubApi();
     const { router } = renderApp("/");
-    await waitFor(() => expect(router.state.location.pathname).toBe("/streams"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/overview"));
     expect(router.state.location.search).toEqual({ engine: "home" });
     await expectEngine("Home server");
     expect(window.localStorage.getItem(SCOPE_KEY)).toBe("home");
@@ -137,13 +137,13 @@ describe("App shell", () => {
   it("lets the URL win over the saved engine", async () => {
     window.localStorage.setItem(SCOPE_KEY, "home");
     stubApi();
-    const { router } = renderApp("/streams?engine=nas");
+    const { router } = renderApp("/overview?engine=nas");
     expect(router.state.location.search).toEqual({ engine: "nas" });
   });
 
   it("falls back to the first reachable engine for an unknown engine id", async () => {
     stubApi();
-    const { router } = renderApp("/streams?engine=gone");
+    const { router } = renderApp("/overview?engine=gone");
     await waitFor(() => expect(router.state.location.search).toEqual({}));
     await expectEngine("Home server");
     expect(window.localStorage.getItem(SCOPE_KEY)).toBeNull();
@@ -151,13 +151,13 @@ describe("App shell", () => {
 
   it("handles digits-only engine ids in the URL, the switcher and the saved scope", async () => {
     stubApi({ engines: () => Response.json(mockEnginesLong) });
-    const first = renderApp("/streams?engine=2");
+    const first = renderApp("/overview?engine=2");
     await expectEngine("Second engine");
     expect(first.router.state.location.search).toEqual({ engine: "2" });
     expect(window.localStorage.getItem(SCOPE_KEY)).toBe("2");
 
     fireEvent.click(within(openSwitcher()).getByRole("menuitemradio", { name: /Second engine/ }));
-    await waitFor(() => expect(first.router.state.location.href).toBe("/streams?engine=2"));
+    await waitFor(() => expect(first.router.state.location.href).toBe("/overview?engine=2"));
     first.unmount();
 
     const second = renderApp("/play");
@@ -168,7 +168,7 @@ describe("App shell", () => {
   it("restores the saved engine over an invalid engine param", async () => {
     window.localStorage.setItem(SCOPE_KEY, "nas");
     stubApi();
-    for (const url of ["/streams?engine=NAS.lan", "/streams?engine="]) {
+    for (const url of ["/overview?engine=NAS.lan", "/overview?engine="]) {
       const view = renderApp(url);
       expect(view.router.state.location.search).toEqual({ engine: "nas" });
       view.unmount();
@@ -179,34 +179,34 @@ describe("App shell", () => {
   it("does not save the fallback when an engine is missing from the list", async () => {
     window.localStorage.setItem(SCOPE_KEY, "gone");
     stubApi();
-    const { router } = renderApp("/streams");
+    const { router } = renderApp("/overview");
     await waitFor(() => expect(router.state.location.search).toEqual({}));
     expect(window.localStorage.getItem(SCOPE_KEY)).toBe("gone");
   });
 
   it("ignores engine params that are not engine ids", async () => {
     stubApi();
-    const { router } = renderApp("/streams?engine=nas.lan");
+    const { router } = renderApp("/overview?engine=nas.lan");
     await expectEngine("Home server");
     expect(router.state.location.search).toEqual({});
   });
 
   it("groups the sections into Watch, Broadcast & seed and System", async () => {
     stubApi();
-    renderApp("/streams?engine=home");
+    renderApp("/overview?engine=home");
     const nav = await screen.findByRole("navigation", { name: "Sections" });
     const group = (name: string) =>
       within(within(nav).getByRole("list", { name }))
         .getAllByRole("listitem")
         .map((item) => item.textContent);
-    expect(group("Watch")).toEqual(["Streams", "Play", "Search", "Cast devices", "Origin HLS"]);
+    expect(group("Watch")).toEqual(["Overview", "Play", "Search", "Cast devices", "Origin HLS"]);
     expect(group("Broadcast & seed")).toEqual(["Broadcasts", "Support sources"]);
     expect(group("System")).toEqual(["Network & peers", "Engine", "Settings"]);
   });
 
   it("disables sections the selected engine reports off, and only those", async () => {
     stubApi();
-    renderApp("/streams?engine=nas");
+    renderApp("/overview?engine=nas");
     const nav = await screen.findByRole("navigation", { name: "Sections" });
     const broadcasts = await within(nav).findByRole("button", { name: /^Broadcasts/ });
     expect(broadcasts).toHaveAttribute("aria-disabled", "true");
@@ -236,7 +236,7 @@ describe("App shell", () => {
 
   it("keeps every section enabled while an engine's flags are unknown", async () => {
     stubApi();
-    renderApp("/streams?engine=office");
+    renderApp("/overview?engine=office");
     const nav = await screen.findByRole("navigation", { name: "Sections" });
     await waitFor(() => expect(within(nav).getAllByRole("link")).toHaveLength(10));
     expect(nav.querySelector("[data-section-disabled]")).toBeNull();
@@ -269,7 +269,7 @@ describe("App shell", () => {
     });
     stubApi();
     renderApp();
-    expect(await screen.findByRole("heading", { name: "Streams" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
   });
 
   it("marks the More tab current for sections that live under it", async () => {

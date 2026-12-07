@@ -12,7 +12,7 @@ configure({ asyncUtilTimeout: 5000 });
 // means a test never races the first transform of a chunk; later imports hit the module cache.
 beforeAll(async () => {
   await Promise.all([
-    import("@/pages/StreamsPage"),
+    import("@/pages/OverviewPage"),
     import("@/pages/PlayPage"),
     import("@/pages/BroadcastsPage"),
     import("@/features/ops/SupportPage"),

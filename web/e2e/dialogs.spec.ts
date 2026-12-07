@@ -69,10 +69,10 @@ for (const viewport of viewports) {
       await page.route("**/e/**", (route) =>
         route.request().method() === "DELETE" ? route.fulfill({ status: 204 }) : route.fallback(),
       );
-      await page.goto("/streams?engine=home");
+      await page.goto("/overview?engine=home");
       if (viewport.width < 768) {
         await page
-          .getByRole("list", { name: "Streams" })
+          .getByRole("list", { name: "Activity" })
           .getByRole("button", { name: /^Synthetic https/ })
           .click();
         await page
@@ -81,7 +81,7 @@ for (const viewport of viewports) {
           .click();
       } else {
         await page
-          .getByRole("table", { name: "Streams" })
+          .getByRole("table", { name: "Activity" })
           .getByRole("button", { name: /^Kill Synthetic https/ })
           .click();
       }

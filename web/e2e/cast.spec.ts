@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-/** Cast devices page and the Streams monitor's Play and Cast actions. */
+/** Cast devices page and the Overview's Play and Cast actions. */
 
 // Synthetic placeholder id only (see AGENTS.md, identifier hygiene).
 const ID = "cid:0123456789abcdef0123456789abcdef01234567";
@@ -49,16 +49,16 @@ async function captureCommands(page: Page) {
 
 /** Opens the detail of the home engine's first stream: the table row on a desktop, the sheet on a phone. */
 async function openStream(page: Page, phone: boolean) {
-  await page.goto("/streams?engine=home");
+  await page.goto("/overview?engine=home");
   if (phone) {
     await page
-      .getByRole("list", { name: "Streams" })
+      .getByRole("list", { name: "Activity" })
       .getByRole("button", { name: /^Synthetic channel A/ })
       .click();
     return page.getByRole("dialog", { name: "Stream detail" });
   }
   await page
-    .getByRole("table", { name: "Streams" })
+    .getByRole("table", { name: "Activity" })
     .getByRole("button", { name: /^Synthetic channel A/ })
     .click();
   return page.getByRole("region", { name: "Stream detail" });
@@ -140,17 +140,17 @@ for (const viewport of viewports) {
     });
 
     test("no Cast action on an engine with casting off", async ({ page }) => {
-      await page.goto("/streams?engine=nas");
+      await page.goto("/overview?engine=nas");
       if (phone) {
         await page
-          .getByRole("list", { name: "Streams" })
+          .getByRole("list", { name: "Activity" })
           .getByRole("button", { name: /^Synthetic channel A/ })
           .click();
         const sheet = page.getByRole("dialog", { name: "Stream detail" });
         await expect(sheet.getByRole("link", { name: "Play" })).toBeVisible();
         await expect(sheet.getByRole("button", { name: "Cast" })).toHaveCount(0);
       } else {
-        const table = page.getByRole("table", { name: "Streams" });
+        const table = page.getByRole("table", { name: "Activity" });
         await expect(table.getByRole("link", { name: "Play Synthetic channel A" })).toBeVisible();
         await expect(table.getByRole("button", { name: "Cast Synthetic channel A" })).toHaveCount(
           0,

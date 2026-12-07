@@ -169,7 +169,58 @@ function metadata(stream: MockStream) {
   return { title: stream.title, bitrate: stream.advertisedBitrate, categories: ["synthetic"] };
 }
 
-function engineSummary(engineId: string, streams: MockStream[]) {
+/** Engines that report `traffic` totals (newer releases); `nas` predates them. */
+const reportsTraffic: Record<string, boolean> = { home: true, nas: false };
+
+function trafficKind(downloaded: number, uploaded: number, down: number, up: number) {
+  return { downloaded, uploaded, download_rate: down, upload_rate: up };
+}
+
+/**
+ * `traffic` as an engine reports it: played streams' download follows their status bitrates (with
+ * the same wobble), broadcasts match the broadcast mock's `my-channel`, and a support source
+ * seeds a little. `total` is the sum of the three kinds.
+ */
+export function mockTraffic(streams: MockStream[], nowS: number) {
+  const wobble = 1 + 0.15 * Math.sin(nowS / 9);
+  const playedDown = Math.round(
+    streams.reduce(
+      (sum, stream) =>
+        sum + (typeof stream.status.bitrate === "number" ? stream.status.bitrate / 8 : 0),
+      0,
+    ) * wobble,
+  );
+  const playedUp = streams.reduce((sum, stream) => sum + stream.uploadRate, 0);
+  const elapsed = nowS % 86_400;
+  const played = trafficKind(
+    Math.floor(playedDown * elapsed),
+    Math.floor(playedUp * elapsed),
+    playedDown,
+    playedUp,
+  );
+  const seeding = trafficKind(
+    Math.floor(310_000 * elapsed),
+    Math.floor(120_000 * elapsed),
+    310_000,
+    Math.round(120_000 * (1 + 0.3 * Math.sin(nowS / 13))),
+  );
+  const broadcast = trafficKind(1_843_200_000, 224_395_264, 765_000, 810_000);
+  const kinds = [played, seeding, broadcast];
+  const total = (key: keyof typeof played) => kinds.reduce((sum, kind) => sum + kind[key], 0);
+  return {
+    played,
+    seeding,
+    broadcast,
+    total: trafficKind(
+      total("downloaded"),
+      total("uploaded"),
+      total("download_rate"),
+      total("upload_rate"),
+    ),
+  };
+}
+
+function engineSummary(engineId: string, streams: MockStream[], nowS: number) {
   const viewers = streams.reduce((sum, stream) => sum + stream.viewers.length, 0);
   return {
     version: engineId === "home" ? "1.5.0" : "1.4.2",
@@ -185,6 +236,7 @@ function engineSummary(engineId: string, streams: MockStream[]) {
       max_sessions: engineId === "home" ? 8 : null,
     },
     features: {},
+    ...(reportsTraffic[engineId] ? { traffic: mockTraffic(streams, nowS) } : {}),
   };
 }
 
@@ -218,7 +270,7 @@ export function mockEngineAnswer(
   const nowS = nowMs / 1000;
 
   if (method === "GET" && route.length === 1 && route[0] === "engine") {
-    return { status: 200, body: engineSummary(engineId ?? "", streams) };
+    return { status: 200, body: engineSummary(engineId ?? "", streams, nowS) };
   }
   if (route[0] !== "streams") return { status: 404 };
   if (method === "GET" && route.length === 1) {

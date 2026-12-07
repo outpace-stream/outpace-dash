@@ -16,7 +16,7 @@ import { useEngineScope } from "@/lib/scope";
 const focusPlayInput = () => document.getElementById(PLAY_INPUT_ID);
 
 /**
- * A `/watch?id=...` link (the Streams monitor's Play) opens the player once the engine record is
+ * A `/watch?id=...` link (the Overview's Play) opens the player once the engine record is
  * known, then drops `id` and `network` from the URL so a later visit or Back does not reopen it.
  * Returns why a link was not opened.
  */

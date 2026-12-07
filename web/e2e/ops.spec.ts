@@ -57,10 +57,22 @@ for (const viewport of viewports) {
     test("expanded settings fit", async ({ page }) => {
       await page.goto("/settings?engine=home");
       await waitForSettled(page);
-      for (const row of await page.locator("[data-property] button[aria-expanded]").all()) {
-        await row.click();
+      // Expand each row once: click only a collapsed row, then wait for it to report expanded,
+      // so a slow render never turns a second click into a collapse.
+      const toggles = page.locator("[data-property] button[aria-expanded]");
+      await expect(toggles).not.toHaveCount(0);
+      const count = await toggles.count();
+      for (let index = 0; index < count; index++) {
+        const toggle = toggles.nth(index);
+        if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+        await expect(toggle).toHaveAttribute("aria-expanded", "true");
       }
-      await expect(page.locator('[data-property="stream.hls.window_segments"] ol')).toBeVisible();
+      const segments = page.locator('[data-property="stream.hls.window_segments"]');
+      await expect(segments.locator("button[aria-expanded]")).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
+      await expect(segments.locator("ol")).toBeVisible();
       await expectNoHorizontalOverflow(page);
     });
 

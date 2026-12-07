@@ -97,6 +97,23 @@ export interface StreamStatus {
   uploadRate: number | null;
 }
 
+/** One kind of an engine's `traffic` totals: cumulative bytes and byte rates. */
+export interface TrafficKind {
+  downloaded: number | null;
+  uploaded: number | null;
+  /** Bytes per second; null until the engine's second read. */
+  downloadRate: number | null;
+  uploadRate: number | null;
+}
+
+/** `GET /engine` (and snapshot) `traffic`: media moved since startup, split by kind. */
+export interface EngineTraffic {
+  played: TrafficKind;
+  seeding: TrafficKind;
+  broadcast: TrafficKind;
+  total: TrafficKind;
+}
+
 /** The parts of `GET /engine` the monitor uses. */
 export interface EngineSummary {
   version: string | null;
@@ -110,6 +127,10 @@ export interface EngineSummary {
   memoryResident: number | null;
   /** `features.cast`: whether casting is on; null when the engine does not say. */
   cast: boolean | null;
+  /** `features.broadcasts`: whether broadcasting is on; null when the engine does not say. */
+  broadcasts: boolean | null;
+  /** Traffic totals by kind; null from an engine that predates them. */
+  traffic: EngineTraffic | null;
 }
 
 type Json = Record<string, unknown>;
@@ -296,6 +317,29 @@ export function withUploadRate(previous: StreamStatus | undefined, next: StreamS
   return { ...next, uploadRate: delta / elapsed };
 }
 
+function parseTrafficKind(value: unknown): TrafficKind | null {
+  const item = obj(value);
+  if (!item) return null;
+  return {
+    downloaded: num(item.downloaded),
+    uploaded: num(item.uploaded),
+    downloadRate: num(item.download_rate),
+    uploadRate: num(item.upload_rate),
+  };
+}
+
+/** Parses a `traffic` object; null unless all four kinds are objects. */
+export function parseTraffic(value: unknown): EngineTraffic | null {
+  const item = obj(value);
+  if (!item) return null;
+  const played = parseTrafficKind(item.played);
+  const seeding = parseTrafficKind(item.seeding);
+  const broadcast = parseTrafficKind(item.broadcast);
+  const total = parseTrafficKind(item.total);
+  if (!played || !seeding || !broadcast || !total) return null;
+  return { played, seeding, broadcast, total };
+}
+
 export function parseEngineSummary(body: unknown): EngineSummary {
   const item = obj(body);
   if (!item) throw new Error("unexpected engine summary response");
@@ -311,6 +355,8 @@ export function parseEngineSummary(body: unknown): EngineSummary {
     maxSessions: num(sessions?.max_sessions),
     memoryResident: num(memory?.resident),
     cast: typeof features?.cast === "boolean" ? features.cast : null,
+    broadcasts: typeof features?.broadcasts === "boolean" ? features.broadcasts : null,
+    traffic: parseTraffic(item.traffic),
   };
 }
 

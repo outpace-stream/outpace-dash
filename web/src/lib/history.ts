@@ -1,26 +1,21 @@
 /**
- * Recent totals for the sparklines: a small client-side ring of per-poll samples, kept per
- * engine scope while the Streams page is open. Bounded at HISTORY_SAMPLES per scope.
+ * Recent totals for the sparklines: a small client-side ring of samples taken on a fixed clock,
+ * kept per engine scope while the Overview is open. Bounded at HISTORY_SAMPLES per scope.
  */
 
 import type { MonitorTotals } from "@/lib/streams";
 
-/** About three minutes at the 3 s list poll. */
+/** One sample every 3 seconds, whatever answered in between, so the spacing is even. */
+export const SAMPLE_INTERVAL_MS = 3_000;
+/** Three minutes at SAMPLE_INTERVAL_MS. */
 export const HISTORY_SAMPLES = 60;
-/**
- * Status answers arrive one stream at a time; samples closer together than this belong to the
- * same poll and are skipped, so one sample stands for one poll.
- */
-export const SAMPLE_MIN_GAP_MS = 2_500;
 
 export interface TotalsHistory {
   download: (number | null)[];
   upload: (number | null)[];
-  /** Client time of the last sample; 0 before the first. */
-  at: number;
 }
 
-export const emptyHistory = (): TotalsHistory => ({ download: [], upload: [], at: 0 });
+export const emptyHistory = (): TotalsHistory => ({ download: [], upload: [] });
 
 function append(values: (number | null)[], value: number | null) {
   const next = values.length >= HISTORY_SAMPLES ? values.slice(1) : values.slice();
@@ -28,16 +23,13 @@ function append(values: (number | null)[], value: number | null) {
   return next;
 }
 
-/** Adds one sample, or returns `history` unchanged when the last one is too recent. */
+/** Adds one sample, dropping the oldest once HISTORY_SAMPLES are kept. */
 export function pushSample(
   history: TotalsHistory,
   totals: Pick<MonitorTotals, "download" | "upload">,
-  now: number,
 ): TotalsHistory {
-  if (history.at !== 0 && now - history.at < SAMPLE_MIN_GAP_MS) return history;
   return {
     download: append(history.download, totals.download),
     upload: append(history.upload, totals.upload),
-    at: now,
   };
 }

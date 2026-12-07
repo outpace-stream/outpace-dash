@@ -35,7 +35,7 @@ export default defineConfig({
   webServer: {
     command: `vite preview --host 127.0.0.1 --port ${port} --strictPort`,
     env: { OUTPACE_DASH_MOCK: "1" },
-    url: `http://127.0.0.1:${port}/streams`,
+    url: `http://127.0.0.1:${port}/overview`,
     reuseExistingServer: false,
   },
 });

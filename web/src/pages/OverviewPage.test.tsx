@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
+import { mockAnswer } from "@/mock/answer";
 import { resetMockCasts } from "@/mock/cast";
 import { mockEngineAnswer } from "@/mock/streams";
 import { renderApp, stubApi } from "@/test/render";
@@ -9,7 +9,7 @@ const ID = "cid:0123456789abcdef0123456789abcdef01234567";
 const ENCODED = "cid%3A0123456789abcdef0123456789abcdef01234567";
 
 function table() {
-  return screen.getByRole("table", { name: "Streams" });
+  return screen.getByRole("table", { name: "Activity" });
 }
 
 function total(key: string) {
@@ -18,7 +18,7 @@ function total(key: string) {
   return tile as HTMLElement;
 }
 
-describe("Streams monitor", () => {
+describe("Overview", () => {
   beforeEach(() => {
     window.localStorage.clear();
     resetMockCasts();
@@ -31,8 +31,8 @@ describe("Streams monitor", () => {
 
   it("lists the selected engine's streams with its totals", async () => {
     stubApi();
-    renderApp("/streams");
-    const rows = await within(await screen.findByRole("table", { name: "Streams" })).findAllByRole(
+    renderApp("/overview");
+    const rows = await within(await screen.findByRole("table", { name: "Activity" })).findAllByRole(
       "button",
       { name: /^Synthetic channel A/ },
     );
@@ -45,14 +45,15 @@ describe("Streams monitor", () => {
 
     await waitFor(() => expect(total("download")).toHaveTextContent(/^Download\d+(\.\d)? MB\/s/));
     expect(total("peers")).toHaveTextContent("34");
-    expect(total("peers")).toHaveTextContent("11 served");
+    // 11 served by streams plus the 3 peers the ingesting broadcast serves.
+    expect(total("peers")).toHaveTextContent("14 served");
     expect(total("sessions")).toHaveTextContent("3");
     expect(total("memory")).toHaveTextContent("212 MB");
   });
 
   it("shows a banner when the selected engine fails", async () => {
     stubApi();
-    renderApp("/streams?engine=office");
+    renderApp("/overview?engine=office");
     const banner = await screen.findByRole("alert");
     expect(banner).toHaveTextContent("Office laptop is not answering");
     expect(banner).toHaveTextContent("connection refused");
@@ -60,8 +61,8 @@ describe("Streams monitor", () => {
 
   it("scopes to one engine and hides the engine column", async () => {
     stubApi();
-    renderApp("/streams?engine=nas");
-    await within(await screen.findByRole("table", { name: "Streams" })).findByRole("button", {
+    renderApp("/overview?engine=nas");
+    await within(await screen.findByRole("table", { name: "Activity" })).findByRole("button", {
       name: /^Synthetic channel A/,
     });
     expect(within(table()).queryByRole("columnheader", { name: "Engine" })).toBeNull();
@@ -72,7 +73,7 @@ describe("Streams monitor", () => {
 
   it("sorts by a column header, remembers it and selects the first row in order", async () => {
     stubApi();
-    renderApp("/streams?engine=home");
+    renderApp("/overview?engine=home");
     await waitFor(() => expect(within(table()).getByText("28 (9)")).toBeInTheDocument());
     // Row names in display order (the header row is first).
     const order = () =>
@@ -104,7 +105,7 @@ describe("Streams monitor", () => {
 
   it("shows the selected stream's overview with its typed failure, and its viewers", async () => {
     stubApi();
-    renderApp("/streams?engine=nas");
+    renderApp("/overview?engine=nas");
     const detail = await screen.findByRole("region", { name: "Stream detail" });
     const failure = await within(detail).findByTestId("stream-failure");
     expect(failure).toHaveTextContent("Start failed: no_peers");
@@ -119,9 +120,9 @@ describe("Streams monitor", () => {
 
   it("selects a row by keyboard", async () => {
     stubApi();
-    renderApp("/streams?engine=home");
+    renderApp("/overview?engine=home");
     const buttons = await within(
-      await screen.findByRole("table", { name: "Streams" }),
+      await screen.findByRole("table", { name: "Activity" }),
     ).findAllByRole("button", { pressed: false });
     const second = buttons.find((b) => b.textContent?.includes("Synthetic channel B"));
     if (!second) throw new Error("no second row");
@@ -138,8 +139,8 @@ describe("Streams monitor", () => {
 
   it("kills a stream after confirmation and refreshes the list", async () => {
     const fetchMock = stubApi();
-    renderApp("/streams?engine=nas");
-    const kill = await within(await screen.findByRole("table", { name: "Streams" })).findByRole(
+    renderApp("/overview?engine=nas");
+    const kill = await within(await screen.findByRole("table", { name: "Activity" })).findByRole(
       "button",
       { name: "Kill Synthetic channel A" },
     );
@@ -162,9 +163,9 @@ describe("Streams monitor", () => {
       engine: (method) =>
         method === "DELETE" ? new Response("stream cleanup failed", { status: 500 }) : undefined,
     });
-    renderApp("/streams?engine=nas");
+    renderApp("/overview?engine=nas");
     fireEvent.click(
-      await within(await screen.findByRole("table", { name: "Streams" })).findByRole("button", {
+      await within(await screen.findByRole("table", { name: "Activity" })).findByRole("button", {
         name: "Kill Synthetic channel A",
       }),
     );
@@ -175,30 +176,89 @@ describe("Streams monitor", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
-  it("shows an empty state when no stream runs", async () => {
+  it("shows an empty state when nothing is active", async () => {
     stubApi({
       engine: (_method, url) =>
-        url.endsWith("/streams") ? Response.json({ streams: [] }) : undefined,
+        url.endsWith("/streams")
+          ? Response.json({ streams: [] })
+          : url.endsWith("/broadcasts")
+            ? Response.json({ broadcasts: [] })
+            : undefined,
     });
-    renderApp("/streams?engine=home");
-    expect(await screen.findByText("No streams running")).toBeInTheDocument();
+    renderApp("/overview?engine=home");
+    expect(await screen.findByText("Nothing active")).toBeInTheDocument();
+  });
+
+  it("shows traffic KPIs split by kind from the engine's totals", async () => {
+    stubApi();
+    renderApp("/overview?engine=home");
+    await waitFor(() =>
+      expect(total("download").querySelector("[data-total-detail]")).toHaveTextContent(
+        /^swarm .+ingest 765 KB\/s$/,
+      ),
+    );
+    expect(total("upload").querySelector("[data-total-detail]")).toHaveTextContent(
+      /^relay 730 KB\/sbroadcast 810 KB\/sseeding /,
+    );
+    expect(total("download")).not.toHaveTextContent("sum of rows");
+  });
+
+  it("labels KPIs summed from the rows on an engine without traffic totals", async () => {
+    stubApi();
+    renderApp("/overview?engine=nas");
+    await waitFor(() => expect(total("download")).toHaveTextContent("sum of rows"));
+    expect(total("upload")).toHaveTextContent("sum of rows");
+    expect(total("download")).toHaveAttribute(
+      "title",
+      expect.stringContaining("does not report traffic totals"),
+    );
+  });
+
+  it("lists active broadcasts beside played streams, filtered by kind", async () => {
+    stubApi();
+    renderApp("/overview?engine=home");
+    const row = await within(await screen.findByRole("table", { name: "Activity" })).findByRole(
+      "button",
+      { name: /^my-channel/ },
+    );
+    // Idle broadcasts nobody fetches stay on the Broadcasts page.
+    expect(within(table()).queryByRole("button", { name: /^studio\.test_2/ })).toBeNull();
+    const kinds = screen.getByRole("group", { name: "Filter by kind" });
+    fireEvent.click(within(kinds).getByRole("button", { name: /^Broadcasts/ }));
+    await waitFor(() =>
+      expect(within(table()).queryByRole("button", { name: /^Synthetic channel A/ })).toBeNull(),
+    );
+    expect(localStorage.getItem("outpace-dash:overview-kind")).toBe("broadcast");
+    expect(within(table()).getByRole("button", { name: /^my-channel/ })).toBeInTheDocument();
+
+    fireEvent.click(within(table()).getByRole("button", { name: /^my-channel/ }));
+    expect(row).toBeTruthy();
+    const detail = screen.getByRole("region", { name: "Broadcast detail" });
+    expect(within(detail).getByRole("heading", { level: 2 })).toHaveTextContent("my-channel");
+    expect(within(detail).getByRole("link", { name: /Manage in Broadcasts/ })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/^\/broadcasts/),
+    );
+    const peersTab = within(detail).getByRole("tab", { name: /Served peers/ });
+    fireEvent.mouseDown(peersTab);
+    fireEvent.click(peersTab);
+    expect(await within(detail).findByRole("table", { name: "Served peers" })).toBeInTheDocument();
   });
 
   it("links Play to the player for that stream on its engine", async () => {
     stubApi();
-    renderApp("/streams");
-    const plays = await within(await screen.findByRole("table", { name: "Streams" })).findAllByRole(
-      "link",
-      { name: "Play Synthetic channel A" },
-    );
+    renderApp("/overview");
+    const plays = await within(
+      await screen.findByRole("table", { name: "Activity" }),
+    ).findAllByRole("link", { name: "Play Synthetic channel A" });
     const hrefs = plays.map((link) => link.getAttribute("href"));
     expect(hrefs).toEqual([`/watch?engine=home&network=ace&id=${ENCODED}`]);
   });
 
   it("hides Cast on an engine with casting off", async () => {
     stubApi();
-    renderApp("/streams?engine=nas");
-    await within(await screen.findByRole("table", { name: "Streams" })).findByRole("link", {
+    renderApp("/overview?engine=nas");
+    await within(await screen.findByRole("table", { name: "Activity" })).findByRole("link", {
       name: "Play Synthetic channel A",
     });
     // The summary arrives with the first poll; Cast disappears once it says casting is off.
@@ -217,9 +277,9 @@ describe("Streams monitor", () => {
         return undefined;
       },
     });
-    renderApp("/streams?engine=home");
+    renderApp("/overview?engine=home");
     fireEvent.click(
-      await within(await screen.findByRole("table", { name: "Streams" })).findByRole("button", {
+      await within(await screen.findByRole("table", { name: "Activity" })).findByRole("button", {
         name: "Cast Synthetic channel A",
       }),
     );
@@ -243,9 +303,9 @@ describe("Streams monitor", () => {
 
   it("shows a renderer's refusal in the picker", async () => {
     stubApi();
-    renderApp("/streams?engine=home");
+    renderApp("/overview?engine=home");
     fireEvent.click(
-      await within(await screen.findByRole("table", { name: "Streams" })).findByRole("button", {
+      await within(await screen.findByRole("table", { name: "Activity" })).findByRole("button", {
         name: "Cast Synthetic channel A",
       }),
     );
@@ -266,9 +326,9 @@ describe("Streams monitor", () => {
             }) as unknown as Response)
           : undefined,
     });
-    renderApp("/streams?engine=home");
+    renderApp("/overview?engine=home");
     fireEvent.click(
-      await within(await screen.findByRole("table", { name: "Streams" })).findByRole("button", {
+      await within(await screen.findByRole("table", { name: "Activity" })).findByRole("button", {
         name: "Cast Synthetic channel A",
       }),
     );
@@ -291,8 +351,8 @@ describe("Streams monitor", () => {
 
   it("opens the stream sheet from a card", async () => {
     stubApi();
-    renderApp("/streams?engine=nas");
-    const cards = await screen.findByRole("list", { name: "Streams" });
+    renderApp("/overview?engine=nas");
+    const cards = await screen.findByRole("list", { name: "Activity" });
     fireEvent.click(within(cards).getByRole("button", { name: /^Synthetic channel A/ }));
     const sheet = await screen.findByRole("dialog", { name: "Stream detail" });
     expect(within(sheet).getByRole("button", { name: "Kill" })).toBeInTheDocument();
@@ -318,8 +378,8 @@ describe("Streams monitor", () => {
         return undefined;
       },
     });
-    renderApp("/streams?engine=home");
-    const cards = await screen.findByRole("list", { name: "Streams" });
+    renderApp("/overview?engine=home");
+    const cards = await screen.findByRole("list", { name: "Activity" });
     fireEvent.click(await within(cards).findByRole("button", { name: /^Synthetic channel A/ }));
     const sheet = await screen.findByRole("dialog", { name: "Stream detail" });
     fireEvent.click(within(sheet).getByRole("button", { name: "Kill" }));
@@ -352,7 +412,7 @@ describe("Streams monitor", () => {
               )
             : undefined,
       });
-      renderApp("/streams");
+      renderApp("/overview");
       await waitFor(() => expect(within(table()).getByText("28 (9)")).toBeInTheDocument());
       await waitFor(() => expect(total("peers")).toHaveTextContent("34"));
       const calls = (path: string) => fetchMock.mock.calls.filter(([url]) => url === path).length;
@@ -363,8 +423,10 @@ describe("Streams monitor", () => {
       await waitFor(() =>
         expect(screen.getByText("Home server is not answering")).toBeInTheDocument(),
       );
-      const stale = document.querySelectorAll('tr[data-stale="true"]');
-      expect(stale.length).toBe(3);
+      // Every row, played streams and active broadcasts alike.
+      const body = within(table()).getAllByRole("row").slice(1);
+      expect(body.length).toBeGreaterThan(3);
+      expect(document.querySelectorAll('tr[data-stale="true"]').length).toBe(body.length);
       expect(screen.getByText(/last known streams are shown dimmed/)).toBeInTheDocument();
 
       // Backoff: no list poll at the normal interval, and no /engine poll while failing.
@@ -383,9 +445,89 @@ describe("Streams monitor", () => {
       );
     });
 
+    it("marks a failing engine's broadcasts stale, out of the KPIs, then drops them", async () => {
+      let homeDown = false;
+      const fetchMock = stubApi({
+        engine: (_method, url) =>
+          homeDown && url.startsWith("/e/home/")
+            ? Response.json(
+                { error: { code: "engine_unreachable", message: "connection reset" } },
+                { status: 502 },
+              )
+            : url === "/e/home/streams"
+              ? Response.json({ streams: [] })
+              : undefined,
+      });
+      renderApp("/overview?engine=home");
+      await within(await screen.findByRole("table", { name: "Activity" })).findByRole("button", {
+        name: /^my-channel/,
+      });
+      await waitFor(() => expect(total("download")).toHaveTextContent(/^Download\d/));
+      const broadcastPolls = () =>
+        fetchMock.mock.calls.filter(([url]) => url === "/e/home/broadcasts").length;
+
+      homeDown = true;
+      await act(() => vi.advanceTimersByTimeAsync(3_100));
+      await waitFor(() =>
+        expect(screen.getByText("Home server is not answering")).toBeInTheDocument(),
+      );
+      // One failed check: the broadcast stays, dimmed, and its ingest leaves the Download tile.
+      const row = within(table())
+        .getByRole("button", { name: /^my-channel/ })
+        .closest("tr");
+      expect(row).toHaveAttribute("data-stale", "true");
+      expect(total("download")).toHaveTextContent(/^Download–/);
+      expect(total("upload")).toHaveTextContent(/^Upload–/);
+      expect(screen.getByText(/last known streams are shown dimmed/)).toBeInTheDocument();
+      // Broadcasts are not polled while the engine fails.
+      const polls = broadcastPolls();
+      await act(() => vi.advanceTimersByTimeAsync(6_000));
+      expect(broadcastPolls()).toBe(polls);
+
+      // The retry at 15 s fails too: the broadcast is dropped.
+      await act(() => vi.advanceTimersByTimeAsync(9_500));
+      await waitFor(() => expect(screen.queryByText("my-channel")).toBeNull());
+      expect(screen.queryByRole("table", { name: "Activity" })).toBeNull();
+      expect(document.querySelector('[data-engine-error="home"]')).toHaveTextContent(
+        "Its streams are missing from this view",
+      );
+      expect(total("download")).toHaveTextContent(/^Download–/);
+    });
+
+    it("never polls broadcasts on an engine that reports broadcasting off", async () => {
+      const fetchMock = stubApi({
+        engine: (method, url) => {
+          if (url !== "/e/home/engine") return undefined;
+          const answer = mockAnswer(method, url);
+          const body = answer?.body as { features?: Record<string, unknown> };
+          return Response.json({ ...body, features: { ...body.features, broadcasts: false } });
+        },
+      });
+      renderApp("/overview?engine=home");
+      await waitFor(() => expect(within(table()).getByText("28 (9)")).toBeInTheDocument());
+      await act(() => vi.advanceTimersByTimeAsync(15_000));
+      expect(fetchMock.mock.calls.filter(([url]) => url === "/e/home/broadcasts")).toHaveLength(0);
+      expect(within(table()).queryByRole("button", { name: /^my-channel/ })).toBeNull();
+    });
+
+    it("stops polling broadcasts after a bare 404 from an older engine", async () => {
+      const fetchMock = stubApi({
+        engine: (_method, url) =>
+          url === "/e/home/broadcasts" ? new Response("not found", { status: 404 }) : undefined,
+      });
+      renderApp("/overview?engine=home");
+      await waitFor(() => expect(within(table()).getByText("28 (9)")).toBeInTheDocument());
+      const polls = () =>
+        fetchMock.mock.calls.filter(([url]) => url === "/e/home/broadcasts").length;
+      await waitFor(() => expect(polls()).toBe(1));
+      await act(() => vi.advanceTimersByTimeAsync(15_000));
+      expect(polls()).toBe(1);
+      expect(within(table()).queryByRole("button", { name: /^my-channel/ })).toBeNull();
+    });
+
     it("polls the default-selected stream every 2 seconds and the others every 3", async () => {
       const fetchMock = stubApi();
-      renderApp("/streams?engine=home");
+      renderApp("/overview?engine=home");
       await waitFor(() => expect(within(table()).getByText("28 (9)")).toBeInTheDocument());
       const count = (id: string) =>
         fetchMock.mock.calls.filter(([url]) => url === `/e/home/streams/ace/${id}/status`).length;
@@ -399,7 +541,7 @@ describe("Streams monitor", () => {
 
   it("marks viewers playing through this dashboard", async () => {
     stubApi();
-    renderApp("/streams?engine=home");
+    renderApp("/overview?engine=home");
     const detail = await screen.findByRole("region", { name: "Stream detail" });
     const viewersTab = within(detail).getByRole("tab", { name: /Viewers/ });
     fireEvent.mouseDown(viewersTab);
@@ -413,8 +555,8 @@ describe("Streams monitor", () => {
 
   it("warns that a start in progress may continue when killing a resolving stream", async () => {
     stubApi();
-    renderApp("/streams?engine=home");
-    const kill = await within(await screen.findByRole("table", { name: "Streams" })).findByRole(
+    renderApp("/overview?engine=home");
+    const kill = await within(await screen.findByRole("table", { name: "Activity" })).findByRole(
       "button",
       { name: "Kill demo-broadcast" },
     );
@@ -426,7 +568,7 @@ describe("Streams monitor", () => {
 
   it("shows normalization as not active when the engine reports none", async () => {
     stubApi();
-    renderApp("/streams?engine=home");
+    renderApp("/overview?engine=home");
     const detail = await screen.findByRole("region", { name: "Stream detail" });
     await waitFor(() => expect(within(detail).getByText("not active")).toBeInTheDocument());
   });
@@ -439,8 +581,8 @@ describe("Streams monitor", () => {
         return Response.json({ streams: [] });
       },
     });
-    renderApp("/streams?engine=nas");
-    const cards = await screen.findByRole("list", { name: "Streams" });
+    renderApp("/overview?engine=nas");
+    const cards = await screen.findByRole("list", { name: "Activity" });
     fireEvent.click(await within(cards).findByRole("button", { name: /^Synthetic channel A/ }));
     await screen.findByRole("dialog", { name: "Stream detail" });
     gone = true;
@@ -459,7 +601,7 @@ describe("Streams monitor", () => {
 
     it("lists every peer sorted by download rate and re-sorts by column", async () => {
       stubApi();
-      renderApp("/streams?engine=home");
+      renderApp("/overview?engine=home");
       const detail = await screen.findByRole("region", { name: "Stream detail" });
       openPeers(detail);
       const peers = await within(detail).findByRole("table", { name: "Peers" });
@@ -499,9 +641,9 @@ describe("Streams monitor", () => {
 
     it("renders private peer mode without addresses", async () => {
       stubApi();
-      renderApp("/streams?engine=nas");
+      renderApp("/overview?engine=nas");
       fireEvent.click(
-        await within(await screen.findByRole("table", { name: "Streams" })).findByRole("button", {
+        await within(await screen.findByRole("table", { name: "Activity" })).findByRole("button", {
           name: /^Synthetic channel C/,
         }),
       );
@@ -517,7 +659,7 @@ describe("Streams monitor", () => {
         engine: (_method, url) =>
           url.endsWith("/peers") ? new Response(null, { status: 404 }) : undefined,
       });
-      renderApp("/streams?engine=home");
+      renderApp("/overview?engine=home");
       const detail = await screen.findByRole("region", { name: "Stream detail" });
       openPeers(detail);
       expect(await within(detail).findByTestId("peers-unsupported")).toHaveTextContent(
@@ -537,7 +679,7 @@ describe("Streams monitor", () => {
               )
             : undefined,
       });
-      renderApp("/streams?engine=home");
+      renderApp("/overview?engine=home");
       const detail = await screen.findByRole("region", { name: "Stream detail" });
       openPeers(detail);
       expect(await within(detail).findByText(/Peers unavailable: connection reset/)).toBeVisible();
@@ -573,7 +715,7 @@ describe("Streams monitor", () => {
             return undefined;
           },
         });
-        renderApp("/streams?engine=home");
+        renderApp("/overview?engine=home");
         const detail = await screen.findByRole("region", { name: "Stream detail" });
         openPeers(detail);
         expect(await within(detail).findByText("This stream has ended.")).toBeVisible();
@@ -589,7 +731,7 @@ describe("Streams monitor", () => {
 
       it("polls peers every 2 seconds only while the tab is selected", async () => {
         const fetchMock = stubApi();
-        renderApp("/streams?engine=home");
+        renderApp("/overview?engine=home");
         const detail = await screen.findByRole("region", { name: "Stream detail" });
         const count = () =>
           fetchMock.mock.calls.filter(([url]) => url === `/e/home/streams/ace/${ENCODED}/peers`)
@@ -622,7 +764,7 @@ describe("Streams monitor", () => {
 
     it("draws the piece window with a legend and a text summary", async () => {
       stubApi();
-      renderApp("/streams?engine=home");
+      renderApp("/overview?engine=home");
       const detail = await screen.findByRole("region", { name: "Stream detail" });
       openTab(detail, /Pieces/);
       const strip = await within(detail).findByTestId("piece-strip");
@@ -666,7 +808,7 @@ describe("Streams monitor", () => {
             ? Response.json({ network: "ace", id: ID, window: null })
             : undefined,
       });
-      renderApp("/streams?engine=home");
+      renderApp("/overview?engine=home");
       const detail = await screen.findByRole("region", { name: "Stream detail" });
       openTab(detail, /Pieces/);
       expect(await within(detail).findByText(/No piece window yet/)).toBeVisible();
@@ -677,7 +819,7 @@ describe("Streams monitor", () => {
         engine: (_method, url) =>
           /\/(pieces|log)(\?|$)/.test(url) ? new Response(null, { status: 404 }) : undefined,
       });
-      renderApp("/streams?engine=home");
+      renderApp("/overview?engine=home");
       const detail = await screen.findByRole("region", { name: "Stream detail" });
       openTab(detail, /Pieces/);
       expect(await within(detail).findByTestId("pieces-unsupported")).toHaveTextContent(
@@ -691,7 +833,7 @@ describe("Streams monitor", () => {
 
     it("lists the log newest first, with filters", async () => {
       stubApi();
-      renderApp("/streams?engine=home");
+      renderApp("/overview?engine=home");
       const detail = await screen.findByRole("region", { name: "Stream detail" });
       openTab(detail, /Log/);
       const list = await within(detail).findByRole("list", { name: "Stream log" });
@@ -718,9 +860,9 @@ describe("Streams monitor", () => {
 
     it("hides peer addresses in private peer mode", async () => {
       stubApi();
-      renderApp("/streams?engine=nas");
+      renderApp("/overview?engine=nas");
       fireEvent.click(
-        await within(await screen.findByRole("table", { name: "Streams" })).findByRole("button", {
+        await within(await screen.findByRole("table", { name: "Activity" })).findByRole("button", {
           name: /^Synthetic channel C/,
         }),
       );
@@ -760,7 +902,7 @@ describe("Streams monitor", () => {
             return body(1, [{ seq: 1, at_ms: at, type: "stream_started" }]);
           },
         });
-        renderApp("/streams?engine=home");
+        renderApp("/overview?engine=home");
         const detail = await screen.findByRole("region", { name: "Stream detail" });
         openTab(detail, /Log/);
         const list = await within(detail).findByRole("list", { name: "Stream log" });
@@ -792,7 +934,7 @@ describe("Streams monitor", () => {
                 )
               : undefined,
         });
-        renderApp("/streams?engine=home");
+        renderApp("/overview?engine=home");
         const detail = await screen.findByRole("region", { name: "Stream detail" });
         openTab(detail, /Pieces/);
         await within(detail).findByTestId("piece-strip");

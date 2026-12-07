@@ -1,19 +1,27 @@
 import { useCallback, useState } from "react";
 
-import { rowBadge } from "@/components/streams/parts";
-import type { StreamRow } from "@/lib/monitor";
+import {
+  type ActivityRow,
+  activityBadge,
+  activityIn,
+  activityName,
+  activityOut,
+  activityUpstream,
+  activityViewers,
+  KIND_LABEL,
+} from "@/lib/overview";
 import { readPreference, writePreference } from "@/lib/storage";
-import { downloadRate, streamName } from "@/lib/streams";
 
 export const SORT_KEY = "outpace-dash:streams-sort";
 
 export type SortColumn =
   | "name"
+  | "kind"
   | "state"
   | "viewers"
   | "peers"
-  | "down"
-  | "up"
+  | "in"
+  | "out"
   | "bitrate"
   | "buffer"
   | "lag"
@@ -28,30 +36,38 @@ export interface StreamSort {
 
 type SortValue = string | number | null;
 
-/** Each column's sort value; null (unknown) always sorts last. */
-const VALUES: Record<SortColumn, (row: StreamRow) => SortValue> = {
-  name: (row) => streamName(row.entry, row.status).toLocaleLowerCase(),
-  state: (row) => rowBadge(row).label.toLocaleLowerCase(),
-  viewers: (row) => row.entry.clients,
-  peers: (row) => row.status?.peers ?? null,
-  down: (row) => downloadRate(row.status),
-  up: (row) => row.status?.uploadRate ?? null,
-  bitrate: (row) => row.status?.metadata?.bitrate ?? row.entry.metadata.bitrate ?? null,
-  buffer: (row) => row.status?.bufferMs ?? null,
+/** Each column's sort value; null (unknown, or not applicable to the row's kind) sorts last. */
+const VALUES: Record<SortColumn, (row: ActivityRow) => SortValue> = {
+  name: (row) => activityName(row).toLocaleLowerCase(),
+  kind: (row) => KIND_LABEL[row.kind].toLocaleLowerCase(),
+  state: (row) => activityBadge(row).label.toLocaleLowerCase(),
+  viewers: activityViewers,
+  // Upstream peers: a broadcast has none, so it sorts last like other blank values.
+  peers: activityUpstream,
+  in: activityIn,
+  out: activityOut,
+  bitrate: (row) =>
+    row.kind === "played"
+      ? (row.row.status?.metadata?.bitrate ?? row.row.entry.metadata.bitrate ?? null)
+      : null,
+  buffer: (row) => (row.kind === "played" ? (row.row.status?.bufferMs ?? null) : null),
   lag: (row) => {
-    const lag = row.status?.lag;
+    if (row.kind !== "played") return null;
+    const lag = row.row.status?.lag;
     if (!lag || lag.headPieces === null) return null;
     if (lag.headPieces === 0) return 0;
     return lag.headMs;
   },
   outputs: (row) => {
-    const outputs = row.status?.outputs;
-    return outputs ? outputs.join(", ") : null;
+    if (row.kind !== "played") return null;
+    const outputs = row.row.status?.outputs;
+    // An empty list shows as "none": it sorts with the blanks, not before "cast".
+    return outputs && outputs.length > 0 ? outputs.join(", ") : null;
   },
 };
 
 /** Text columns start A to Z; number columns start with the largest. */
-const TEXT_COLUMNS = new Set<SortColumn>(["name", "state", "outputs"]);
+const TEXT_COLUMNS = new Set<SortColumn>(["name", "kind", "state", "outputs"]);
 
 export function firstDirection(column: SortColumn): SortDirection {
   return TEXT_COLUMNS.has(column) ? "asc" : "desc";
@@ -66,7 +82,10 @@ function compare(a: SortValue, b: SortValue): number {
  * The rows in `sort` order; with no sort, the engine's order. Stable, so equal values keep the
  * engine's order, and unknown values go last in both directions.
  */
-export function sortRows(rows: readonly StreamRow[], sort: StreamSort | null): StreamRow[] {
+export function sortRows<Row extends ActivityRow>(
+  rows: readonly Row[],
+  sort: StreamSort | null,
+): Row[] {
   if (!sort) return [...rows];
   const value = VALUES[sort.column];
   const sign = sort.direction === "asc" ? 1 : -1;
@@ -83,7 +102,7 @@ export function sortRows(rows: readonly StreamRow[], sort: StreamSort | null): S
 }
 
 function isColumn(value: unknown): value is SortColumn {
-  return typeof value === "string" && value in VALUES;
+  return typeof value === "string" && Object.hasOwn(VALUES, value);
 }
 
 /** The saved sort, or null when there is none or it is unreadable. */

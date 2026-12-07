@@ -103,7 +103,7 @@ describe("shared player", () => {
 
   it("docks again when a /watch?id= link opens the stream", async () => {
     const { router, video } = await playInline();
-    await navigate(router, "/streams");
+    await navigate(router, "/overview");
     expect(popup()).toContainElement(video);
     await act(async () => {
       await router.navigate({
@@ -134,7 +134,7 @@ describe("shared player", () => {
 
   it("expands from the pop-up back to the Now playing page", async () => {
     const { router, video } = await playInline();
-    await navigate(router, "/streams");
+    await navigate(router, "/overview");
     fireEvent.click(within(popup()).getByRole("button", { name: "Expand player" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/watch"));
     await waitFor(() => expect(screen.getByTestId("player-slot")).toContainElement(video));

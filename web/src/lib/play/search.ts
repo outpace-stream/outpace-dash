@@ -3,7 +3,7 @@ import { type ScopeSearch, validateScopeSearch } from "@/lib/scope";
 /**
  * Search params of `/watch`, the stream playing in the browser. `id` (with an optional
  * `network`) opens the player for that stream straight away, on the engine named by the shared
- * `engine` scope param. The Streams monitor's Play action links here:
+ * `engine` scope param. The Overview's Play action links here:
  * `/watch?engine=home&network=ace&id=cid:...`.
  */
 export interface WatchSearch extends ScopeSearch {

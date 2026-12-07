@@ -97,8 +97,12 @@ export interface EngineState {
   error: Error | null;
   /** Failed once: its last known streams are still listed, marked stale. */
   stale: boolean;
+  /** Consecutive failed list polls; 0 while it answers. */
+  failures: number;
   loading: boolean;
   summary: EngineSummary | null;
+  /** `/engine` has not answered yet, so its feature flags are unknown. */
+  summaryPending: boolean;
   /** The stream list and session counts arrive on the event feed (not polled) right now. */
   live: boolean;
 }
@@ -334,6 +338,7 @@ export function useMonitor(engines: Engine[], selected: string | null): Monitor 
               viewers: cached.viewers,
               occupiedSessions: cached.occupiedSessions,
               maxSessions: cached.maxSessions,
+              traffic: cached.traffic ?? summary.traffic,
             }
           : summary;
       },
@@ -392,8 +397,10 @@ export function useMonitor(engines: Engine[], selected: string | null): Monitor 
     engine,
     error: failing[index] ? (lists[index]?.error ?? null) : null,
     stale: entries.some((item) => item.engine.id === engine.id && item.stale),
+    failures: failing[index] ? (failures.current.get(engine.id) ?? 0) : 0,
     loading: lists[index]?.isPending ?? true,
     summary: summaries[index]?.data ?? null,
+    summaryPending: summaries[index]?.isPending ?? true,
     live: engineLive[index] ?? false,
   }));
 
