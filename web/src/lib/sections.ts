@@ -13,8 +13,27 @@ export type SectionPath =
   | "/engine"
   | "/settings/engines";
 
+export type SectionGroup = "watch" | "broadcast" | "system";
+
+/** Navigation groups, in display order. */
+export const sectionGroups: { id: SectionGroup; label: string }[] = [
+  { id: "watch", label: "Watch" },
+  { id: "broadcast", label: "Broadcast & seed" },
+  { id: "system", label: "System" },
+];
+
+/** A `GET /engine` feature flag that turns a section off, and how to turn it on. */
+export interface SectionFeature {
+  key: string;
+  /** Shown on the disabled entry, after "Off on this engine". */
+  hint: string;
+}
+
 export interface Section {
   path: SectionPath;
+  group: SectionGroup;
+  /** The section is disabled while the selected engine reports this feature off. */
+  feature?: SectionFeature;
   label: string;
   /** Shorter label for the phone tab bar. */
   shortLabel?: string;
@@ -27,6 +46,7 @@ export interface Section {
 export const sections: Section[] = [
   {
     path: "/streams",
+    group: "watch",
     label: "Streams",
     icon: Activity,
     description: "Every stream on the selected engine, with peers, viewers and live stats.",
@@ -34,6 +54,7 @@ export const sections: Section[] = [
   },
   {
     path: "/play",
+    group: "watch",
     label: "Play / Search",
     shortLabel: "Play",
     icon: PlayCircle,
@@ -42,6 +63,8 @@ export const sections: Section[] = [
   },
   {
     path: "/broadcasts",
+    group: "broadcast",
+    feature: { key: "broadcasts", hint: "broadcasting is off" },
     label: "Broadcasts",
     shortLabel: "Broadcast",
     icon: Radio,
@@ -50,36 +73,45 @@ export const sections: Section[] = [
   },
   {
     path: "/support",
+    group: "broadcast",
+    feature: { key: "support_sources", hint: "set OUTPACE_SUPPORT_SOURCES to declare some" },
     label: "Support sources",
     icon: Waves,
     description: "List, start and stop support sources.",
   },
   {
     path: "/cast",
+    group: "watch",
+    feature: { key: "cast", hint: "set OUTPACE_ENABLE_CAST=1" },
     label: "Cast devices",
     icon: Cast,
     description: "Renderers on the network: play, stop and status.",
   },
   {
     path: "/origin-hls",
+    group: "watch",
+    feature: { key: "managed_hls", hint: "set OUTPACE_MANAGED_HLS=1" },
     label: "Origin HLS",
     icon: Tv,
     description: "Origin HLS status and stop.",
   },
   {
     path: "/network",
+    group: "system",
     label: "Network & peers",
     icon: Network,
     description: "Network policy, NAT and port mapping, DHT health and listen ports.",
   },
   {
     path: "/engine",
+    group: "system",
     label: "Engine",
     icon: Cpu,
     description: "Version, uptime, memory, sessions and a read-only configuration summary.",
   },
   {
     path: "/settings/engines",
+    group: "system",
     label: "Settings · Engines",
     icon: Settings,
     description:

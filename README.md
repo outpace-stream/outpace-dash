@@ -390,10 +390,16 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
 
 ## Using the dashboard
 
-- **Sections:** Streams, Play / Search, Broadcasts, Support sources, Cast devices, Origin HLS,
-  Network & peers, Engine, and Settings · Engines. On a phone, Streams, Play and Broadcast are in
-  the bottom tab bar and the rest are under More. Settings · Engines is a placeholder in this
-  release.
+- **Sections:** grouped as **Watch** (Streams, Play / Search, Cast devices, Origin HLS),
+  **Broadcast & seed** (Broadcasts, Support sources) and **System** (Network & peers, Engine,
+  Settings · Engines). On a phone, Streams, Play and Broadcast are in the bottom tab bar and the
+  rest are under More, in the same groups. Settings · Engines is a placeholder in this release.
+  An entry is disabled, with the setting that turns it on, when the selected engine's
+  `GET /engine` summary reports its feature off: Broadcasts (`broadcasts`), Support sources
+  (`support_sources`, set `OUTPACE_SUPPORT_SOURCES`), Cast devices (`cast`,
+  `OUTPACE_ENABLE_CAST=1`) and Origin HLS (`managed_hls`, `OUTPACE_MANAGED_HLS=1`). Engines that
+  don't report a flag keep the entry, and its page explains what it finds. The navigation
+  rechecks the flags every minute.
 - **Streams:** totals (download, upload, peers and peers served, sessions against the admission
   limit, viewers, memory), then every stream with its state,
   viewers, peers, rates, bitrate, buffer, how far it is behind live and how it is watched (outputs:

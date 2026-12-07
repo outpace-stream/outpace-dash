@@ -504,13 +504,19 @@ function useEngineRoute<T>(
   engineId: string,
   route: string,
   parse: (body: unknown) => T,
-  options: { poll?: boolean; staleTime?: number } = {},
+  options: { poll?: boolean | number; staleTime?: number; enabled?: boolean } = {},
 ) {
   return useQuery({
     queryKey: opsKeys.route(engineId, route),
     queryFn: async ({ signal }) => parse(await engineRequest(engineId, route, { signal })),
-    refetchInterval: options.poll === false ? false : pollInterval,
+    refetchInterval:
+      options.poll === false
+        ? false
+        : typeof options.poll === "number"
+          ? options.poll
+          : pollInterval,
     staleTime: options.staleTime,
+    enabled: options.enabled,
     retry: false,
   });
 }
@@ -518,6 +524,20 @@ function useEngineRoute<T>(
 /** `GET /engine`, shared by every page that gates on features. */
 export function useEngineSummary(engineId: string) {
   return useEngineRoute(engineId, "/engine", parseEngineSummary);
+}
+
+/** How often the navigation rechecks feature flags: they change only when an engine restarts. */
+const NAV_SUMMARY_POLL_MS = 60_000;
+
+/**
+ * `GET /engine` for the navigation, which gates sections on its feature flags. Shares the pages'
+ * cache entry (open pages keep polling it at their own pace); idle until an engine is selected.
+ */
+export function useNavEngineSummary(engineId: string | null) {
+  return useEngineRoute(engineId ?? "", "/engine", parseEngineSummary, {
+    poll: NAV_SUMMARY_POLL_MS,
+    enabled: engineId !== null,
+  });
 }
 
 export function useSupportSources(engineId: string) {
