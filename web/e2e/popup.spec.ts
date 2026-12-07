@@ -282,7 +282,11 @@ test.describe("pop-up on a touch phone 360px", () => {
     await playOnPlayPage(page);
     await goToBroadcasts(page, true);
     const popup = page.getByRole("region", { name: "Pop-up player" });
-    await page.getByTestId("player-popup-resize").focus();
+    // Pop out focuses the move handle first; then the resize grip takes focus.
+    await expect(page.getByTestId("player-popup-handle")).toBeFocused();
+    const grip = page.getByTestId("player-popup-resize");
+    await grip.focus();
+    await expect(grip).toBeFocused();
     for (let press = 0; press < 3; press += 1) await page.keyboard.press("Shift+ArrowRight");
     await expect.poll(async () => Math.round((await box(popup)).width)).toBe(240);
     await expectOneButtonRow(popup);
@@ -646,7 +650,7 @@ test.describe("pop-up gestures 1280px", () => {
 test.describe("pop-up resizing 360px", () => {
   test.use({ viewport: { width: 360, height: 760 } });
 
-  test("stays inside the phone screen at any size", async ({ page }) => {
+  test("stays inside the phone screen at its largest and smallest size", async ({ page }) => {
     await playOnPlayPage(page);
     await goToBroadcasts(page, true);
     const popup = page.getByRole("region", { name: "Pop-up player" });
