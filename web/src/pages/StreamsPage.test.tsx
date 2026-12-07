@@ -70,6 +70,38 @@ describe("Streams monitor", () => {
     expect(total("memory")).toHaveTextContent("–");
   });
 
+  it("sorts by a column header, remembers it and selects the first row in order", async () => {
+    stubApi();
+    renderApp("/streams?engine=home");
+    await waitFor(() => expect(within(table()).getByText("28 (9)")).toBeInTheDocument());
+    // Row names in display order (the header row is first).
+    const order = () =>
+      within(table())
+        .getAllByRole("row")
+        .slice(1)
+        .map((item) => item.textContent ?? "");
+    const peers = within(table()).getByRole("columnheader", { name: /Peers/ });
+
+    fireEvent.click(within(peers).getByRole("button"));
+    expect(peers).toHaveAttribute("aria-sort", "descending");
+    await waitFor(() => expect(order()[0]).toMatch(/^Synthetic channel A/));
+    expect(order()[2]).toMatch(/^demo-broadcast/);
+
+    fireEvent.click(within(peers).getByRole("button"));
+    expect(peers).toHaveAttribute("aria-sort", "ascending");
+    await waitFor(() => expect(order()[0]).toMatch(/^demo-broadcast/));
+    // Nothing was picked, so the detail follows the first row in the new order.
+    expect(
+      within(screen.getByRole("region", { name: "Stream detail" })).getByRole("heading", {
+        level: 2,
+      }),
+    ).toHaveTextContent("demo-broadcast");
+    expect(JSON.parse(localStorage.getItem("outpace-dash:streams-sort") ?? "null")).toEqual({
+      column: "peers",
+      direction: "asc",
+    });
+  });
+
   it("shows the selected stream's overview with its typed failure, and its viewers", async () => {
     stubApi();
     renderApp("/streams?engine=nas");
