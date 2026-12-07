@@ -103,10 +103,10 @@ describe("App shell", () => {
     await expectEngine("NAS");
 
     const nav = screen.getByRole("navigation", { name: "Sections" });
-    fireEvent.click(within(nav).getByRole("link", { name: "Network & peers" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/network"));
+    fireEvent.click(within(nav).getByRole("link", { name: "Engine" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/engine"));
     expect(router.state.location.search).toEqual({ engine: "nas" });
-    expect(within(nav).getByRole("link", { name: "Network & peers" })).toHaveAttribute(
+    expect(within(nav).getByRole("link", { name: "Engine" })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -201,7 +201,7 @@ describe("App shell", () => {
         .map((item) => item.textContent);
     expect(group("Watch")).toEqual(["Overview", "Play", "Search", "Cast devices", "Origin HLS"]);
     expect(group("Broadcast & seed")).toEqual(["Broadcasts", "Support sources"]);
-    expect(group("System")).toEqual(["Network & peers", "Engine", "Settings"]);
+    expect(group("System")).toEqual(["Engine", "Settings"]);
   });
 
   it("disables sections the selected engine reports off, and only those", async () => {
@@ -238,7 +238,7 @@ describe("App shell", () => {
     stubApi();
     renderApp("/overview?engine=office");
     const nav = await screen.findByRole("navigation", { name: "Sections" });
-    await waitFor(() => expect(within(nav).getAllByRole("link")).toHaveLength(10));
+    await waitFor(() => expect(within(nav).getAllByRole("link")).toHaveLength(9));
     expect(nav.querySelector("[data-section-disabled]")).toBeNull();
   });
 

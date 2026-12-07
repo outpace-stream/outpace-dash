@@ -134,14 +134,17 @@ export function Address({ value, label }: { value: string | null; label: string 
   );
 }
 
-/** Label/value rows: one column in narrow cards, two once the card is 32rem wide. */
+/** Label/value rows: one column in narrow cards, two once the card is 42rem wide. */
 export function Fields({ children }: { children: ReactNode }) {
-  return <dl className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1.5 @lg:grid-cols-2">{children}</dl>;
+  return (
+    <dl className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1.5 @2xl:grid-cols-2">{children}</dl>
+  );
 }
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 items-center justify-between gap-3 border-b border-border/60 pb-1">
+    // Every row is as tall as one holding a copy button, so rows line up across cards.
+    <div className="flex min-h-8 min-w-0 items-center justify-between gap-3 border-b border-border/60 pb-1">
       <dt className="shrink-0 text-xs text-muted-foreground">{label}</dt>
       <dd className="flex min-w-0 flex-wrap items-center justify-end gap-1 text-right text-sm tabular-nums">
         {children}
@@ -205,16 +208,19 @@ export function SectionCard({
   action,
   children,
   testId,
+  className,
 }: {
   title: ReactNode;
   action?: ReactNode;
   children: ReactNode;
   testId?: string;
+  className?: string;
 }) {
   return (
-    <Card className="min-w-0" data-testid={testId}>
+    <Card className={cn("min-w-0", className)} data-testid={testId}>
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 pb-2.5">
-        <CardTitle className="min-w-0 text-sm">{title}</CardTitle>
+        {/* As tall as a status pill, so headers with and without one line up. */}
+        <CardTitle className="flex min-h-6 min-w-0 items-center text-sm">{title}</CardTitle>
         {action}
       </CardHeader>
       <CardContent className="@container flex min-w-0 flex-col gap-3">{children}</CardContent>
@@ -356,4 +362,59 @@ export function EngineGroups({ children }: { children: (engineId: string) => Rea
     );
   }
   return <Notice>No engines are configured in the dashboard's config file.</Notice>;
+}
+
+/** One headline number for a stat row: label, value and an optional short hint. */
+export interface Stat {
+  key: string;
+  label: string;
+  value: ReactNode;
+  hint?: ReactNode;
+  tone?: Tone;
+  title?: string;
+}
+
+const STAT_TONE: Record<Tone, string> = {
+  ok: "text-success",
+  warn: "text-warning",
+  bad: "text-destructive",
+  neutral: "",
+  info: "text-primary",
+};
+
+/**
+ * A row of equal stat tiles: two across on a phone, three on a tablet, six on a desktop. Every
+ * tile has the same height so the row lines up whatever its values are.
+ */
+export function StatRow({ stats, label }: { stats: Stat[]; label: string }) {
+  return (
+    <section
+      aria-label={label}
+      className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6"
+    >
+      {stats.map((stat) => (
+        <div
+          key={stat.key}
+          data-stat={stat.key}
+          title={stat.title}
+          className="flex min-w-0 flex-col justify-between gap-1 rounded-xl border bg-card px-3.5 py-3"
+        >
+          <div className="truncate text-xs text-muted-foreground">{stat.label}</div>
+          <div className="flex min-w-0 items-baseline gap-1.5">
+            <span
+              className={cn(
+                "truncate text-lg font-semibold leading-tight tabular-nums",
+                STAT_TONE[stat.tone ?? "neutral"],
+              )}
+            >
+              {stat.value}
+            </span>
+            {stat.hint ? (
+              <span className="truncate text-xs text-muted-foreground">{stat.hint}</span>
+            ) : null}
+          </div>
+        </div>
+      ))}
+    </section>
+  );
 }

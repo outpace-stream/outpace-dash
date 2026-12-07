@@ -1,13 +1,13 @@
 import { expect, type Page, test } from "@playwright/test";
 
-/** Layout checks for the operations pages (Support sources, Origin HLS, Network, Engine, Settings). */
+/** Layout checks for the operations pages (Support sources, Origin HLS, Engine, Settings). */
 
 const viewports = [
   { name: "phone", width: 360, height: 760 },
   { name: "desktop", width: 1280, height: 800 },
 ];
 
-const routes = ["/support", "/origin-hls", "/network", "/engine", "/settings"];
+const routes = ["/support", "/origin-hls", "/engine", "/settings"];
 
 /** Same measurement as layout.spec.ts: no sideways scroll and every element inside the viewport. */
 async function expectNoHorizontalOverflow(page: Page) {
@@ -130,4 +130,84 @@ test("ops screenshots", async ({ page }) => {
       }
     }
   }
+});
+
+/** Boxes of the elements matching `selector`, grouped into rows by their top edge. */
+async function rowsOf(page: Page, selector: string) {
+  const boxes = await page.locator(selector).evaluateAll((elements) =>
+    elements.map((element) => {
+      const rect = element.getBoundingClientRect();
+      return { top: Math.round(rect.top), height: Math.round(rect.height), left: rect.left };
+    }),
+  );
+  const rows = new Map<number, { height: number; left: number }[]>();
+  for (const box of boxes) rows.set(box.top, [...(rows.get(box.top) ?? []), box]);
+  return [...rows.values()];
+}
+
+test.describe("engine layout", () => {
+  for (const width of [1280, 1440, 1920]) {
+    test(`even rows at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/engine?engine=home");
+      await waitForSettled(page);
+      await expect(page.getByTestId("engine-features")).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+
+      // The stat tiles share one row with one height.
+      const stats = await rowsOf(page, "[data-stat]");
+      expect(stats).toHaveLength(1);
+      expect(stats[0]).toHaveLength(6);
+      expect(new Set(stats[0]?.map((tile) => tile.height)).size).toBe(1);
+
+      // Cards in a grid row share its height, and every row is full (Features closes the last).
+      const columns = width >= 1536 ? 3 : 2;
+      const rows = await rowsOf(page, "[data-engine-grid] > *");
+      expect(rows.length).toBeGreaterThan(1);
+      for (const row of rows) {
+        expect(new Set(row.map((card) => card.height)).size).toBe(1);
+      }
+      for (const row of rows.slice(0, -1)) expect(row).toHaveLength(columns);
+      const grid = await page.locator("[data-engine-grid]").boundingBox();
+      const last = page.locator("[data-engine-grid] > *").last();
+      const lastBox = await last.boundingBox();
+      expect(Math.round((lastBox?.x ?? 0) + (lastBox?.width ?? 0))).toBe(
+        Math.round((grid?.x ?? 0) + (grid?.width ?? 0)),
+      );
+    });
+  }
+
+  test("network and peer cards are on the Engine page", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 760 });
+    await page.goto("/engine?engine=home");
+    await waitForSettled(page);
+    for (const id of [
+      "policy-card",
+      "listen-card",
+      "inbound-card",
+      "port-mapping-card",
+      "dht-card",
+    ]) {
+      await expect(page.getByTestId(id)).toBeVisible();
+    }
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test("engine screenshots", async ({ page }) => {
+    test.skip(!process.env.SCREENSHOTS, "set SCREENSHOTS=1 to capture PR screenshots");
+    for (const [width, height] of [
+      [360, 760],
+      [1280, 800],
+      [1440, 900],
+      [1920, 1080],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto("/engine?engine=home");
+      await waitForSettled(page);
+      await page.screenshot({
+        path: `test-results/screenshots/engine-${width}.png`,
+        fullPage: true,
+      });
+    }
+  });
 });

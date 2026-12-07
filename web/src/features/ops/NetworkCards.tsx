@@ -1,16 +1,14 @@
+/** Network and peer cards for the Engine page: policy, listeners, inbound, port mapping, DHT. */
 import {
   type DhtState,
   type EngineSummary,
-  featureState,
   type InboundState,
   type PortMappingState,
-  useEngineSummary,
   useNetworkPolicy,
   useNetworks,
 } from "./api";
 import {
   Address,
-  EngineGroups,
   Field,
   Fields,
   FlagPill,
@@ -22,7 +20,6 @@ import {
   type Tone,
 } from "./components";
 import { formatDuration, humanizeKey } from "./format";
-import { OpsPage } from "./OpsPage";
 
 export const PORT_MAPPING_TONE: Record<string, Tone> = {
   mapped: "ok",
@@ -47,7 +44,7 @@ export const CROSS_CHECK_TONE: Record<string, Tone> = {
 
 const NOT_REPORTED = "Not reported by this engine version.";
 
-function PolicyCard({ engineId }: { engineId: string }) {
+export function PolicyCard({ engineId }: { engineId: string }) {
   const policy = useNetworkPolicy(engineId);
   const networks = useNetworks(engineId);
   const data = policy.data;
@@ -119,7 +116,7 @@ function PolicyCard({ engineId }: { engineId: string }) {
   );
 }
 
-function ListenCard({ summary }: { summary: EngineSummary | null }) {
+export function ListenCard({ summary }: { summary: EngineSummary | null }) {
   const listen = summary?.listen ?? null;
   return (
     <SectionCard testId="listen-card" title="Listen addresses">
@@ -138,7 +135,7 @@ function ListenCard({ summary }: { summary: EngineSummary | null }) {
   );
 }
 
-function InboundCard({
+export function InboundCard({
   inbound,
   feature,
 }: {
@@ -226,7 +223,7 @@ function InboundCard({
   );
 }
 
-function PortMappingCard({
+export function PortMappingCard({
   mapping,
   feature,
 }: {
@@ -298,10 +295,10 @@ function PortMappingCard({
   );
 }
 
-function DhtCard({ dht }: { dht: DhtState | null }) {
+export function DhtCard({ dht, className }: { dht: DhtState | null; className?: string }) {
   if (!dht) {
     return (
-      <SectionCard testId="dht-card" title="DHT">
+      <SectionCard testId="dht-card" className={className} title="DHT">
         <Notice>{NOT_REPORTED}</Notice>
       </SectionCard>
     );
@@ -310,6 +307,7 @@ function DhtCard({ dht }: { dht: DhtState | null }) {
     return (
       <SectionCard
         testId="dht-card"
+        className={className}
         title="DHT"
         action={<StatusPill tone="neutral">off</StatusPill>}
       >
@@ -327,6 +325,7 @@ function DhtCard({ dht }: { dht: DhtState | null }) {
   return (
     <SectionCard
       testId="dht-card"
+      className={className}
       title="DHT"
       action={
         <StatusPill tone={BOOTSTRAP_TONE[bootstrap] ?? "neutral"}>bootstrap {bootstrap}</StatusPill>
@@ -350,54 +349,5 @@ function DhtCard({ dht }: { dht: DhtState | null }) {
         </Notice>
       ) : null}
     </SectionCard>
-  );
-}
-
-function EngineNetwork({ engineId }: { engineId: string }) {
-  const summary = useEngineSummary(engineId);
-  const data = summary.data;
-  const unsupported =
-    summary.isError && (summary.error as { kind?: string }).kind === "unsupported";
-
-  return (
-    // Cards flow down columns (masonry-like) so short cards do not leave gaps beside tall ones.
-    <div className="min-w-0 gap-4 lg:columns-2 2xl:columns-3 [&>*]:mb-4 [&>*]:break-inside-avoid [&>*:last-child]:mb-0">
-      <PolicyCard engineId={engineId} />
-      {summary.isPending ? (
-        <SectionCard title="Listen addresses">
-          <Notice>Loading engine summary…</Notice>
-        </SectionCard>
-      ) : summary.isError && !unsupported ? (
-        <SectionCard title="Engine summary">
-          <RequestError error={summary.error} />
-        </SectionCard>
-      ) : (
-        <>
-          <ListenCard summary={data ?? null} />
-          <InboundCard
-            inbound={data?.network?.inbound ?? null}
-            feature={featureState(data, "inbound")}
-          />
-          <PortMappingCard
-            mapping={data?.network?.portMapping ?? null}
-            feature={featureState(data, "port_mapping")}
-          />
-          <DhtCard dht={data?.network?.dht ?? null} />
-        </>
-      )}
-    </div>
-  );
-}
-
-export function NetworkView() {
-  return <EngineGroups>{(engineId) => <EngineNetwork engineId={engineId} />}</EngineGroups>;
-}
-
-/** The /network route's page; loaded on demand by the router. */
-export function NetworkPage() {
-  return (
-    <OpsPage path="/network">
-      <NetworkView />
-    </OpsPage>
   );
 }

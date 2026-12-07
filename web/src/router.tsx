@@ -81,12 +81,6 @@ const originHlsRoute = createRoute({
   component: lazyRouteComponent(() => import("@/features/ops/OriginHlsPage"), "OriginHlsPage"),
 });
 
-const networkRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/network",
-  component: lazyRouteComponent(() => import("@/features/ops/NetworkPage"), "NetworkPage"),
-});
-
 const engineRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/engine",
@@ -110,7 +104,6 @@ const routeTree = rootRoute.addChildren([
   supportRoute,
   castRoute,
   originHlsRoute,
-  networkRoute,
   engineRoute,
   settingsRoute,
 ]);
