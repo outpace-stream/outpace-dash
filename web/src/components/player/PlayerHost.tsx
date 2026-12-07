@@ -40,6 +40,9 @@ import {
 } from "@/lib/player-popup";
 import { cn } from "@/lib/utils";
 
+/** The Now playing page, where the player docks. */
+const WATCH_PATH = "/watch";
+
 /**
  * Moves `node` into `target`. `moveBefore` keeps media state by definition where it exists; a
  * plain `appendChild` of a connected node also keeps a playing video, since it never leaves the
@@ -143,14 +146,14 @@ export default function PlayerHost() {
     };
   }, [parkRef, container]);
 
-  // Leaving the Play page pops the player out, and it stays out when the viewer comes back, until
-  // Expand or a new Play docks it. Only the move away counts, so Expand can dock it before its
-  // navigation to the Play page lands.
+  // Leaving the Now playing page pops the player out; coming back docks it again (the page docks
+  // it when it mounts). Only the move away counts, so Expand can dock it before its navigation to
+  // the page lands.
   const lastPathRef = useRef<string | null>(null);
   useEffect(() => {
     const previous = lastPathRef.current;
     lastPathRef.current = pathname;
-    if (pathname !== "/play" && (previous === null || previous === "/play")) popOut();
+    if (pathname !== WATCH_PATH && previous === WATCH_PATH) popOut();
   }, [pathname, popOut]);
 
   const place = useCallback(() => {
@@ -264,7 +267,7 @@ export default function PlayerHost() {
   const expand = () => {
     focusDockedRef.current = true;
     dock();
-    if (!state.slot) void navigate({ to: "/play" });
+    if (!state.slot) void navigate({ to: WATCH_PATH });
   };
   const closePlayer = () => {
     // Focus moves first, while the player's controls are still there to leave from.
@@ -372,7 +375,7 @@ export default function PlayerHost() {
             variant="ghost"
             className="size-8 pointer-coarse:size-11"
             aria-label="Expand player"
-            title="Back to the Play page"
+            title="Back to the Now playing page"
             onClick={expand}
           >
             <CornerUpLeft aria-hidden />

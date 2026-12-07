@@ -23,13 +23,16 @@ export interface PlayerState {
   /** The mounted inline slot, if a page shows one. */
   slot: HTMLElement | null;
   /**
-   * The player stays in the pop-up even where a slot is mounted: after Pop out, and after leaving
-   * the Play page, so coming back to it does not re-open the (phone full-screen) inline player.
-   * Expand and starting playback dock it again.
+   * The player stays in the pop-up even where a slot is mounted: after Pop out (on the Now
+   * playing page), and after leaving that page. Expand, starting playback and coming back to the
+   * page dock it again.
    */
   poppedOut: boolean;
   nextToken: number;
-  /** The player's heading for the current stream (its status title once known), for the stream tab. */
+  /**
+   * The player's heading for the current stream (its status title once known), for the Now
+   * playing entry.
+   */
   heading: string | null;
 }
 

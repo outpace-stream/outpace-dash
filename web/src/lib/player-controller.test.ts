@@ -48,7 +48,7 @@ describe("player controller state", () => {
     const left = playerReducer(docked, { type: "unslot", element: slot });
     expect(playerMode(left)).toBe("popup");
     expect(left.current?.token).toBe(docked.current?.token);
-    // A slot alone docks it (the shell pops it out when the viewer leaves the Play page).
+    // A slot alone docks it (the shell pops it out when the viewer leaves the Now playing page).
     expect(playerMode(playerReducer(left, { type: "slot", element: slot }))).toBe("inline");
   });
 
