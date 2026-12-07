@@ -8,13 +8,19 @@ import { type ScopeSearch, validateScopeSearch } from "@/lib/scope";
 export interface PlaySearch extends ScopeSearch {
   id?: string;
   network?: string;
-  /** The Watch tab: Play (with history), Search, or the stream open in the browser. */
+  /** The Play page's tab: Play (with history) or the stream open in the browser. */
   tab?: PlayTab;
 }
 
-export type PlayTab = "play" | "search" | "stream";
+export type PlayTab = "play" | "stream";
 
-const TABS: readonly PlayTab[] = ["play", "search", "stream"];
+const TABS: readonly PlayTab[] = ["play", "stream"];
+
+/**
+ * The Play form's stream input. Fixed, so a stream started from another page (Search) can hand
+ * focus back to it when its player closes.
+ */
+export const PLAY_INPUT_ID = "play-stream-input";
 
 const NETWORK_PATTERN = /^[a-z0-9_-]{1,32}$/;
 

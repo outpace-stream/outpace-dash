@@ -1,10 +1,22 @@
-import { Activity, Cast, Cpu, Network, PlayCircle, Radio, Settings, Tv, Waves } from "lucide-react";
+import {
+  Activity,
+  Cast,
+  Cpu,
+  Network,
+  PlayCircle,
+  Radio,
+  Search,
+  Settings,
+  Tv,
+  Waves,
+} from "lucide-react";
 import type * as React from "react";
 
 /** Client routes. Never use the server's own prefixes (`/api`, `/e`, `/events`, `/healthz`). */
 export type SectionPath =
   | "/streams"
   | "/play"
+  | "/search"
   | "/broadcasts"
   | "/support"
   | "/cast"
@@ -55,10 +67,18 @@ export const sections: Section[] = [
   {
     path: "/play",
     group: "watch",
-    label: "Play / Search",
-    shortLabel: "Play",
+    label: "Play",
     icon: PlayCircle,
-    description: "Paste a content id, acestream:// link, magnet or infohash, or search by name.",
+    description: "Paste a content id, acestream:// link, magnet or infohash, or replay one.",
+    phoneTab: true,
+  },
+  {
+    path: "/search",
+    group: "watch",
+    feature: { key: "search", hint: "set OUTPACE_COMPAT_ACESTREAM_SERVICES=1" },
+    label: "Search",
+    icon: Search,
+    description: "Find streams by name and play, start or open them.",
     phoneTab: true,
   },
   {

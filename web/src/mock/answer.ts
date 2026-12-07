@@ -4,7 +4,7 @@ import { mockLogAnswer } from "./log.ts";
 import { type MockResponse, opsMockResponse } from "./ops.ts";
 import { mockPeersAnswer } from "./peers.ts";
 import { mockPiecesAnswer } from "./pieces.ts";
-import { mockPlayAnswer } from "./play.ts";
+import { mockPlayAnswer, mockPlayEngineSummary } from "./play.ts";
 import { mockEngineAnswer } from "./streams.ts";
 
 export type { MockResponse };
@@ -44,7 +44,7 @@ export function mockAnswer(method: string, url: string, body?: string): MockResp
   const cast = mockCastAnswer(method, url, body);
 
   if (method === "GET" && route === "/engine") {
-    const parts = [ops, streams, broadcast, cast];
+    const parts = [ops, streams, broadcast, cast, mockPlayEngineSummary(engineId)];
     const failure = parts.find((part) => part && part.status >= 500);
     if (failure) return failure;
     const bodies = parts.filter(

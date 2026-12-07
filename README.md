@@ -5,7 +5,7 @@ engines.
 
 **Status: early.** This release serves the app shell (navigation, engine switcher, theme), a
 health route, the configured engine list with reachability, the engine proxy the app talks to
-engines through, the Streams monitor, Broadcasts, Play / Search with an in-browser player, and
+engines through, the Streams monitor, Broadcasts, Play with an in-browser player, Search, and
 the Support sources, Origin HLS, Network & peers, Engine and Cast devices pages. Engine settings
 arrive in an upcoming release (tracked in outpace-stream/outpace-engine#696).
 
@@ -471,12 +471,13 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
 
 ## Using the dashboard
 
-- **Sections:** grouped as **Watch** (Streams, Play / Search, Cast devices, Origin HLS),
+- **Sections:** grouped as **Watch** (Streams, Play, Search, Cast devices, Origin HLS),
   **Broadcast & seed** (Broadcasts, Support sources) and **System** (Network & peers, Engine,
-  Settings · Engines). On a phone, Streams, Play and Broadcast are in the bottom tab bar and the
+  Settings · Engines). On a phone, Streams, Play, Search and Broadcast are in the bottom tab bar and the
   rest are under More, in the same groups. Settings · Engines is a placeholder in this release.
   An entry is disabled, with the setting that turns it on, when the selected engine's
-  `GET /engine` summary reports its feature off: Broadcasts (`broadcasts`), Support sources
+  `GET /engine` summary reports its feature off: Search (`search`,
+  `OUTPACE_COMPAT_ACESTREAM_SERVICES=1`), Broadcasts (`broadcasts`), Support sources
   (`support_sources`, set `OUTPACE_SUPPORT_SOURCES`), Cast devices (`cast`,
   `OUTPACE_ENABLE_CAST=1`) and Origin HLS (`managed_hls`, `OUTPACE_MANAGED_HLS=1`). Engines that
   don't report a flag keep the entry, and its page explains what it finds. The navigation
@@ -612,9 +613,9 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   off, predates `GET /broadcasts`, or is unreachable.
 - **Theme:** dark by default; light or "follow the system" can be picked from the sidebar footer
   or the More sheet, and is remembered in this browser.
-- **Play / Search:** tabs for **Play**, **Search** and, while a stream is open in the browser,
-  that stream (labelled with its name). The tab is the `tab` search param (`play`, `search` or
-  `stream`); without it the open stream's tab shows, else Play. Play takes a content id,
+- **Play:** tabs for **Play** and, while a stream is open in the browser, that stream (labelled
+  with its name). The tab is the `tab` search param (`play` or `stream`); without it the open
+  stream's tab shows, else Play. Play takes a content id,
   `acestream://` link, magnet link, infohash (`ih:<hash>`, or a bare hash with "Treat as an
   infohash") or key name, for the selected engine. Every stream, in the Play form, the history and
   the search results, has three actions: **Watch in browser** plays the engine's native HLS
@@ -626,13 +627,17 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   form is the **History**: every stream the dashboard's engines played (see
   [Play history](#play-history)), newest first, with its name, engine, when it was last played and
   how often, refreshed every 10 seconds. A row of an engine no longer configured keeps its place
-  but has no actions. The **Search** tab is disabled unless the selected engine reports search on
-  (`OUTPACE_COMPAT_ACESTREAM_SERVICES=1`, reported by `GET /engine`); its results list has the
-  same size as the history (on a phone both flow with the page). Switching tabs keeps the Play
-  input and the search results; leaving the stream's tab moves the player into the pop-up, and
-  coming back docks it. A `/play?id=...` link opens the stream's tab; one whose engine is not
+  but has no actions. Switching tabs keeps the Play input; leaving the stream's tab moves the
+  player into the pop-up, and coming back docks it. A `/play?id=...` link opens the stream's tab; one whose engine is not
   configured, or whose network is invalid, is not opened: the page says why and drops the stream
   from the URL.
+- **Search** (`/search`): stream names from the AceStream search service, through the selected
+  engine (`GET /search`). Its entry is disabled unless the engine reports search on
+  (`OUTPACE_COMPAT_ACESTREAM_SERVICES=1`, reported by `GET /engine`), and the page says so when
+  opened anyway. Every result has the same three actions as Play: **Watch in browser** opens the
+  stream in the Play page's stream tab (on the same engine), **Start headless** follows the start
+  on the Search page, and **Open in VLC**. The results list has the same size as the Play history
+  (on a phone both flow with the page).
 - **Pop-up player:** playback belongs to the dashboard, not to the Play page, and one stream plays
   at a time. Leaving the Play page while a stream plays (sidebar, phone tab bar, More sheet, or
   **Pop out** in the player's header, the way out of the full-screen player on a phone) moves the

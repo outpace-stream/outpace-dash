@@ -46,7 +46,7 @@ export function PhoneTabBar() {
   return (
     <nav
       aria-label="Tabs"
-      className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 gap-1 border-t bg-card px-2 pb-[env(safe-area-inset-bottom)] md:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 gap-1 border-t bg-card px-2 pb-[env(safe-area-inset-bottom)] md:hidden"
     >
       {tabs.map((section) => {
         const { path, label, shortLabel, icon: Icon } = section;

@@ -199,7 +199,7 @@ describe("App shell", () => {
       within(within(nav).getByRole("list", { name }))
         .getAllByRole("listitem")
         .map((item) => item.textContent);
-    expect(group("Watch")).toEqual(["Streams", "Play / Search", "Cast devices", "Origin HLS"]);
+    expect(group("Watch")).toEqual(["Streams", "Play", "Search", "Cast devices", "Origin HLS"]);
     expect(group("Broadcast & seed")).toEqual(["Broadcasts", "Support sources"]);
     expect(group("System")).toEqual(["Network & peers", "Engine", "Settings · Engines"]);
   });
@@ -214,12 +214,20 @@ describe("App shell", () => {
     expect(within(nav).getByRole("button", { name: /^Cast devices/ })).toHaveAccessibleName(
       /OUTPACE_ENABLE_CAST=1/,
     );
+    expect(within(nav).getByRole("button", { name: /^Search/ })).toHaveAccessibleName(
+      /OUTPACE_COMPAT_ACESTREAM_SERVICES=1/,
+    );
+    expect(within(nav).getByRole("link", { name: "Play" })).toBeInTheDocument();
     expect(within(nav).queryByRole("link", { name: "Broadcasts" })).toBeNull();
     // NAS does not report managed HLS or support sources, so those stay enabled.
     expect(within(nav).getByRole("link", { name: "Origin HLS" })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Support sources" })).toBeInTheDocument();
-    // The phone tab bar disables Broadcast too.
+    // The phone tab bar disables Broadcast and Search too.
     const tabs = screen.getByRole("navigation", { name: "Tabs" });
+    expect(within(tabs).getByRole("button", { name: /^Search/ })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(within(tabs).getByRole("button", { name: /^Broadcast/ })).toHaveAttribute(
       "aria-disabled",
       "true",
@@ -230,7 +238,7 @@ describe("App shell", () => {
     stubApi();
     renderApp("/streams?engine=office");
     const nav = await screen.findByRole("navigation", { name: "Sections" });
-    await waitFor(() => expect(within(nav).getAllByRole("link")).toHaveLength(9));
+    await waitFor(() => expect(within(nav).getAllByRole("link")).toHaveLength(10));
     expect(nav.querySelector("[data-section-disabled]")).toBeNull();
   });
 
