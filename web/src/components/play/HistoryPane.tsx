@@ -1,10 +1,34 @@
-import { LoaderCircle } from "lucide-react";
+import { LoaderCircle, Trash2Icon } from "lucide-react";
+import { useRef, useState } from "react";
 
 import { ListPane, ListRow } from "@/components/play/ListPane";
 import { type StreamAction, StreamActions } from "@/components/play/StreamActions";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
 import { type Engine, useEngines } from "@/lib/engines";
-import { type HistoryEntry, HistoryError, useHistory } from "@/lib/play-history";
+import {
+  type HistoryEntry,
+  HistoryError,
+  type HistoryRemoval,
+  useHistory,
+  useHistoryCount,
+  usePendingRemovals,
+  useRemoveHistory,
+  withoutPending,
+} from "@/lib/play-history";
+import { useEngineScope } from "@/lib/scope";
 import { relativeTime } from "@/lib/stream-log";
+
+const plural = (count: number) => `${count} ${count === 1 ? "entry" : "entries"}`;
+const rowKey = (entry: HistoryEntry) => `${entry.engine}/${entry.network}/${entry.id}`;
 
 /**
  * Every stream the configured engines played, newest first, from the dashboard server's history
@@ -19,16 +43,140 @@ export function HistoryPane({
 }) {
   const history = useHistory();
   const engines = useEngines().data?.engines ?? [];
+  const { engine: selected } = useEngineScope();
+  const remove = useRemoveHistory();
+  // Rows whose removal is still waiting for the server stay hidden, whatever a refetch says.
+  const pending = usePendingRemovals();
+  const visible = history.data ? withoutPending(history.data, pending) : [];
+  const [confirming, setConfirming] = useState(false);
+  // The last failed removal: what it tried and why it failed.
+  const [failed, setFailed] = useState<{ what: string; message: string } | null>(null);
+  // Read by screen readers: what the last removal did.
+  const [announcement, setAnnouncement] = useState("");
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const clearRef = useRef<HTMLButtonElement>(null);
+  // Set when the dialog closes because Clear was confirmed, so focus goes to the heading.
+  const clearedRef = useRef(false);
   const now = Date.now();
   const error = history.error instanceof HistoryError ? history.error : null;
+
+  const count = useHistoryCount(selected?.id ?? null, confirming);
+
+  const run = (removal: HistoryRemoval, what: string, done: string) => {
+    setFailed(null);
+    setAnnouncement("");
+    // `mutateAsync` settles once per call, even while another removal is in flight.
+    remove.mutateAsync(removal).then(
+      (outcome) =>
+        setAnnouncement(outcome === "missing" ? `${what} was no longer in the history` : done),
+      (reason: unknown) =>
+        setFailed({
+          what,
+          message: reason instanceof Error ? reason.message : "request failed",
+        }),
+    );
+  };
+
+  /**
+   * Moves focus off a row about to go: to the next row's remove button, else the previous
+   * row's, else the list heading.
+   */
+  const focusAfter = (index: number) => {
+    const neighbour = visible[index + 1] ?? visible[index - 1];
+    const key = neighbour ? rowKey(neighbour) : null;
+    const button = key
+      ? Array.from(
+          listRef.current?.querySelectorAll<HTMLButtonElement>("[data-history-remove]") ?? [],
+        ).find((item) => item.dataset.historyRemove === key)
+      : undefined;
+    (button ?? headingRef.current)?.focus();
+  };
 
   return (
     <ListPane
       title="History"
       label="Play history"
       testId="history"
+      headingRef={headingRef}
       description="Every stream the dashboard's engines played, whoever watched it, newest first."
+      actions={
+        selected && !error?.unavailable ? (
+          <Button
+            ref={clearRef}
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setConfirming(true)}
+            title={`Clear the play history of ${selected.name}`}
+          >
+            Clear history
+          </Button>
+        ) : null
+      }
     >
+      <p role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+      {failed ? (
+        <p role="alert" className="break-words p-2 text-sm text-destructive">
+          Could not remove {failed.what}: {failed.message}
+        </p>
+      ) : null}
+      <AlertDialog open={confirming && selected !== null} onOpenChange={setConfirming}>
+        <AlertDialogContent
+          onCloseAutoFocus={(event) => {
+            // The Clear button is not a dialog trigger, so Radix has nowhere to return focus.
+            event.preventDefault();
+            if (clearedRef.current) {
+              // The rows it cleared are gone: start from the list.
+              clearedRef.current = false;
+              headingRef.current?.focus();
+            } else {
+              clearRef.current?.focus();
+            }
+          }}
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle>Clear the history of {selected?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {count.data === 0
+                ? `${selected?.name} has no entries in the dashboard's history, so there is nothing to clear.`
+                : count.data !== undefined
+                  ? `This removes ${plural(count.data)} that ${selected?.name} played from the dashboard's history.`
+                  : count.isError
+                    ? `This removes every entry that ${selected?.name} played from the dashboard's history.`
+                    : "Counting the entries…"}
+              {count.data === 0
+                ? null
+                : " Other engines keep theirs; streams still running are listed again when the dashboard next reconnects to the engine."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={count.isPending || count.data === 0}
+              onClick={() => {
+                if (!selected) return;
+                const cleared = count.data;
+                clearedRef.current = true;
+                setConfirming(false);
+                run(
+                  { engine: selected.id },
+                  `the history of ${selected.name}`,
+                  cleared !== undefined
+                    ? `Cleared ${plural(cleared)} of ${selected.name}`
+                    : `Cleared the history of ${selected.name}`,
+                );
+              }}
+            >
+              {count.data ? `Clear ${plural(count.data)}` : "Clear history"}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {history.isPending ? (
         <p className="flex items-center gap-2 p-2 text-sm text-muted-foreground">
           <LoaderCircle aria-hidden className="size-4 animate-spin" />
@@ -40,17 +188,17 @@ export function HistoryPane({
             ? `History is off on the dashboard server: ${error.message}`
             : `History could not be loaded: ${error?.message ?? "request failed"}.`}
         </p>
-      ) : history.data.length === 0 ? (
+      ) : visible.length === 0 ? (
         <p className="p-2 text-sm text-muted-foreground">
           Nothing played yet. Streams appear here once an engine starts them.
         </p>
       ) : (
-        <ul aria-label="Played streams" className="flex min-w-0 flex-col">
-          {history.data.map((entry) => {
+        <ul ref={listRef} aria-label="Played streams" className="flex min-w-0 flex-col">
+          {visible.map((entry, index) => {
             const engine = engines.find((item) => item.id === entry.engine) ?? null;
             const title = entry.name ?? entry.id;
             return (
-              <ListRow key={`${entry.engine}/${entry.network}/${entry.id}`} testId="history-row">
+              <ListRow key={rowKey(entry)} testId="history-row">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium" title={title}>
                     {entry.name ?? "Unnamed stream"}
@@ -68,16 +216,39 @@ export function HistoryPane({
                     {entry.plays > 1 ? ` · ${entry.plays} plays` : ""}
                   </span>
                 </div>
-                <StreamActions
-                  compact
-                  label={title}
-                  engine={engine}
-                  network={entry.network}
-                  selector={entry.id}
-                  startDisabled={startPending}
-                  className="shrink-0"
-                  onAction={(action) => engine && onAction(engine, entry, action)}
-                />
+                <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-2">
+                  <StreamActions
+                    compact
+                    label={title}
+                    engine={engine}
+                    network={entry.network}
+                    selector={entry.id}
+                    startDisabled={startPending}
+                    onAction={(action) => engine && onAction(engine, entry, action)}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`Remove ${title} from history`}
+                    title="Remove from history"
+                    data-history-remove={rowKey(entry)}
+                    className="px-2 text-muted-foreground hover:text-destructive"
+                    onClick={() => {
+                      focusAfter(index);
+                      run(
+                        {
+                          engine: entry.engine,
+                          target: { network: entry.network, id: entry.id },
+                        },
+                        title,
+                        `Removed ${title}`,
+                      );
+                    }}
+                  >
+                    <Trash2Icon aria-hidden />
+                  </Button>
+                </div>
               </ListRow>
             );
           })}

@@ -11,6 +11,10 @@
 //!   the oldest are pruned. A full queue drops changes instead of growing.
 //! - **Failure.** When the database cannot be opened the server still runs: nothing is recorded
 //!   and `GET /api/history` answers `503 history_unavailable` with the reason.
+//! - **Removal.** `DELETE /api/history?engine=<id>[&network=<n>][&id=<stream>]` removes one
+//!   engine's entry, or clears every entry of that engine; `engine` is required, so no request
+//!   clears every engine at once. Like the proxy's state-changing requests it must come from the
+//!   dashboard's own origin ([`crate::guard::same_origin`]).
 
 pub mod recorder;
 pub mod sqlite;
@@ -19,7 +23,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::http::{HeaderValue, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use serde_json::json;
@@ -39,6 +43,9 @@ const QUEUE: usize = 256;
 /// Changes applied in one transaction.
 const BATCH: usize = 64;
 const MAX_ENGINE_ID_LEN: usize = 63;
+/// Longest stream id or network recorded or deleted; real ids are far shorter. The recorder
+/// skips streams past it, so every stored row can be deleted one at a time.
+pub(crate) const MAX_STREAM_ID_LEN: usize = 256;
 const NO_STORE: HeaderValue = HeaderValue::from_static("no-store");
 
 /// A stream seen on an engine.
@@ -81,6 +88,16 @@ pub trait Store: Send + 'static {
     fn apply(&mut self, changes: &[Change]) -> Result<(), String>;
     /// The most recently played rows first, of one engine or all.
     fn list(&mut self, engine: Option<&str>, limit: usize) -> Result<Vec<Entry>, String>;
+    /// Removes the rows of `engine` matching `target` (every row when `None`) and returns how
+    /// many went.
+    fn delete(&mut self, engine: &str, target: Option<&Target>) -> Result<usize, String>;
+}
+
+/// One stream of an engine, for a delete. Without `network` it matches the id on any network.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
+    pub network: Option<String>,
+    pub id: String,
 }
 
 type Shared = Arc<Mutex<Box<dyn Store>>>;
@@ -154,6 +171,17 @@ impl History {
         tokio::task::spawn_blocking(move || lock(&shared).list(engine.as_deref(), limit))
             .await
             .map_err(|_| "the history query failed".to_owned())?
+    }
+
+    /// Removes one entry of `engine`, or all of them; returns how many rows went.
+    pub async fn delete(&self, engine: String, target: Option<Target>) -> Result<usize, String> {
+        let shared = match &self.inner {
+            Ok((shared, _)) => shared.clone(),
+            Err(reason) => return Err(reason.clone()),
+        };
+        tokio::task::spawn_blocking(move || lock(&shared).delete(&engine, target.as_ref()))
+            .await
+            .map_err(|_| "the history delete failed".to_owned())?
     }
 }
 
@@ -232,12 +260,7 @@ pub async fn handle(history: Arc<History>, uri: Uri) -> Response {
     };
     match history.list(engine, limit).await {
         Ok(entries) => json_response(StatusCode::OK, &json!({ "entries": entries })),
-        Err(reason) if !history.is_available() => error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "history_unavailable",
-            &format!("history is unavailable: {reason}"),
-        ),
-        Err(reason) => error(StatusCode::INTERNAL_SERVER_ERROR, "history_failed", &reason),
+        Err(reason) => failure(&history, reason),
     }
 }
 
@@ -247,17 +270,7 @@ fn parse_query(query: &str) -> Result<(Option<String>, usize), String> {
     for pair in query.split('&').filter(|p| !p.is_empty()) {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
         match key {
-            "engine" => {
-                let valid = !value.is_empty()
-                    && value.len() <= MAX_ENGINE_ID_LEN
-                    && value
-                        .bytes()
-                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-                if !valid {
-                    return Err("engine must be an engine id".to_owned());
-                }
-                engine = Some(value.to_owned());
-            }
+            "engine" => engine = Some(engine_id(value)?),
             "limit" => {
                 limit = value
                     .parse::<usize>()
@@ -269,6 +282,97 @@ fn parse_query(query: &str) -> Result<(Option<String>, usize), String> {
         }
     }
     Ok((engine, limit))
+}
+
+/// An engine id: lowercase letters, digits and `-`, as in the config file.
+fn engine_id(value: &str) -> Result<String, String> {
+    let valid = !value.is_empty()
+        && value.len() <= MAX_ENGINE_ID_LEN
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if valid {
+        Ok(value.to_owned())
+    } else {
+        Err("engine must be an engine id".to_owned())
+    }
+}
+
+/// Whether `text` can be a stream id or network in the history: non-empty, at most
+/// [`MAX_STREAM_ID_LEN`] bytes, no control characters. The recorder and `DELETE` share it.
+pub(crate) fn valid_stream_part(text: &str) -> bool {
+    !text.is_empty() && text.len() <= MAX_STREAM_ID_LEN && !text.chars().any(char::is_control)
+}
+
+/// A percent-decoded `id` or `network` value (see [`valid_stream_part`]).
+fn stream_part(name: &str, value: &str) -> Result<String, String> {
+    let decoded = crate::events::streams::percent_decode(value)
+        .ok_or_else(|| format!("{name} is not valid percent-encoded text"))?;
+    if !valid_stream_part(&decoded) {
+        return Err(format!(
+            "{name} must be 1 to {MAX_STREAM_ID_LEN} bytes of printable text"
+        ));
+    }
+    Ok(decoded)
+}
+
+/// The engine and optional target of a `DELETE /api/history`. `engine` is required; `network`
+/// needs `id`.
+fn parse_delete_query(query: &str) -> Result<(String, Option<Target>), String> {
+    let mut engine = None;
+    let mut network = None;
+    let mut id = None;
+    for pair in query.split('&').filter(|p| !p.is_empty()) {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        match key {
+            "engine" => engine = Some(engine_id(value)?),
+            "network" => network = Some(stream_part("network", value)?),
+            "id" => id = Some(stream_part("id", value)?),
+            _ => {}
+        }
+    }
+    let engine = engine.ok_or("engine is required")?;
+    let target = match (network, id) {
+        (network, Some(id)) => Some(Target { network, id }),
+        (Some(_), None) => return Err("network needs id".to_owned()),
+        (None, None) => None,
+    };
+    Ok((engine, target))
+}
+
+/// `DELETE /api/history?engine=<id>[&network=<n>][&id=<stream>]`: `204` when done, `404` when
+/// the named entry does not exist (clearing an empty history is still `204`).
+pub async fn handle_delete(history: Arc<History>, headers: HeaderMap, uri: Uri) -> Response {
+    if !crate::guard::same_origin(&headers) {
+        return error(
+            StatusCode::FORBIDDEN,
+            "cross_origin",
+            "state-changing requests must come from the dashboard's own origin",
+        );
+    }
+    let (engine, target) = match parse_delete_query(uri.query().unwrap_or_default()) {
+        Ok(query) => query,
+        Err(message) => return error(StatusCode::BAD_REQUEST, "invalid_query", &message),
+    };
+    let single = target.is_some();
+    match history.delete(engine, target).await {
+        Ok(0) if single => error(StatusCode::NOT_FOUND, "not_found", "no such history entry"),
+        Ok(_) => (StatusCode::NO_CONTENT, [(header::CACHE_CONTROL, NO_STORE)]).into_response(),
+        Err(reason) => failure(&history, reason),
+    }
+}
+
+/// `503` when history is off, else `500`.
+fn failure(history: &History, reason: String) -> Response {
+    if history.is_available() {
+        error(StatusCode::INTERNAL_SERVER_ERROR, "history_failed", &reason)
+    } else {
+        error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "history_unavailable",
+            &format!("history is unavailable: {reason}"),
+        )
+    }
 }
 
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
@@ -322,6 +426,60 @@ mod tests {
         assert!(parse_query("engine=Home").is_err());
         assert!(parse_query("limit=0").is_err());
         assert!(parse_query("limit=1001").is_err());
+    }
+
+    #[test]
+    fn delete_query_requires_an_engine() {
+        assert_eq!(
+            parse_delete_query("engine=home").unwrap(),
+            ("home".to_owned(), None)
+        );
+        assert_eq!(
+            parse_delete_query("engine=home&network=ace&id=cid%3A0123").unwrap(),
+            (
+                "home".to_owned(),
+                Some(Target {
+                    network: Some("ace".to_owned()),
+                    id: "cid:0123".to_owned(),
+                })
+            )
+        );
+        assert_eq!(
+            parse_delete_query("id=x&engine=home").unwrap().1,
+            Some(Target {
+                network: None,
+                id: "x".to_owned()
+            })
+        );
+        for bad in [
+            "",
+            "id=x",
+            "engine=",
+            "engine=Home",
+            "engine=home&id=",
+            "engine=home&id",
+            "engine=home&id=%ZZ",
+            "engine=home&id=%0A",
+            "engine=home&network=ace",
+        ] {
+            assert!(parse_delete_query(bad).is_err(), "{bad}");
+        }
+        let longest = format!("engine=home&id={}", "a".repeat(MAX_STREAM_ID_LEN));
+        assert_eq!(
+            parse_delete_query(&longest).unwrap().1.unwrap().id.len(),
+            MAX_STREAM_ID_LEN
+        );
+        let long = format!("engine=home&id={}", "a".repeat(MAX_STREAM_ID_LEN + 1));
+        assert!(parse_delete_query(&long).is_err());
+        // `%20` is a space; `+` stays a plus, as the web encodes ids with encodeURIComponent.
+        assert_eq!(
+            parse_delete_query("engine=home&id=a%20b+c")
+                .unwrap()
+                .1
+                .unwrap()
+                .id,
+            "a b+c"
+        );
     }
 
     #[tokio::test]

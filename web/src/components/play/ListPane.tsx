@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -13,9 +13,15 @@ export function ListPane({
   label,
   children,
   testId,
+  actions,
+  headingRef,
 }: {
   title: string;
   description?: ReactNode;
+  /** Controls beside the title, such as a Clear button. */
+  actions?: ReactNode;
+  /** Makes the heading focusable (`tabIndex={-1}`), for moving focus there after a change. */
+  headingRef?: Ref<HTMLHeadingElement>;
   /** Accessible name of the region. */
   label: string;
   children: ReactNode;
@@ -27,9 +33,18 @@ export function ListPane({
       data-testid={testId}
       className="flex min-w-0 flex-col rounded-xl border bg-card sm:h-[min(32rem,calc(100dvh-20rem))] sm:min-h-64"
     >
-      <div className="shrink-0 border-b px-4 py-3">
-        <h2 className="text-base font-semibold">{title}</h2>
-        {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
+      <div className="flex min-w-0 shrink-0 flex-wrap items-start justify-between gap-2 border-b px-4 py-3">
+        <div className="min-w-0 flex-1 basis-48">
+          <h2
+            ref={headingRef}
+            tabIndex={headingRef ? -1 : undefined}
+            className={cn("text-base font-semibold", headingRef && "focus:outline-none")}
+          >
+            {title}
+          </h2>
+          {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
+        </div>
+        {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
       </div>
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-2">
         {children}

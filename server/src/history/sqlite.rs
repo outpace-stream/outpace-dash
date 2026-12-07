@@ -4,7 +4,7 @@ use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::{Change, Entry, MAX_ROWS, Store};
+use super::{Change, Entry, MAX_ROWS, Store, Target};
 
 const SCHEMA_VERSION: i64 = 1;
 
@@ -130,6 +130,21 @@ impl Store for SqliteStore {
             .map_err(fail)?;
         rows.collect::<Result<_, _>>().map_err(fail)
     }
+
+    fn delete(&mut self, engine: &str, target: Option<&Target>) -> Result<usize, String> {
+        let fail = |err: rusqlite::Error| err.to_string();
+        match target {
+            None => self
+                .conn
+                .execute("DELETE FROM history WHERE engine = ?1", params![engine]),
+            Some(target) => self.conn.execute(
+                "DELETE FROM history
+                 WHERE engine = ?1 AND stream = ?2 AND (?3 IS NULL OR network = ?3)",
+                params![engine, target.id, target.network],
+            ),
+        }
+        .map_err(fail)
+    }
 }
 
 #[cfg(test)]
@@ -212,6 +227,50 @@ mod tests {
         let rows = store.list(None, MAX_ROWS).unwrap();
         assert_eq!(rows.len(), MAX_ROWS);
         assert_eq!(rows.last().unwrap().last_played, 5);
+    }
+
+    #[test]
+    fn delete_removes_one_entry_or_clears_an_engine() {
+        let mut store = store();
+        let mut other_engine = sighting("a", None, 30);
+        other_engine.engine = "laptop".to_owned();
+        let mut other_network = sighting("a", None, 40);
+        other_network.network = "bt".to_owned();
+        store
+            .apply(&[
+                Change::Played(sighting("a", None, 10)),
+                Change::Played(sighting("b", None, 20)),
+                Change::Played(other_engine),
+                Change::Played(other_network),
+            ])
+            .unwrap();
+        let target = |network: Option<&str>, id: &str| Target {
+            network: network.map(str::to_owned),
+            id: id.to_owned(),
+        };
+        // One network only, then a miss.
+        assert_eq!(
+            store
+                .delete("home", Some(&target(Some("ace"), "a")))
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            store
+                .delete("home", Some(&target(Some("ace"), "a")))
+                .unwrap(),
+            0
+        );
+        assert_eq!(store.list(Some("home"), 10).unwrap().len(), 2);
+        // Without a network the id goes on every network.
+        assert_eq!(store.delete("home", Some(&target(None, "a"))).unwrap(), 1);
+        // Clearing leaves other engines alone.
+        assert_eq!(store.delete("home", None).unwrap(), 1);
+        assert!(store.list(Some("home"), 10).unwrap().is_empty());
+        assert_eq!(store.delete("home", None).unwrap(), 0);
+        let rest = store.list(None, 10).unwrap();
+        assert_eq!(rest.len(), 1);
+        assert_eq!(rest[0].engine, "laptop");
     }
 
     #[test]

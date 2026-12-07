@@ -181,6 +181,38 @@ for (const viewport of viewports) {
       }
     });
 
+    test("removes a history entry and clears the engine's history", async ({ page, baseURL }) => {
+      // Its own mock session, so the other tests still see the full history.
+      await page.context().addCookies([
+        {
+          name: "outpace-dash-mock-history",
+          value: `remove-${viewport.name}-${Date.now()}`,
+          url: baseURL ?? "http://127.0.0.1",
+        },
+      ]);
+      await page.goto("/play?engine=home");
+      const history = page.getByRole("region", { name: "Play history" });
+      const rows = history.getByTestId("history-row");
+      await expect(rows).toHaveCount(3);
+      await expectNoHorizontalOverflow(page);
+
+      await history.getByRole("button", { name: `Remove ih:${ID} from history` }).click();
+      await expect(rows).toHaveCount(2);
+      await page.reload();
+      await expect(rows).toHaveCount(2);
+
+      await history.getByRole("button", { name: "Clear history" }).click();
+      const dialog = page.getByRole("alertdialog", { name: "Clear the history of Home server?" });
+      await expect(dialog.getByText(/This removes 1 entry that Home server/)).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      await dialog.getByRole("button", { name: "Clear 1 entry" }).click();
+      await expect(dialog).toBeHidden();
+      // The NAS entry stays; focus starts again from the list heading.
+      await expect(rows).toHaveCount(1);
+      await expect(history.getByRole("heading", { name: "History" })).toBeFocused();
+      await expectNoHorizontalOverflow(page);
+    });
+
     test("leaving Now playing pops the player out, its entry docks it again", async ({ page }) => {
       await page.goto("/play?engine=home");
       await expect(page.getByRole("tablist")).toHaveCount(0);

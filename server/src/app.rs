@@ -8,7 +8,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, get};
+use axum::routing::{any, delete, get};
 
 use crate::VERSION;
 use crate::assets::{Asset, AssetSource};
@@ -51,12 +51,17 @@ pub fn router(services: Services) -> Router {
         geoip: countries,
         host_guard,
     } = services;
+    let history_for_delete = play_history.clone();
     let router = Router::new()
         .route("/healthz", get(healthz))
         .route("/api/engines", get(move || engines::list(api.clone())))
         .route(
             "/api/history",
-            get(move |uri: Uri| history::handle(play_history.clone(), uri)),
+            get(move |uri: Uri| history::handle(play_history.clone(), uri)).merge(delete(
+                move |headers: axum::http::HeaderMap, uri: Uri| {
+                    history::handle_delete(history_for_delete.clone(), headers, uri)
+                },
+            )),
         )
         .route(
             "/api/geoip",
@@ -389,6 +394,197 @@ pub(crate) mod tests {
                 "application/json"
             );
         }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // DELETE /api/history
+
+    const CID: &str = "cid:0123456789abcdef0123456789abcdef01234567";
+
+    /// The app over an in-memory history holding `home`'s two streams and one of `laptop`.
+    fn app_with_history() -> (Router, Arc<History>) {
+        use crate::history::{Change, Sighting, Store, sqlite::SqliteStore};
+        let mut store = SqliteStore::open_in_memory().unwrap();
+        let sighting = |engine: &str, id: &str, at_ms| Sighting {
+            engine: engine.to_owned(),
+            network: "ace".to_owned(),
+            id: id.to_owned(),
+            name: None,
+            at_ms,
+        };
+        store
+            .apply(&[
+                Change::Played(sighting("home", CID, 1)),
+                Change::Played(sighting("home", "ih:x", 2)),
+                Change::Played(sighting("laptop", CID, 3)),
+            ])
+            .unwrap();
+        let history = History::new(Box::new(store));
+        let mut services = services(MemoryAssets::default());
+        services.history = history.clone();
+        (router(services), history)
+    }
+
+    async fn delete_history(router: Router, query: &str) -> (StatusCode, Response) {
+        let request = Request::builder()
+            .method(Method::DELETE)
+            .uri(format!("/api/history?{query}"))
+            .header("sec-fetch-site", "same-origin")
+            .body(Body::empty())
+            .unwrap();
+        let response = router.oneshot(request).await.unwrap();
+        (response.status(), response)
+    }
+
+    async fn error_code(response: Response) -> String {
+        let json: serde_json::Value = serde_json::from_slice(&body(response).await).unwrap();
+        json["error"].as_str().unwrap_or_default().to_owned()
+    }
+
+    async fn ids(history: &History, engine: &str) -> Vec<String> {
+        history
+            .list(Some(engine.to_owned()), 10)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|e| e.id)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn history_delete_removes_one_entry() {
+        let (router, history) = app_with_history();
+        // The id arrives percent-encoded, as the web's encodeURIComponent sends it.
+        let (status, response) = delete_history(
+            router.clone(),
+            "engine=home&network=ace&id=cid%3A0123456789abcdef0123456789abcdef01234567",
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(header_of(&response, header::CACHE_CONTROL), "no-store");
+        assert_eq!(ids(&history, "home").await, ["ih:x"]);
+        assert_eq!(ids(&history, "laptop").await, [CID]);
+
+        // Gone now: an unknown entry is 404.
+        let (status, response) = delete_history(
+            router,
+            "engine=home&id=cid%3A0123456789abcdef0123456789abcdef01234567",
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(error_code(response).await, "not_found");
+    }
+
+    #[tokio::test]
+    async fn history_delete_removes_ids_with_spaces_and_the_longest_ids() {
+        use crate::history::{Change, Sighting, Store, sqlite::SqliteStore};
+        let longest = "a".repeat(256);
+        let mut store = SqliteStore::open_in_memory().unwrap();
+        let played = |id: &str, at_ms| {
+            Change::Played(Sighting {
+                engine: "home".to_owned(),
+                network: "ace".to_owned(),
+                id: id.to_owned(),
+                name: None,
+                at_ms,
+            })
+        };
+        store
+            .apply(&[played("a b", 1), played("a+b", 2), played(&longest, 3)])
+            .unwrap();
+        let history = History::new(Box::new(store));
+        let mut services = services(MemoryAssets::default());
+        services.history = history.clone();
+        let router = router(services);
+
+        let (status, _) = delete_history(router.clone(), "engine=home&network=ace&id=a%20b").await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, _) = delete_history(router.clone(), "engine=home&network=ace&id=a%2Bb").await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let query = format!("engine=home&network=ace&id={longest}");
+        let (status, _) = delete_history(router, &query).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert!(ids(&history, "home").await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn history_delete_clears_one_engine() {
+        let (router, history) = app_with_history();
+        let (status, _) = delete_history(router.clone(), "engine=home").await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert!(ids(&history, "home").await.is_empty());
+        assert_eq!(ids(&history, "laptop").await, [CID]);
+        // Clearing an empty history is still done.
+        let (status, _) = delete_history(router, "engine=home").await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn history_delete_validates_its_parameters() {
+        let (router, history) = app_with_history();
+        for query in [
+            "",
+            "id=ih%3Ax",
+            "engine=Home",
+            "engine=home&id=",
+            "network=ace",
+        ] {
+            let (status, response) = delete_history(router.clone(), query).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{query}");
+            assert_eq!(error_code(response).await, "invalid_query", "{query}");
+        }
+        // Nothing went.
+        assert_eq!(ids(&history, "home").await.len(), 2);
+        assert_eq!(ids(&history, "laptop").await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn history_delete_must_be_same_origin() {
+        let (router, history) = app_with_history();
+        let refused: [&[(&str, &str)]; 4] = [
+            &[],
+            &[("origin", "http://evil.example")],
+            &[("origin", "null")],
+            &[("sec-fetch-site", "cross-site")],
+        ];
+        for headers in refused {
+            let mut request = Request::builder()
+                .method(Method::DELETE)
+                .uri("/api/history?engine=home")
+                .header(header::HOST, "127.0.0.1:8080");
+            for (name, value) in headers {
+                request = request.header(*name, *value);
+            }
+            let response = router
+                .clone()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::FORBIDDEN, "{headers:?}");
+            assert_eq!(error_code(response).await, "cross_origin");
+        }
+        assert_eq!(ids(&history, "home").await.len(), 2);
+
+        let request = Request::builder()
+            .method(Method::DELETE)
+            .uri("/api/history?engine=home")
+            .header(header::HOST, "127.0.0.1:8080")
+            .header(header::ORIGIN, "http://127.0.0.1:8080")
+            .body(Body::empty())
+            .unwrap();
+        let response = router.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn history_delete_unavailable_is_503() {
+        // `services()` has no history.
+        let (status, response) = delete_history(app(), "engine=home").await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(error_code(response).await, "history_unavailable");
+        // Other methods on the route stay refused.
+        let (status, _) = call(app(), Method::POST, "/api/history?engine=home").await;
+        assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
     }
 
     #[test]

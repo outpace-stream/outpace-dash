@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mockHistory } from "@/mock/history";
 import { renderApp, stubApi } from "@/test/render";
 
 // Synthetic placeholder id only (see AGENTS.md, identifier hygiene).
@@ -39,6 +40,21 @@ async function enterStream() {
 }
 
 const form = () => screen.getByRole("form", { name: "Play a stream" });
+
+/** A history of two rows whose DELETE removes the row it names. */
+function stubTwoRows() {
+  let rows = mockHistory().entries.slice(0, 2);
+  stubApi({
+    history: (method, url) => {
+      if (method === "DELETE") {
+        const id = new URL(url, "http://test.invalid").searchParams.get("id");
+        rows = rows.filter((row) => row.id !== id);
+        return new Response(null, { status: 204 });
+      }
+      return Response.json({ entries: rows });
+    },
+  });
+}
 const formButton = (name: string) =>
   within(form()).getByRole("button", { name: new RegExp(`^${name}$`) });
 
@@ -242,6 +258,161 @@ describe("Play page", () => {
     expect(
       within(screen.getByRole("navigation", { name: "Now playing" })).getByRole("link"),
     ).toHaveAttribute("aria-current", "page");
+  });
+
+  it("removes one history entry at once and asks the server to", async () => {
+    const deletes: string[] = [];
+    let answer: ((response: Response) => void) | undefined;
+    stubApi({
+      history: (method, url) => {
+        if (method !== "DELETE") return Response.json(mockHistory());
+        deletes.push(url);
+        // The server answers only when the test says so: the row must go before that.
+        return new Promise<Response>((resolve) => {
+          answer = resolve;
+        }) as unknown as Response;
+      },
+    });
+    renderApp("/play?engine=home");
+    const history = await screen.findByRole("region", { name: "Play history" });
+    expect(await within(history).findAllByTestId("history-row")).toHaveLength(3);
+    fireEvent.click(
+      within(history).getByRole("button", { name: "Remove Synthetic Demo Channel from history" }),
+    );
+    await waitFor(() => expect(within(history).getAllByTestId("history-row")).toHaveLength(2));
+    expect(within(history).queryByText("Synthetic Demo Channel")).toBeNull();
+    expect(deletes).toEqual([`/api/history?engine=home&network=ace&id=cid%3A${ID}`]);
+    await act(async () => answer?.(new Response(null, { status: 204 })));
+  });
+
+  it("clears the selected engine's history after a confirmation naming it", async () => {
+    let cleared = false;
+    const deletes: string[] = [];
+    stubApi({
+      history: (method, url) => {
+        if (method === "DELETE") {
+          deletes.push(url);
+          cleared = true;
+          return new Response(null, { status: 204 });
+        }
+        const body = mockHistory();
+        if (cleared)
+          return Response.json({ entries: body.entries.filter((e) => e.engine !== "home") });
+        // The pane's list is capped across engines; the engine's own full list is longer.
+        if (url === "/api/history?engine=home&limit=1000") {
+          const home = body.entries.filter((e) => e.engine === "home");
+          return Response.json({ entries: [...home, ...home, { ...home[0], id: "ih:more" }] });
+        }
+        return Response.json(body);
+      },
+    });
+    renderApp("/play?engine=home");
+    const history = await screen.findByRole("region", { name: "Play history" });
+    expect(await within(history).findAllByTestId("history-row")).toHaveLength(3);
+    fireEvent.click(within(history).getByRole("button", { name: "Clear history" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Clear the history of Home server?",
+    });
+    expect(
+      await within(dialog).findByText(/This removes 5 entries that Home server/),
+    ).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Clear 5 entries" }));
+    await waitFor(() => expect(within(history).getAllByTestId("history-row")).toHaveLength(1));
+    expect(deletes).toEqual(["/api/history?engine=home"]);
+    // Focus starts again from the list, and the change is announced.
+    const heading = within(history).getByRole("heading", { name: "History" });
+    await waitFor(() => expect(heading).toHaveFocus());
+    await waitFor(() =>
+      expect(within(history).getByRole("status")).toHaveTextContent(
+        "Cleared 5 entries of Home server",
+      ),
+    );
+    // The button stays: the engine's full history is not what the capped list shows.
+    expect(within(history).getByRole("button", { name: "Clear history" })).toBeInTheDocument();
+  });
+
+  it("offers to clear an engine whose rows the capped list does not show", async () => {
+    stubApi({
+      history: (_method, url) =>
+        url === "/api/history?engine=home&limit=1000"
+          ? Response.json({ entries: [{ ...mockHistory().entries[0], id: "ih:old" }] })
+          : // Only another engine's rows fit in the list.
+            Response.json({ entries: mockHistory().entries.filter((e) => e.engine !== "home") }),
+    });
+    renderApp("/play?engine=home");
+    const history = await screen.findByRole("region", { name: "Play history" });
+    await within(history).findAllByTestId("history-row");
+    fireEvent.click(within(history).getByRole("button", { name: "Clear history" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(
+      await within(dialog).findByRole("button", { name: "Clear 1 entry" }),
+    ).toBeInTheDocument();
+  });
+
+  it("returns focus to Clear history when the confirmation is cancelled", async () => {
+    stubApi();
+    renderApp("/play?engine=home");
+    const history = await screen.findByRole("region", { name: "Play history" });
+    await within(history).findAllByTestId("history-row");
+    const clear = within(history).getByRole("button", { name: "Clear history" });
+    fireEvent.click(clear);
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(document.activeElement).toBe(clear));
+  });
+
+  it("moves focus to the next row, else the previous one, else the heading", async () => {
+    stubTwoRows();
+    renderApp("/play?engine=home");
+    const history = await screen.findByRole("region", { name: "Play history" });
+    expect(await within(history).findAllByTestId("history-row")).toHaveLength(2);
+    const removeButtons = () => within(history).getAllByRole("button", { name: /^Remove / });
+    const [first, second] = removeButtons() as [HTMLElement, HTMLElement];
+    const secondName = second.getAttribute("aria-label");
+    first.focus();
+    fireEvent.click(first);
+    // The first row had a next row.
+    expect(second).toHaveFocus();
+    await waitFor(() => expect(within(history).getAllByTestId("history-row")).toHaveLength(1));
+    expect(within(history).getByRole("status")).toHaveTextContent(/^Removed /);
+    // The last row left: nothing below or above, so the heading.
+    expect(second.getAttribute("aria-label")).toBe(secondName);
+    fireEvent.click(second);
+    expect(within(history).getByRole("heading", { name: "History" })).toHaveFocus();
+    await waitFor(() => expect(within(history).queryAllByTestId("history-row")).toHaveLength(0));
+  });
+
+  it("moves focus to the previous row when the last row goes", async () => {
+    stubTwoRows();
+    renderApp("/play?engine=home");
+    const history = await screen.findByRole("region", { name: "Play history" });
+    expect(await within(history).findAllByTestId("history-row")).toHaveLength(2);
+    const [first, second] = within(history).getAllByRole("button", { name: /^Remove / }) as [
+      HTMLElement,
+      HTMLElement,
+    ];
+    fireEvent.click(second);
+    expect(first).toHaveFocus();
+    await waitFor(() => expect(within(history).getAllByTestId("history-row")).toHaveLength(1));
+  });
+
+  it("puts a refused removal back and says why", async () => {
+    stubApi({
+      history: (method) =>
+        method === "DELETE"
+          ? Response.json({ error: "history_failed", message: "disk I/O error" }, { status: 500 })
+          : Response.json(mockHistory()),
+    });
+    renderApp("/play?engine=home");
+    const history = await screen.findByRole("region", { name: "Play history" });
+    await within(history).findAllByTestId("history-row");
+    fireEvent.click(
+      within(history).getByRole("button", { name: "Remove Synthetic Demo Channel from history" }),
+    );
+    expect(await within(history).findByRole("alert")).toHaveTextContent(
+      "Could not remove Synthetic Demo Channel: disk I/O error",
+    );
+    expect(within(history).getAllByTestId("history-row")).toHaveLength(3);
   });
 
   it("says why when history is off on the server", async () => {
