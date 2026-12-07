@@ -7,8 +7,11 @@
  *   no network status, in private peer mode, relay off.
  * - `office` and `2`: unreachable, as the dashboard proxy reports it.
  *
+ * `home` also answers `GET /properties` (from `properties.ts`); `nas` predates it (404).
+ *
  * Names and addresses are synthetic (TEST-NET and documentation ranges); no content ids.
  */
+import { mockProperties } from "./properties.ts";
 
 export interface MockResponse {
   status: number;
@@ -181,6 +184,8 @@ function homeEngine(method: string, route: string, now: number): MockResponse | 
     switch (route) {
       case "/engine":
         return { status: 200, body: engineSummary(now) };
+      case "/properties":
+        return { status: 200, body: mockProperties() };
       case "/support":
         return { status: 200, body: supportList() };
       case "/origin-hls/status":
@@ -226,6 +231,9 @@ function homeEngine(method: string, route: string, now: number): MockResponse | 
 function olderEngine(method: string, route: string): MockResponse | null {
   if (method !== "GET") return null;
   switch (route) {
+    // Predates runtime properties: Settings falls back to the `GET /engine` summary.
+    case "/properties":
+      return notFound;
     case "/support":
       return { status: 200, body: [] };
     case "/origin-hls/status":

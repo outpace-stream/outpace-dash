@@ -23,7 +23,7 @@ export type SectionPath =
   | "/origin-hls"
   | "/network"
   | "/engine"
-  | "/settings/engines";
+  | "/settings";
 
 export type SectionGroup = "watch" | "broadcast" | "system";
 
@@ -127,14 +127,14 @@ export const sections: Section[] = [
     group: "system",
     label: "Engine",
     icon: Cpu,
-    description: "Version, uptime, memory, sessions and a read-only configuration summary.",
+    description: "Version, uptime, sessions, memory and features.",
   },
   {
-    path: "/settings/engines",
+    path: "/settings",
     group: "system",
-    label: "Settings · Engines",
+    label: "Settings",
     icon: Settings,
     description:
-      "Engines come from the dashboard's config file and are listed here read-only with their status.",
+      "The selected engine's properties, where each value comes from and when it applies, and the dashboard's engines.",
   },
 ];

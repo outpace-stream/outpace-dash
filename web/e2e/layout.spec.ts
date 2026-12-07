@@ -17,7 +17,8 @@ const routes = [
   "/origin-hls",
   "/network",
   "/engine",
-  "/settings/engines",
+  "/settings",
+  "/settings?group=dashboard",
 ];
 
 /**
