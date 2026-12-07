@@ -1,10 +1,9 @@
 import { TriangleAlert } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { KillDialog } from "@/components/streams/KillDialog";
 import { StreamCards } from "@/components/streams/StreamCards";
 import { StreamDetail } from "@/components/streams/StreamDetail";
-import { StreamsSplit } from "@/components/streams/StreamsSplit";
 import { StreamsTable } from "@/components/streams/StreamsTable";
 import { type Total, TotalsStrip } from "@/components/TotalsStrip";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,6 +17,7 @@ import { rowKeyOf } from "@/lib/live-feed";
 import { type EngineState, type StreamRow, useMonitor } from "@/lib/monitor";
 import { useEngineScope } from "@/lib/scope";
 import { StreamHistory, StreamHistoryContext, sampleFromStatus } from "@/lib/stream-history";
+import { sortRows, useStreamSort } from "@/lib/stream-sort";
 import { type MonitorTotals, streamName } from "@/lib/streams";
 import { PageHeader, sectionFor } from "@/pages/SectionPage";
 
@@ -154,9 +154,11 @@ function Monitor({
     });
   }, [updatedAt, download, upload, scope, store]);
 
-  // Desktop keeps a stream selected: the chosen one while it runs, else the first.
-  const selectedRow =
-    monitor.rows.find((row) => row.entry.key === selected) ?? monitor.rows[0] ?? null;
+  // The viewer's column sort orders both the desktop table and the phone cards.
+  const { sort, toggle: toggleSort } = useStreamSort();
+  const rows = useMemo(() => sortRows(monitor.rows, sort), [monitor.rows, sort]);
+  // Desktop keeps a stream selected: the chosen one while it runs, else the first in order.
+  const selectedRow = rows.find((row) => row.entry.key === selected) ?? rows[0] ?? null;
   const selectedKey = selectedRow?.entry.key ?? null;
 
   // The selected stream's history for the Charts tab, sampled whichever tab is showing.
@@ -233,42 +235,52 @@ function Monitor({
       <>
         <div className="xl:hidden">
           <StreamCards
-            rows={monitor.rows}
+            rows={rows}
             onOpen={(key) => {
               setSelected(key);
               setSheetOpen(true);
             }}
           />
         </div>
-        {/* Desktop: the page fits the main area; the table and the detail scroll on their own. */}
-        <div className="hidden min-h-0 flex-1 flex-col xl:flex">
-          <StreamsSplit
-            table={
+        {/*
+          Desktop: the page fits the main area. The table pane has a fixed height (about 2/5 of
+          the viewport, less on very short windows so the detail keeps room) and scrolls its rows;
+          the selected stream's detail fills the rest and scrolls its own tab content.
+        */}
+        <div className="hidden min-h-0 flex-1 flex-col gap-3 xl:flex">
+          <div className="flex h-[clamp(7rem,40dvh,calc(100dvh-26rem))] shrink-0 flex-col overflow-hidden rounded-xl border bg-card">
+            <section
+              aria-label="Streams table"
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll region needs a tab stop for keyboard scrolling
+              tabIndex={0}
+              data-scroll="streams-table"
+              className="min-h-0 flex-1 overflow-y-auto rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset"
+            >
               <StreamsTable
-                rows={monitor.rows}
+                rows={rows}
                 selectedKey={selectedKey}
                 onSelect={setSelected}
                 onKill={setKillTarget}
                 onCast={openCast}
                 canCast={canCast}
+                sort={sort}
+                onSort={toggleSort}
               />
-            }
-            detail={
-              selectedRow ? (
-                <section
-                  aria-label="Stream detail"
-                  className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card p-4"
-                >
-                  <StreamDetail
-                    row={selectedRow}
-                    onKill={() => setKillTarget(selectedRow)}
-                    onCast={canCast(selectedRow) ? () => openCast(selectedRow) : undefined}
-                    fill
-                  />
-                </section>
-              ) : null
-            }
-          />
+            </section>
+          </div>
+          {selectedRow ? (
+            <section
+              aria-label="Stream detail"
+              className="flex min-h-40 flex-1 flex-col overflow-hidden rounded-xl border bg-card p-4"
+            >
+              <StreamDetail
+                row={selectedRow}
+                onKill={() => setKillTarget(selectedRow)}
+                onCast={canCast(selectedRow) ? () => openCast(selectedRow) : undefined}
+                fill
+              />
+            </section>
+          ) : null}
         </div>
         <Sheet open={sheetOpen && sheetRow !== null} onOpenChange={setSheetOpen}>
           <SheetContent

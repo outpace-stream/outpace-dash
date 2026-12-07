@@ -404,8 +404,11 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   limit, viewers, memory), then every stream with its state,
   viewers, peers, rates, bitrate, buffer, how far it is behind live and how it is watched (outputs:
   `ts`, `hls`, `timeshift`, `cast`, on engines that report them). On a desktop the streams
-  are a table and the selected stream's detail sits below it; on a phone and tablet they are
-  cards that open the detail in a bottom sheet. The detail has an Overview tab (every status
+  are a table in a pane about 2/5 of the window tall (less on short windows), which scrolls its
+  rows under a fixed header, and the selected stream's detail fills the space below it. Click a
+  column header to sort by it (numbers largest first, text A to Z; click again to reverse;
+  unknown values last). The sort is remembered in this browser and also orders the cards on a
+  phone and tablet, where the cards open the detail in a bottom sheet. The detail has an Overview tab (every status
   field, including the typed failure code), a Viewers tab (each viewer's address and when it
   joined; viewers playing through the dashboard are marked "this dashboard", see
   `dashboard_address` below), and a Peers tab: every swarm peer the stream downloads from (from

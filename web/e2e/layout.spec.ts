@@ -500,65 +500,62 @@ test.describe("streams page fits the viewport", () => {
     expect(after.main.scroll).toBeLessThanOrEqual(after.main.client);
   });
 
-  test("the separator resizes the table pane, which then scrolls, and is remembered", async ({
+  test("the table pane is about 2/5 of the viewport tall and scrolls its rows", async ({
     page,
   }) => {
+    // Twenty streams, so the rows overflow the pane.
+    const streams = Array.from({ length: 20 }, (_, index) => ({
+      network: "ace",
+      id: `cid:${String(index).padStart(40, "0")}`,
+      clients: index,
+      viewers: [],
+    }));
+    await page.route("**/e/home/streams", (route) => route.fulfill({ json: { streams } }));
     await page.goto("/streams?engine=home");
-    const separator = page.getByRole("separator", { name: "Resize the streams table" });
-    await expect(separator).toHaveAttribute("aria-valuenow", "40");
     const pane = page.getByRole("region", { name: "Streams table" });
-    await expect(pane.getByRole("row")).toHaveCount(4);
-    await separator.focus();
-    // Steps start from the reported value, also from the default.
-    await page.keyboard.press("ArrowDown");
-    await expect(separator).toHaveAttribute("aria-valuenow", "45");
-    await page.keyboard.press("Home");
-    await expect(separator).toHaveAttribute("aria-valuenow", "15");
+    await expect(pane.getByRole("row")).toHaveCount(21);
+    const box = await pane.boundingBox();
+    // 40% of 800px, inside the pane's 1px border.
+    expect(Math.abs((box?.height ?? 0) - 318)).toBeLessThanOrEqual(4);
     await pane.evaluate((element) => element.setAttribute("data-e2e", "pane"));
-    const shrunk = await scrollOf(page, '[data-e2e="pane"]');
-    expect(shrunk.element?.scroll).toBeGreaterThan(shrunk.element?.client ?? Infinity);
+    const before = await scrollOf(page, '[data-e2e="pane"]');
+    expect(before.element?.scroll).toBeGreaterThan(before.element?.client ?? Infinity);
     await pane.evaluate((element) => {
       element.scrollTop = element.scrollHeight;
     });
     expect((await scrollOf(page, '[data-e2e="pane"]')).element?.top).toBeGreaterThan(0);
     // The header row stays in view while the rows scroll under it.
-    const header = await pane.getByRole("columnheader", { name: "Stream" }).boundingBox();
-    const box = await pane.boundingBox();
+    const header = await pane.getByRole("columnheader", { name: /Stream/ }).boundingBox();
     expect(header?.y ?? 0).toBeGreaterThanOrEqual((box?.y ?? 0) - 1);
-    expect(shrunk.main.scroll).toBeLessThanOrEqual(shrunk.main.client);
-    await page.keyboard.press("ArrowDown");
-    await expect(separator).toHaveAttribute("aria-valuenow", "20");
-    await page.reload();
-    await expect(page.getByRole("separator", { name: "Resize the streams table" })).toHaveAttribute(
-      "aria-valuenow",
-      "20",
-    );
+    const after = await scrollOf(page);
+    expect(after.main.scroll).toBeLessThanOrEqual(after.main.client);
+    expect(after.doc.scroll).toBeLessThanOrEqual(after.doc.client);
+  });
+
+  test("the pane keeps its height with few rows", async ({ page }) => {
+    await page.goto("/streams?engine=home");
+    const pane = page.getByRole("region", { name: "Streams table" });
+    await expect(pane.getByRole("row")).toHaveCount(4);
+    const box = await pane.boundingBox();
+    expect(Math.abs((box?.height ?? 0) - 318)).toBeLessThanOrEqual(4);
   });
 
   for (const size of [
     { width: 1280, height: 600 },
     { width: 1440, height: 500 },
   ]) {
-    test(`${size.width}x${size.height}: no page scroll at the default and the largest split`, async ({
+    test(`${size.width}x${size.height}: no page scroll and the detail tabs show`, async ({
       page,
     }) => {
       await page.setViewportSize(size);
       await page.goto("/streams");
       const detail = page.getByRole("region", { name: "Stream detail" });
       await expect(detail.getByRole("tab", { name: "Overview" })).toBeVisible();
-      const separator = page.getByRole("separator", { name: "Resize the streams table" });
-      for (const key of [null, "End"]) {
-        if (key) {
-          await separator.focus();
-          await page.keyboard.press(key);
-          await expect(separator).toHaveAttribute("aria-valuenow", "70");
-        }
-        const metrics = await scrollOf(page);
-        expect(metrics.doc.scroll).toBeLessThanOrEqual(metrics.doc.client);
-        expect(metrics.main.scroll).toBeLessThanOrEqual(metrics.main.client);
-        const tabs = await detail.getByRole("tablist").boundingBox();
-        expect((tabs?.y ?? Infinity) + (tabs?.height ?? 0)).toBeLessThanOrEqual(size.height);
-      }
+      const metrics = await scrollOf(page);
+      expect(metrics.doc.scroll).toBeLessThanOrEqual(metrics.doc.client);
+      expect(metrics.main.scroll).toBeLessThanOrEqual(metrics.main.client);
+      const tabs = await detail.getByRole("tablist").boundingBox();
+      expect((tabs?.y ?? Infinity) + (tabs?.height ?? 0)).toBeLessThanOrEqual(size.height);
     });
   }
 

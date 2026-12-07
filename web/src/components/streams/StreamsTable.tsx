@@ -1,4 +1,5 @@
-import type { KeyboardEvent } from "react";
+import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
+import type { KeyboardEvent, ReactNode } from "react";
 
 import {
   BufferBar,
@@ -9,6 +10,7 @@ import {
 } from "@/components/streams/parts";
 import { formatBitrate, formatCount, formatRate, NONE } from "@/lib/format";
 import type { StreamRow } from "@/lib/monitor";
+import type { SortColumn, StreamSort } from "@/lib/stream-sort";
 import { downloadRate, type StreamStatus, shortId, streamName } from "@/lib/streams";
 import { cn } from "@/lib/utils";
 
@@ -43,6 +45,56 @@ function moveFocus(event: KeyboardEvent<HTMLButtonElement>) {
 }
 
 const th = "px-2 py-2 text-left font-medium text-muted-foreground";
+const thSortable = "p-0 text-left font-medium text-muted-foreground";
+
+/** A column header that sorts the table: the whole cell is the button, with the order's arrow. */
+function SortHeader({
+  column,
+  sort,
+  onSort,
+  align = "left",
+  className,
+  title,
+  children,
+}: {
+  column: SortColumn;
+  sort: StreamSort | null;
+  onSort: (column: SortColumn) => void;
+  align?: "left" | "right";
+  className?: string;
+  title?: string;
+  children: ReactNode;
+}) {
+  const active = sort?.column === column;
+  const Icon = !active ? ChevronsUpDown : sort.direction === "asc" ? ArrowUp : ArrowDown;
+  return (
+    <th
+      scope="col"
+      aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : undefined}
+      className={cn(thSortable, className)}
+      title={title}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(column)}
+        className={cn(
+          "group flex w-full min-w-0 items-center gap-1 px-2 py-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+          align === "right" && "flex-row-reverse text-right",
+          active && "text-foreground",
+        )}
+      >
+        <span className="min-w-0 leading-tight">{children}</span>
+        <Icon
+          aria-hidden
+          className={cn(
+            "size-3 shrink-0",
+            !active && "opacity-0 group-hover:opacity-60 group-focus-visible:opacity-60",
+          )}
+        />
+      </button>
+    </th>
+  );
+}
 const td = "truncate px-2 py-2";
 
 /**
@@ -56,6 +108,8 @@ export function StreamsTable({
   onKill,
   onCast,
   canCast = () => true,
+  sort = null,
+  onSort,
 }: {
   rows: StreamRow[];
   selectedKey: string | null;
@@ -64,45 +118,58 @@ export function StreamsTable({
   /** Opens the cast picker; rows on engines where `canCast` is false get no Cast action. */
   onCast?: (row: StreamRow) => void;
   canCast?: (row: StreamRow) => boolean;
+  /** The current order; rows arrive already sorted. */
+  sort?: StreamSort | null;
+  /** Sorts by a column (headers are plain labels without it). */
+  onSort?: (column: SortColumn) => void;
 }) {
+  const header = (
+    column: SortColumn,
+    label: string,
+    className: string,
+    options: { align?: "left" | "right"; title?: string } = {},
+  ) =>
+    onSort ? (
+      <SortHeader
+        column={column}
+        sort={sort}
+        onSort={onSort}
+        align={options.align}
+        className={className}
+        title={options.title}
+      >
+        {label}
+      </SortHeader>
+    ) : (
+      <th
+        scope="col"
+        className={cn(th, options.align === "right" && "text-right", className)}
+        title={options.title}
+      >
+        {label}
+      </th>
+    );
   return (
-    // Framed and scrolled by the split's table pane (StreamsSplit). The header stays in view while
+    // Framed and scrolled by the Streams page's fixed-height pane. The header stays in view while
     // rows scroll: it sits above the rows' action buttons (z-10) and draws its rule as a shadow,
     // because a sticky header's own border scrolls away with border-collapse.
     <div>
       <table aria-label="Streams" className="w-full table-fixed border-collapse text-xs">
         <thead className="sticky top-0 z-20 bg-card shadow-[inset_0_-1px_0_var(--color-border)]">
           <tr>
-            <th scope="col" className={th}>
-              Stream
-            </th>
-            <th scope="col" className={cn(th, "w-24")}>
-              State
-            </th>
-            <th scope="col" className={cn(th, "w-14 text-right")}>
-              Viewers
-            </th>
-            <th scope="col" className={cn(th, "w-14 text-right")} title="Connected (served)">
-              Peers
-            </th>
-            <th scope="col" className={cn(th, "w-[4.5rem] text-right")}>
-              Down
-            </th>
-            <th scope="col" className={cn(th, "w-[4.5rem] text-right")}>
-              Up
-            </th>
-            <th scope="col" className={cn(th, "w-[4.5rem] text-right")} title="Advertised bitrate">
-              Bitrate
-            </th>
-            <th scope="col" className={cn(th, "w-[5.5rem]")}>
-              Buffer
-            </th>
-            <th scope="col" className={cn(th, "w-14 text-right")}>
-              Behind live
-            </th>
-            <th scope="col" className={cn(th, "w-12")}>
-              Outputs
-            </th>
+            {header("name", "Stream", "")}
+            {header("state", "State", "w-24")}
+            {header("viewers", "Viewers", "w-16", { align: "right" })}
+            {header("peers", "Peers", "w-16", { align: "right", title: "Connected (served)" })}
+            {header("down", "Down", "w-[4.75rem]", { align: "right" })}
+            {header("up", "Up", "w-[4.75rem]", { align: "right" })}
+            {header("bitrate", "Bitrate", "w-[4.75rem]", {
+              align: "right",
+              title: "Advertised bitrate",
+            })}
+            {header("buffer", "Buffer", "w-[5.5rem]")}
+            {header("lag", "Behind live", "w-16", { align: "right" })}
+            {header("outputs", "Outputs", "w-16")}
             <th scope="col" className={cn(th, "w-[6.5rem]")}>
               <span className="sr-only">Actions</span>
             </th>
