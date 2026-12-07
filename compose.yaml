@@ -25,12 +25,14 @@ services:
       # Reaching the dashboard by a public DNS name (for example behind a reverse
       # proxy)? List it here, or its DNS-rebinding guard answers 403.
       # OUTPACE_DASH_ALLOWED_HOSTS: dash.example.com
-    # For several engines, or a public_url, use a config file instead (see
-    # dash.example.toml). Mount the directory, not the file: editors save by
-    # replacing the file, and a single-file bind mount keeps showing the old one,
-    # so hot reload would never see the change.
-    # volumes:
-    #   - ./config:/config:ro
+    volumes:
+      # Play history (SQLite), kept across container re-creation.
+      - dash-data:/data
+      # For several engines, or a public_url, use a config file instead (see
+      # dash.example.toml). Mount the directory, not the file: editors save by
+      # replacing the file, and a single-file bind mount keeps showing the old one,
+      # so hot reload would never see the change.
+      # - ./config:/config:ro
     ports:
       # Set OUTPACE_DASH_HOST=0.0.0.0 deliberately to open the dashboard to your LAN.
       - "${OUTPACE_DASH_HOST:-127.0.0.1}:${OUTPACE_DASH_PORT:-8080}:8080/tcp"
@@ -81,3 +83,4 @@ networks:
 
 volumes:
   outpace-data:
+  dash-data:

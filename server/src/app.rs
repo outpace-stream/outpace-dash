@@ -1,4 +1,5 @@
-//! HTTP routes: `/healthz`, `/api/engines`, the merged event feed `/api/events`, the engine proxy under `/e/`, and the single-page
+//! HTTP routes: `/healthz`, `/api/engines`, the merged event feed `/api/events`, the play history
+//! `/api/history`, the engine proxy under `/e/`, and the single-page
 //! app with an `index.html` fallback. The `Host` guard wraps all of them.
 
 use std::sync::Arc;
@@ -14,6 +15,7 @@ use crate::assets::{Asset, AssetSource};
 use crate::engines::{self, EnginesApi};
 use crate::events::{self, Hub};
 use crate::guard::{self, HostGuard};
+use crate::history::{self, History};
 use crate::proxy::{self, Proxy};
 
 const INDEX: &str = "index.html";
@@ -32,6 +34,7 @@ pub struct Services {
     pub engines: Arc<EnginesApi>,
     pub proxy: Arc<Proxy>,
     pub events: Arc<Hub>,
+    pub history: Arc<History>,
     pub host_guard: Arc<HostGuard>,
 }
 
@@ -42,11 +45,16 @@ pub fn router(services: Services) -> Router {
         engines: api,
         proxy,
         events: hub,
+        history: play_history,
         host_guard,
     } = services;
     let router = Router::new()
         .route("/healthz", get(healthz))
         .route("/api/engines", get(move || engines::list(api.clone())))
+        .route(
+            "/api/history",
+            get(move |uri: Uri| history::handle(play_history.clone(), uri)),
+        )
         .route(
             "/api/events",
             any(move |request| events::handle(hub.clone(), request)),
@@ -175,6 +183,7 @@ pub(crate) mod tests {
             engines: Arc::new(EnginesApi::new(config.clone(), &tls)),
             proxy: Proxy::new(config.clone(), &tls, proxy::Settings::default()),
             events: Hub::new(config, &tls, events::Settings::default()),
+            history: crate::history::History::unavailable("test".to_owned()),
             host_guard: HostGuard::from_env(None, None).unwrap(),
         }
     }

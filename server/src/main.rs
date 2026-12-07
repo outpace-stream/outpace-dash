@@ -7,6 +7,7 @@ use outpace_dash::config::{self, ConfigPath, store};
 use outpace_dash::engines::EnginesApi;
 use outpace_dash::events::{self, Hub};
 use outpace_dash::guard::{self, HostGuard};
+use outpace_dash::history::{self, History};
 use outpace_dash::proxy::{self, Proxy};
 use outpace_dash::{VERSION, app, healthcheck, serve, upstream};
 
@@ -124,11 +125,18 @@ async fn serve(options: Options) -> std::io::Result<()> {
     let watcher = tokio::spawn(loaded.watcher.run(store::POLL_INTERVAL));
     let tls = upstream::default_tls();
     let hub = Hub::new(loaded.handle.clone(), &tls, event_settings);
+    let play_history = History::from_env(
+        env(history::DB_ENV).as_deref(),
+        env("XDG_STATE_HOME").as_deref(),
+        env("HOME").as_deref(),
+    );
+    let recorder = history::recorder::spawn(loaded.handle.clone(), &tls, play_history.clone());
     let router = app::router(app::Services {
         assets: Arc::new(EmbeddedAssets),
         engines: Arc::new(EnginesApi::new(loaded.handle.clone(), &tls)),
         proxy: Proxy::new(loaded.handle, &tls, proxy_settings),
         events: hub.clone(),
+        history: play_history,
         host_guard,
     });
     // Open event feeds never end on their own: close them so the graceful drain can finish.
@@ -145,6 +153,7 @@ async fn serve(options: Options) -> std::io::Result<()> {
     )
     .await;
     watcher.abort();
+    recorder.abort();
     result
 }
 

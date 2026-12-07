@@ -28,7 +28,7 @@ use crate::config::MAX_ENGINES;
 use crate::config::store::{ConfigHandle, Snapshot};
 use crate::upstream::{self, Connector, Tls};
 
-pub(super) type HttpClient = Client<Connector, Empty<Bytes>>;
+pub(crate) type HttpClient = Client<Connector, Empty<Bytes>>;
 
 /// The engine's limit of streams per subscriber until its `hello` says otherwise.
 pub const DEFAULT_ENGINE_MAX_STREAMS: usize = 8;

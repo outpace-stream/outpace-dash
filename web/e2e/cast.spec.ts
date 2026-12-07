@@ -121,10 +121,12 @@ for (const viewport of viewports) {
         request.url().endsWith(`/e/home/streams/ace/${ID}.m3u8`),
       );
       await detail.getByRole("link", { name: "Play" }).click();
-      await expect(page).toHaveURL(/\/play\?engine=home$/);
+      await expect(page).toHaveURL(/\/play\?engine=home&tab=stream$/);
       await manifest;
       await expect(page.getByTestId("player")).toBeVisible();
-      await expect(page.getByRole("textbox", { name: "Stream" })).toHaveValue(ID);
+      await expect(page.getByRole("textbox", { name: "Stream", includeHidden: true })).toHaveValue(
+        ID,
+      );
       await expectNoHorizontalOverflow(page);
     });
 

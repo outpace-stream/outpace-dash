@@ -1,4 +1,4 @@
-import { Check, CircleX, LoaderCircle, Play, RotateCcw } from "lucide-react";
+import { Check, CircleX, LoaderCircle, MonitorPlay, RotateCcw } from "lucide-react";
 import { useEffect } from "react";
 
 import { PlaybackFallback } from "@/components/player/PlaybackFallback";
@@ -168,8 +168,8 @@ export function StartPanel({
       <div className="flex flex-wrap gap-2">
         {!origin || managedHls ? (
           <Button type="button" size="sm" onClick={onPlay}>
-            <Play aria-hidden />
-            Play
+            <MonitorPlay aria-hidden />
+            Watch in browser
           </Button>
         ) : null}
         <Button type="button" size="sm" variant="outline" disabled={pending} onClick={onStartAgain}>

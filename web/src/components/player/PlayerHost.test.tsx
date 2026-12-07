@@ -38,7 +38,7 @@ async function playInline() {
   fireEvent.change(input, { target: { value: ID } });
   fireEvent.click(
     within(screen.getByRole("form", { name: "Play a stream" })).getByRole("button", {
-      name: "Play",
+      name: "Watch in browser",
     }),
   );
   await waitFor(() => expect(FakeHls.instances).toHaveLength(1));
@@ -91,7 +91,8 @@ describe("shared player", () => {
     await navigate(router, "/play");
     await screen.findByRole("textbox", { name: "Stream" });
     expect(popup()).toContainElement(video);
-    expect(screen.getByTestId("player-slot")).toBeEmptyDOMElement();
+    // The Play tab shows; the stream's tab (and its slot) waits until it is chosen.
+    expect(screen.queryByTestId("player-slot")).toBeNull();
     expect(FakeHls.instances).toHaveLength(1);
   });
 
@@ -119,7 +120,7 @@ describe("shared player", () => {
     fireEvent.change(input, { target: { value: ID } });
     fireEvent.click(
       within(screen.getByRole("form", { name: "Play a stream" })).getByRole("button", {
-        name: "Play",
+        name: "Watch in browser",
       }),
     );
     await waitFor(() => expect(screen.getByTestId("player-slot")).toContainElement(video));
@@ -216,7 +217,7 @@ describe("shared player", () => {
     fireEvent.change(input, { target: { value: `ih:${ID}` } });
     fireEvent.click(
       within(screen.getByRole("form", { name: "Play a stream" })).getByRole("button", {
-        name: "Play",
+        name: "Watch in browser",
       }),
     );
     await waitFor(() => expect(FakeHls.instances).toHaveLength(2));

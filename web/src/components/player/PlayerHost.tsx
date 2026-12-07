@@ -94,6 +94,7 @@ function sizeOf(element: HTMLElement): Size {
 export default function PlayerHost() {
   const controller = usePlayer();
   const { state, mode, close, popOut, dock, parkRef, returnFocusRef } = controller;
+  const reportHeading = controller.setHeading;
   const current = state.current;
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (router) => router.location.pathname });
@@ -316,7 +317,10 @@ export default function PlayerHost() {
           }}
           returnFocus={() => returnFocusRef.current?.() ?? null}
           onVideo={setVideo}
-          onHeading={setHeading}
+          onHeading={(text) => {
+            setHeading(text);
+            reportHeading(current.token, text);
+          }}
         />,
         container,
       )}

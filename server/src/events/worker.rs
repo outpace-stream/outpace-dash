@@ -40,7 +40,7 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 use super::backoff::{self, Jitter};
-use super::hub::{Hub, Link, Mode, Scope, Status};
+use super::hub::{HttpClient, Hub, Link, Mode, Scope, Status};
 use super::sse::{Event, Parser};
 use super::streams::{events_route, normalize, stream_route};
 use super::{envelope, valid_kind};
@@ -59,7 +59,7 @@ struct Ctx {
 }
 
 /// Why opening a feed failed.
-enum OpenError {
+pub(crate) enum OpenError {
     /// No `/events` on this engine.
     Unsupported,
     /// `400`: the engine refused the stream list.
@@ -71,7 +71,7 @@ enum OpenError {
 }
 
 /// An open engine feed.
-struct Conn {
+pub(crate) struct Conn {
     body: Incoming,
     parser: Parser,
     queue: VecDeque<Event>,
@@ -80,7 +80,7 @@ struct Conn {
 impl Conn {
     /// The next event; `Ok(None)` when the engine ended the response. Cancel-safe: events
     /// already parsed stay queued.
-    async fn next(&mut self, read_timeout: Duration) -> Result<Option<Event>, String> {
+    pub(crate) async fn next(&mut self, read_timeout: Duration) -> Result<Option<Event>, String> {
         loop {
             if let Some(event) = self.queue.pop_front() {
                 return Ok(Some(event));
@@ -223,72 +223,17 @@ impl Ctx {
         self.hub.set_status(&self.engine.id, self.epoch, status);
     }
 
-    fn get(&self, route: &str, accept: &'static str) -> Result<Request<Empty<Bytes>>, String> {
-        let uri = self.engine.url.join(route)?;
-        let mut request = Request::new(Empty::new());
-        *request.uri_mut() = uri;
-        let headers = request.headers_mut();
-        headers.insert(header::ACCEPT, HeaderValue::from_static(accept));
-        crate::proxy::authorize(&self.engine, headers);
-        Ok(request)
-    }
-
     /// Opens `/events` for `streams` and checks the response.
     async fn open(&self, streams: &[Arc<str>]) -> Result<Conn, OpenError> {
         let settings = &self.hub.settings;
-        let request = self
-            .get(&events_route(streams), "text/event-stream")
-            .map_err(|error| OpenError::Failed {
-                error,
-                retry_after: None,
-            })?;
-        let response =
-            match tokio::time::timeout(settings.header_timeout, self.hub.client.request(request))
-                .await
-            {
-                Err(_) => {
-                    return Err(OpenError::Failed {
-                        error: "the engine did not answer in time".to_owned(),
-                        retry_after: None,
-                    });
-                }
-                Ok(Err(err)) => {
-                    return Err(OpenError::Failed {
-                        error: root_cause(&err),
-                        retry_after: None,
-                    });
-                }
-                Ok(Ok(response)) => response,
-            };
-        let status = response.status();
-        let event_stream = response
-            .headers()
-            .get(header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|v| v.trim_start().starts_with("text/event-stream"));
-        match status {
-            StatusCode::OK if event_stream => Ok(Conn {
-                body: response.into_body(),
-                parser: Parser::new(settings.max_event_bytes),
-                queue: VecDeque::new(),
-            }),
-            StatusCode::OK | StatusCode::NOT_FOUND => Err(OpenError::Unsupported),
-            StatusCode::BAD_REQUEST => Err(OpenError::Rejected(
-                "the engine refused the requested stream list".to_owned(),
-            )),
-            status => {
-                let retry_after = response
-                    .headers()
-                    .get(header::RETRY_AFTER)
-                    .and_then(|v| v.to_str().ok())
-                    .and_then(|v| v.trim().parse::<u64>().ok())
-                    .map(|secs| Duration::from_secs(secs.min(300)));
-                Err(OpenError::Failed {
-                    error: format!("the engine answered /events with HTTP {}", status.as_u16()),
-                    retry_after,
-                })
-            }
-        }
+        open_feed(
+            &self.hub.client,
+            &self.engine,
+            &events_route(streams),
+            settings.header_timeout,
+            settings.max_event_bytes,
+        )
+        .await
     }
 
     /// Waits for the feed's `hello` and builds the id map from its echo of `streams`.
@@ -614,7 +559,7 @@ impl Ctx {
     /// `GET route` as JSON: `Ok(None)` on `404`, an error on anything but `2xx`.
     async fn get_json(&self, route: &str) -> Result<Option<Value>, String> {
         let settings = &self.hub.settings;
-        let request = self.get(route, "application/json")?;
+        let request = engine_get(&self.engine, route, "application/json")?;
         let work = async {
             let response = self
                 .hub
@@ -644,6 +589,81 @@ impl Ctx {
         match tokio::time::timeout(settings.request_timeout, work).await {
             Ok(result) => result,
             Err(_) => Err("the engine did not answer in time".to_owned()),
+        }
+    }
+}
+
+/// A `GET` for `route` on `engine`, with its credential.
+pub(crate) fn engine_get(
+    engine: &Engine,
+    route: &str,
+    accept: &'static str,
+) -> Result<Request<Empty<Bytes>>, String> {
+    let uri = engine.url.join(route)?;
+    let mut request = Request::new(Empty::new());
+    *request.uri_mut() = uri;
+    let headers = request.headers_mut();
+    headers.insert(header::ACCEPT, HeaderValue::from_static(accept));
+    crate::proxy::authorize(engine, headers);
+    Ok(request)
+}
+
+/// Opens the engine feed at `route` (`/events...`) and checks the response: `404`, or a `200`
+/// that is not an event stream, is [`OpenError::Unsupported`]; `503` honours `Retry-After`.
+pub(crate) async fn open_feed(
+    client: &HttpClient,
+    engine: &Engine,
+    route: &str,
+    header_timeout: Duration,
+    max_event_bytes: usize,
+) -> Result<Conn, OpenError> {
+    let request =
+        engine_get(engine, route, "text/event-stream").map_err(|error| OpenError::Failed {
+            error,
+            retry_after: None,
+        })?;
+    let response = match tokio::time::timeout(header_timeout, client.request(request)).await {
+        Err(_) => {
+            return Err(OpenError::Failed {
+                error: "the engine did not answer in time".to_owned(),
+                retry_after: None,
+            });
+        }
+        Ok(Err(err)) => {
+            return Err(OpenError::Failed {
+                error: root_cause(&err),
+                retry_after: None,
+            });
+        }
+        Ok(Ok(response)) => response,
+    };
+    let status = response.status();
+    let event_stream = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.trim_start().starts_with("text/event-stream"));
+    match status {
+        StatusCode::OK if event_stream => Ok(Conn {
+            body: response.into_body(),
+            parser: Parser::new(max_event_bytes),
+            queue: VecDeque::new(),
+        }),
+        StatusCode::OK | StatusCode::NOT_FOUND => Err(OpenError::Unsupported),
+        StatusCode::BAD_REQUEST => Err(OpenError::Rejected(
+            "the engine refused the requested stream list".to_owned(),
+        )),
+        status => {
+            let retry_after = response
+                .headers()
+                .get(header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .map(|secs| Duration::from_secs(secs.min(300)));
+            Err(OpenError::Failed {
+                error: format!("the engine answered /events with HTTP {}", status.as_u16()),
+                retry_after,
+            })
         }
     }
 }
