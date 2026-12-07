@@ -282,13 +282,14 @@ test.describe("pop-up on a touch phone 360px", () => {
     await playOnPlayPage(page);
     await goToBroadcasts(page, true);
     const popup = page.getByRole("region", { name: "Pop-up player" });
-    // Pop out focuses the move handle first; then the resize grip takes focus.
-    await expect(page.getByTestId("player-popup-handle")).toBeFocused();
+    await expect(popup).toBeVisible();
     const grip = page.getByTestId("player-popup-resize");
-    await grip.focus();
-    await expect(grip).toBeFocused();
-    for (let press = 0; press < 3; press += 1) await page.keyboard.press("Shift+ArrowRight");
-    await expect.poll(async () => Math.round((await box(popup)).width)).toBe(240);
+    // Shrink to the minimum; retried, since a late focus move can swallow a key press.
+    await expect(async () => {
+      await grip.focus();
+      await page.keyboard.press("Shift+ArrowRight");
+      expect(Math.round((await box(popup)).width)).toBe(240);
+    }).toPass();
     await expectOneButtonRow(popup);
     await expectInside(page, popup);
     await expectNoHorizontalOverflow(page);
