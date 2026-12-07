@@ -53,6 +53,30 @@ describe("Broadcasts page", () => {
     expect(row("synthetic-origin").getByText("Catalog pending")).toBeInTheDocument();
   });
 
+  it("shows full content ids, traffic and uptime, with Delete inline on desktop", async () => {
+    stubApi();
+    renderApp("/broadcasts?engine=home");
+    await table();
+    const channel = row("my-channel");
+    expect(channel.getAllByText(PLACEHOLDER)).toHaveLength(2);
+    expect(channel.getByText(`key:${"0123456789abcdef".repeat(4)}/my-channel`)).toBeInTheDocument();
+    const traffic = channel.getByTestId("broadcast-traffic");
+    expect(traffic).toHaveTextContent("Ingest765 KB/s1.8 GB");
+    expect(traffic).toHaveTextContent("Upload810 KB/s224 MB");
+    expect(channel.getByText("2h 34m")).toBeInTheDocument();
+    // Idle: no uptime; first read of a new producer: rates unknown, totals known.
+    expect(row("studio.test_2").queryByText(/^Up /)).toBeNull();
+    expect(row("synthetic-origin").getByTestId("broadcast-traffic")).toHaveTextContent(
+      "Ingest–52.4 MB",
+    );
+    expect(channel.getByRole("button", { name: "Delete my-channel" })).toBeInTheDocument();
+    fireEvent.keyDown(channel.getByRole("button", { name: "Actions for my-channel" }), {
+      key: "Enter",
+    });
+    expect(await screen.findByRole("menuitem", { name: "Peers" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
+  });
+
   it("hides the page content when broadcasting is off", async () => {
     stubApi();
     renderApp("/broadcasts?engine=nas");
@@ -406,7 +430,9 @@ describe("Broadcasts page", () => {
     stubApi();
     renderApp("/broadcasts?engine=home");
     await table();
-    await openAction("synthetic-origin", "Delete");
+    fireEvent.click(
+      row("synthetic-origin").getByRole("button", { name: "Delete synthetic-origin" }),
+    );
     const dialog = await screen.findByRole("alertdialog");
     const confirm = within(dialog).getByRole("button", { name: "Delete permanently" });
     expect(confirm).toBeDisabled();
@@ -432,7 +458,14 @@ describe("Broadcasts page", () => {
     });
     renderApp("/broadcasts?engine=home");
     await table();
-    await openAction("synthetic-origin", "Delete");
+    // Phone cards keep Delete in the actions menu.
+    const card = within(
+      document.querySelector('li[data-broadcast="synthetic-origin"]') as HTMLElement,
+    );
+    fireEvent.keyDown(card.getByRole("button", { name: "Actions for synthetic-origin" }), {
+      key: "Enter",
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.change(within(dialog).getByLabelText("Type synthetic-origin to confirm"), {
       target: { value: "synthetic-origin" },

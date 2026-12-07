@@ -550,8 +550,11 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   engine id), so links keep it, and your last choice is remembered in this browser. With neither,
   or when that engine is no longer configured, the first reachable engine is shown.
 - **Broadcasts:** lists the selected engine's broadcasts with
-  their state, active producer, pull source status, catalog registration, served peer count,
-  content id and key name. Click the Name, Status (ingesting first) or Peers header to sort, and
+  their state, active producer and how long it has been attached, pull source status, catalog
+  registration, ingest (down) and upload rates with totals since the broadcast loaded, served
+  peer count, and the content id, catalog content id and key name in full, each with a copy
+  button. On a desktop each row has a **Delete** button (on a phone, Delete is in the card's
+  menu), which asks you to type the name. Engines older than these fields show dashes. Click the Name, Status (ingesting first) or Peers header to sort, and
   again to reverse; on a phone a **Sort by** picker does the same. The choice is remembered in
   this browser. The peer count (or **Peers** in a broadcast's menu) opens the peers
   the engine serves that broadcast to (`GET /broadcast/{name}/peers`, polled every 2 seconds

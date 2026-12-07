@@ -777,8 +777,12 @@ test("broadcast screenshots", async ({ page }) => {
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${dir}/broadcasts-register-${name}.png` });
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Actions for synthetic-origin" }).first().click();
-    await page.getByRole("menuitem", { name: "Delete" }).click();
+    if (viewport.width < 768) {
+      await page.getByRole("button", { name: "Actions for synthetic-origin" }).first().click();
+      await page.getByRole("menuitem", { name: "Delete" }).click();
+    } else {
+      await page.getByRole("button", { name: "Delete synthetic-origin" }).click();
+    }
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${dir}/broadcasts-delete-${name}.png` });
     await page.keyboard.press("Escape");

@@ -38,6 +38,15 @@ export interface Broadcast {
   catalog: CatalogState | string;
   /** Peers the engine serves this broadcast to; null from an engine that doesn't report it. */
   peers: number | null;
+  /** Milliseconds since the active producer attached; null when idle or not reported. */
+  ingestingMs: number | null;
+  /** Media bytes received from producers since the broadcast loaded; null when not reported. */
+  ingested: number | null;
+  /** Media bytes served to peers since the broadcast loaded; null when not reported. */
+  uploaded: number | null;
+  /** Bytes per second; null on the engine's first (baseline) read or when not reported. */
+  ingestRate: number | null;
+  uploadRate: number | null;
 }
 
 /** What the Broadcasts page knows about an engine before listing. */
@@ -107,6 +116,11 @@ export function parseBroadcasts(body: unknown): Broadcast[] {
       source: parseSource(item.source),
       catalog: str(item.catalog) ?? "off",
       peers: num(item.peers),
+      ingestingMs: num(item.ingesting_ms),
+      ingested: num(item.ingested),
+      uploaded: num(item.uploaded),
+      ingestRate: num(item.ingest_rate),
+      uploadRate: num(item.upload_rate),
     });
   }
   return broadcasts;

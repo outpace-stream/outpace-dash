@@ -1,7 +1,7 @@
-import { ArrowDown, ArrowUp, ChevronsUpDown, MoreHorizontalIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsUpDown, MoreHorizontalIcon, Trash2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { BroadcastPills, CopyValue, ShortId, SourceNote } from "@/components/broadcasts/parts";
+import { BroadcastPills, CopyValue, SourceNote } from "@/components/broadcasts/parts";
 import { SortPicker } from "@/components/SortPicker";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,7 +17,7 @@ import {
   type BroadcastSortColumn,
 } from "@/lib/broadcast-sort";
 import type { Broadcast } from "@/lib/broadcasts";
-import { NONE } from "@/lib/format";
+import { formatBytes, formatMs, formatRate, NONE } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export type BroadcastAction =
@@ -33,9 +33,12 @@ export type BroadcastAction =
 export function ActionsMenu({
   broadcast,
   onAction,
+  inlineDelete = false,
 }: {
   broadcast: Broadcast;
   onAction: (action: BroadcastAction, broadcast: Broadcast) => void;
+  /** The row shows its own Delete button, so the menu leaves it out. */
+  inlineDelete?: boolean;
 }) {
   const act = (action: BroadcastAction) => () => onAction(action, broadcast);
   return (
@@ -72,10 +75,14 @@ export function ActionsMenu({
             {broadcast.catalog === "disabled" ? "Register (private mode)" : "Register in catalog"}
           </DropdownMenuItem>
         ) : null}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" onSelect={act("delete")}>
-          Delete
-        </DropdownMenuItem>
+        {inlineDelete ? null : (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={act("delete")}>
+              Delete
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -109,6 +116,76 @@ export function PeerCount({
     >
       {broadcast.peers}
     </button>
+  );
+}
+
+/** Opens the type-the-name delete confirmation. */
+export function DeleteButton({
+  broadcast,
+  onAction,
+}: {
+  broadcast: Broadcast;
+  onAction: (action: BroadcastAction, broadcast: Broadcast) => void;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="h-8 px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+      aria-label={`Delete ${broadcast.name}`}
+      onClick={() => onAction("delete", broadcast)}
+    >
+      <Trash2Icon aria-hidden />
+      Delete
+    </Button>
+  );
+}
+
+/** How long the current producer has been attached, or nothing when idle or not reported. */
+export function Uptime({ broadcast }: { broadcast: Broadcast }) {
+  if (broadcast.ingestingMs === null) return null;
+  return (
+    <p className="text-xs text-muted-foreground" title="Since the current producer attached">
+      Up <span className="tabular-nums">{formatMs(broadcast.ingestingMs)}</span>
+    </p>
+  );
+}
+
+function TrafficLine({
+  direction,
+  rate,
+  total,
+}: {
+  direction: "down" | "up";
+  rate: number | null;
+  total: number | null;
+}) {
+  const Icon = direction === "down" ? ArrowDown : ArrowUp;
+  const label = direction === "down" ? "Ingest" : "Upload";
+  return (
+    <div
+      className="flex min-w-0 items-center gap-1.5 tabular-nums"
+      title={direction === "down" ? "Received from producers" : "Served to peers"}
+    >
+      <Icon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+      <span className="sr-only">{label}</span>
+      <span className="whitespace-nowrap">{formatRate(rate)}</span>
+      <span className="truncate text-xs text-muted-foreground">{formatBytes(total)}</span>
+    </div>
+  );
+}
+
+/**
+ * Ingest (down) and upload rates with their totals since the broadcast loaded; dashes from an
+ * engine that doesn't report them.
+ */
+export function TrafficStats({ broadcast }: { broadcast: Broadcast }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5" data-testid="broadcast-traffic">
+      <TrafficLine direction="down" rate={broadcast.ingestRate} total={broadcast.ingested} />
+      <TrafficLine direction="up" rate={broadcast.uploadRate} total={broadcast.uploaded} />
+    </div>
   );
 }
 
@@ -180,7 +257,7 @@ export function BroadcastTable({
         <caption className="sr-only">Broadcasts</caption>
         <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
           <tr>
-            <SortHeader column="name" sort={sort} onSort={onSort} className="w-[24%]">
+            <SortHeader column="name" sort={sort} onSort={onSort} className="w-[15%]">
               Name
             </SortHeader>
             <SortHeader
@@ -191,20 +268,27 @@ export function BroadcastTable({
             >
               Status
             </SortHeader>
+            <th
+              scope="col"
+              className="w-[15%] px-3 py-2 font-medium"
+              title="Ingest (down) and upload rates, with totals since the broadcast loaded"
+            >
+              Traffic
+            </th>
             <SortHeader
               column="peers"
               sort={sort}
               onSort={onSort}
               align="right"
-              className="w-24"
+              className="w-[7%]"
               title="Peers connected to the engine for this broadcast"
             >
               Peers
             </SortHeader>
-            <th scope="col" className="w-[24%] px-3 py-2 font-medium">
+            <th scope="col" className="w-[36%] px-3 py-2 font-medium">
               Content id
             </th>
-            <th scope="col" className="w-14 px-3 py-2">
+            <th scope="col" className="w-32 px-3 py-2">
               <span className="sr-only">Actions</span>
             </th>
           </tr>
@@ -216,42 +300,53 @@ export function BroadcastTable({
                 <div className="truncate font-medium" title={broadcast.name}>
                   {broadcast.name}
                 </div>
+              </td>
+              <td className="px-3 py-2.5">
+                <div className="flex flex-col gap-1">
+                  <BroadcastPills broadcast={broadcast} />
+                  <Uptime broadcast={broadcast} />
+                  <SourceNote source={broadcast.source} />
+                </div>
+              </td>
+              <td className="px-3 py-2.5">
+                <TrafficStats broadcast={broadcast} />
+              </td>
+              <td className="px-3 py-2.5 text-right">
+                <PeerCount broadcast={broadcast} onAction={onAction} />
+              </td>
+              <td className="px-3 py-2.5">
+                {broadcast.contentId ? (
+                  <CopyValue
+                    value={broadcast.contentId}
+                    label={`Copy content id of ${broadcast.name}`}
+                  />
+                ) : (
+                  <span className="text-muted-foreground">{NONE}</span>
+                )}
+                {broadcast.catalogContentId ? (
+                  <div className="mt-1 flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground">
+                    <span>Catalog</span>
+                    <CopyValue
+                      value={broadcast.catalogContentId}
+                      label={`Copy catalog content id of ${broadcast.name}`}
+                    />
+                  </div>
+                ) : null}
                 {broadcast.keyName ? (
-                  <div className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-                    <span className="shrink-0">Key name</span>
-                    <ShortId
+                  <div className="mt-1 flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground">
+                    <span>Key name</span>
+                    <CopyValue
                       value={broadcast.keyName}
                       label={`Copy key name of ${broadcast.name}`}
                     />
                   </div>
                 ) : null}
               </td>
-              <td className="px-3 py-2.5">
-                <div className="flex flex-col gap-1">
-                  <BroadcastPills broadcast={broadcast} />
-                  <SourceNote source={broadcast.source} />
+              <td className="px-2 py-1.5">
+                <div className="flex items-center justify-end gap-1">
+                  <DeleteButton broadcast={broadcast} onAction={onAction} />
+                  <ActionsMenu broadcast={broadcast} onAction={onAction} inlineDelete />
                 </div>
-              </td>
-              <td className="px-3 py-2.5 text-right">
-                <PeerCount broadcast={broadcast} onAction={onAction} />
-              </td>
-              <td className="px-3 py-2.5">
-                <ShortId
-                  value={broadcast.contentId}
-                  label={`Copy content id of ${broadcast.name}`}
-                />
-                {broadcast.catalogContentId ? (
-                  <div className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-                    <span className="shrink-0">Catalog</span>
-                    <ShortId
-                      value={broadcast.catalogContentId}
-                      label={`Copy catalog content id of ${broadcast.name}`}
-                    />
-                  </div>
-                ) : null}
-              </td>
-              <td className="px-2 py-1.5 text-right">
-                <ActionsMenu broadcast={broadcast} onAction={onAction} />
               </td>
             </tr>
           ))}
@@ -293,6 +388,16 @@ export function BroadcastCards({
             <div className="flex min-w-0 items-center justify-between gap-2 text-sm">
               <span className="text-xs text-muted-foreground">Peers</span>
               <PeerCount broadcast={broadcast} onAction={onAction} />
+            </div>
+            {broadcast.ingestingMs !== null ? (
+              <div className="flex min-w-0 items-center justify-between gap-2 text-sm">
+                <span className="text-xs text-muted-foreground">Uptime</span>
+                <span className="tabular-nums">{formatMs(broadcast.ingestingMs)}</span>
+              </div>
+            ) : null}
+            <div className="flex min-w-0 items-start justify-between gap-2 text-sm">
+              <span className="text-xs text-muted-foreground">Traffic</span>
+              <TrafficStats broadcast={broadcast} />
             </div>
             <div className="flex min-w-0 flex-col gap-0.5">
               <span className="text-xs text-muted-foreground">Content id</span>
