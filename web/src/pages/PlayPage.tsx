@@ -84,6 +84,11 @@ export function PlayPage() {
   const startRef = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => () => startRef.current?.abort(), []);
+  // Fetch the shared player's chunk while the viewer picks a stream, so Play does not wait for it
+  // before hls.js.
+  useEffect(() => {
+    void import("@/components/player/PlayerHost");
+  }, []);
   // Playback belongs to the shared player, so it carries on in the pop-up after leaving the page.
   const { play: playShared } = player;
   const playTarget = useCallback(

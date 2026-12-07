@@ -535,7 +535,7 @@ export function Player({
       className={cn(
         "flex min-w-0 flex-col overflow-hidden bg-card text-card-foreground",
         popup
-          ? "max-h-[calc(100dvh-10rem)]"
+          ? "max-h-[min(20rem,calc(100dvh-12rem))]"
           : phoneFullscreen
             ? "fixed inset-0 z-50 h-dvh sm:static sm:z-auto sm:h-auto sm:rounded-xl sm:border"
             : "rounded-xl border",

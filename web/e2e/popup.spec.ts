@@ -208,6 +208,37 @@ for (const viewport of viewports) {
   });
 }
 
+test.describe("pop-up fallback 360px", () => {
+  test.use({ viewport: { width: 360, height: 760 } });
+
+  test("an external origin's fallback stays compact in the pop-up", async ({ page }) => {
+    await page.route(`**${MANIFEST}`, (route) =>
+      route.fulfill({
+        status: 502,
+        json: { error: { code: "external_redirect", message: "redirected" } },
+      }),
+    );
+    await page.goto("/play?engine=home");
+    await page.getByRole("textbox", { name: "Stream" }).fill(ID);
+    await page
+      .getByRole("form", { name: "Play a stream" })
+      .getByRole("button", { name: "Play", exact: true })
+      .click();
+    await expect(page.getByTestId("playback-fallback")).toBeVisible();
+    await goToBroadcasts(page, true);
+    const popup = page.getByRole("region", { name: "Pop-up player" });
+    const fallback = popup.getByTestId("playback-fallback");
+    await expect(fallback.getByText("External HLS source")).toBeVisible();
+    const rect = await expectInside(page, popup);
+    // Compact: it leaves most of the page visible, and the fallback scrolls inside it.
+    expect(rect.height).toBeLessThanOrEqual(380);
+    await expectNoHorizontalOverflow(page);
+    if (process.env.SCREENSHOTS) {
+      await page.screenshot({ path: "test-results/screenshots/popup-fallback-phone.png" });
+    }
+  });
+});
+
 test("pop-up screenshots", async ({ page }) => {
   test.skip(!process.env.SCREENSHOTS, "set SCREENSHOTS=1 to capture PR screenshots");
   const dir = "test-results/screenshots";
