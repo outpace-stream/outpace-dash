@@ -59,7 +59,12 @@ function moveInto(target: HTMLElement, node: HTMLElement) {
 }
 
 function visibleRect(selector: string): DOMRect | null {
-  const element = document.querySelector(selector);
+  let element: Element | null = null;
+  try {
+    element = document.querySelector(selector);
+  } catch {
+    return null; // A selector this browser does not support.
+  }
   if (!element) return null;
   const rect = element.getBoundingClientRect();
   return rect.width > 0 && rect.height > 0 ? rect : null;
@@ -70,8 +75,9 @@ function currentArea(): Box {
   return popupArea(
     { width: window.innerWidth, height: window.innerHeight },
     {
-      topBarBottom: visibleRect("[data-phone-topbar]")?.bottom ?? null,
-      tabBarTop: visibleRect("[data-phone-tabbar]")?.top ?? null,
+      // The phone top bar is the header just before the main area; both bars hide on wider screens.
+      topBarBottom: visibleRect("header:has(~ #main)")?.bottom ?? null,
+      tabBarTop: visibleRect('nav[aria-label="Tabs"]')?.top ?? null,
     },
   );
 }
