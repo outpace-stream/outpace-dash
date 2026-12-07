@@ -520,6 +520,18 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   results can be played, started or copied. A `/play?id=...` link whose engine is not
   configured, or whose network is invalid, is not opened: the page says why and drops the
   stream from the URL.
+- **Pop-up player:** playback belongs to the dashboard, not to the Play page, and one stream plays
+  at a time. Leaving the Play page while a stream plays (sidebar, phone tab bar, More sheet, or
+  **Pop out** in the player's header, the way out of the full-screen player on a phone) moves the
+  player into a floating pop-up that keeps playing without reloading. Drag it by its title bar
+  (or focus the title bar and use the arrow keys): it stays inside the window, never covers the
+  phone tab bar, snaps to the nearest corner and remembers that corner for the browser tab
+  session. Coming back to the Play page through the navigation keeps the pop-up; **Expand**, a
+  Play link from the Streams monitor or a new Play docks it again. On touch screens its buttons
+  are 44 px targets. Its buttons: **Expand** (back to the Play page, docked), mute, fullscreen, **Stop
+  stream** (asks first, then force-stops the stream on its engine like the Streams Kill action)
+  and **Close** (stops playing here only; the engine keeps the stream). Escape moves focus from
+  the pop-up back to the page.
 - **Browser playback limits:** the engine's HLS keeps the source codecs, and most browsers cannot
   play AC-3, E-AC-3 or MPEG Layer II audio, or HEVC video. When the player detects that (from the
   codecs in the stream and the browser's answers, or a decode error), or the stream is an

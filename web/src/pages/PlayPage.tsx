@@ -1,10 +1,10 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Play, Power } from "lucide-react";
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { SearchPanel } from "@/components/play/SearchPanel";
 import { StartPanel } from "@/components/play/StartPanel";
-import { Player } from "@/components/player/Player";
+import { PlayerSlot, usePlayer } from "@/components/player/PlayerProvider";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/features/ops/components";
 import { type Engine, useEngines } from "@/lib/engines";
@@ -74,7 +74,7 @@ export function PlayPage() {
   const [text, setText] = useState("");
   const [asInfohash, setAsInfohash] = useState(false);
   const [touched, setTouched] = useState(false);
-  const [playing, setPlaying] = useState<Target | null>(null);
+  const player = usePlayer();
   const [started, setStarted] = useState<Target | null>(null);
   const [outcome, setOutcome] = useState<StartOutcome | null>(null);
   const [pending, setPending] = useState(false);
@@ -84,6 +84,25 @@ export function PlayPage() {
   const startRef = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => () => startRef.current?.abort(), []);
+  // Fetch the shared player's chunk while the viewer picks a stream, so Play does not wait for it
+  // before hls.js.
+  useEffect(() => {
+    void import("@/components/player/PlayerHost");
+  }, []);
+  // Playback belongs to the shared player, so it carries on in the pop-up after leaving the page.
+  const { play: playShared } = player;
+  const playTarget = useCallback(
+    (target: Target) =>
+      playShared(
+        {
+          engine: target.engine,
+          network: target.network ?? DEFAULT_NETWORK,
+          selector: target.selector,
+        },
+        { returnFocus: () => inputRef.current },
+      ),
+    [playShared],
+  );
 
   // A link such as the Streams monitor's Play (`/play?engine=home&id=...`) opens the player
   // once the engine record is known, then drops `id` and `network` from the URL so a later
@@ -125,9 +144,9 @@ export function PlayPage() {
     setText(linkedId);
     setAsInfohash(false);
     setStarted(null);
-    setPlaying({ engine: linkedEngine, selector: linkedId, network: linkedNetwork });
+    playTarget({ engine: linkedEngine, selector: linkedId, network: linkedNetwork });
     clearLink();
-  }, [linkedId, linkedEngine, linkedNetwork, linkedScope, enginesSettled, navigate]);
+  }, [linkedId, linkedEngine, linkedNetwork, linkedScope, enginesSettled, navigate, playTarget]);
 
   const bare = isBareHex(text);
   const parsed = parseSelector(text, { asInfohash: bare && asInfohash });
@@ -144,7 +163,7 @@ export function PlayPage() {
     setLinkProblem(null);
     abandonStart();
     setStarted(null);
-    setPlaying(target);
+    playTarget(target);
   };
 
   const start = async (target: Target) => {
@@ -152,7 +171,8 @@ export function PlayPage() {
     abandonStart();
     const controller = new AbortController();
     startRef.current = controller;
-    setPlaying(null);
+    // Warming a stream up replaces the player, as opening another stream did before.
+    player.close();
     setStarted(target);
     setOutcome(null);
     setPending(true);
@@ -290,16 +310,7 @@ export function PlayPage() {
         </p>
       </form>
 
-      {playing ? (
-        <Player
-          key={`${playing.engine.id}/${playing.network ?? DEFAULT_NETWORK}/${playing.selector}`}
-          engine={playing.engine}
-          network={playing.network ?? DEFAULT_NETWORK}
-          selector={playing.selector}
-          onClose={() => setPlaying(null)}
-          returnFocus={() => inputRef.current}
-        />
-      ) : null}
+      {player.state.current ? <PlayerSlot /> : null}
 
       {started ? (
         <StartPanel

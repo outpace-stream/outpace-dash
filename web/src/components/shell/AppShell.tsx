@@ -2,6 +2,7 @@ import { Outlet } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
 import { useEffect } from "react";
 
+import { PlayerProvider } from "@/components/player/PlayerProvider";
 import { PhoneTabBar, PhoneTopBar } from "@/components/shell/PhoneNav";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { useEngines } from "@/lib/engines";
@@ -49,7 +50,16 @@ function ConfigBanner() {
   );
 }
 
+/** The shell, with the shared player above the pages so playback survives navigation. */
 export function AppShell() {
+  return (
+    <PlayerProvider>
+      <ShellLayout />
+    </PlayerProvider>
+  );
+}
+
+function ShellLayout() {
   useScopeSync();
   return (
     <div className="flex min-h-dvh md:h-dvh md:overflow-hidden">
