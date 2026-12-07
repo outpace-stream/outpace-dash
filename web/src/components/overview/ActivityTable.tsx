@@ -14,6 +14,7 @@ import {
   activityName,
   activityOut,
   activityServed,
+  activityStale,
   activityUpstream,
   KIND_LABEL,
 } from "@/lib/overview";
@@ -245,7 +246,7 @@ export function ActivityTable({
           {rows.map((item) => {
             const name = activityName(item);
             const selected = item.key === selectedKey;
-            const stale = item.kind === "played" && item.row.stale;
+            const stale = activityStale(item);
             const played = item.kind === "played" ? item.row : null;
             const status = played?.status ?? null;
             const bitrate = played

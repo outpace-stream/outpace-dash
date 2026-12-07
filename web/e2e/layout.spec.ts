@@ -513,6 +513,8 @@ test.describe("overview page fits the viewport", () => {
       clients: index,
       viewers: [],
     }));
+    // No event feed: its snapshots would replace the routed list with the mock's three streams.
+    await page.route("**/api/events", (route) => route.abort());
     await page.route("**/e/home/streams", (route) => route.fulfill({ json: { streams } }));
     await page.route("**/e/home/broadcasts", (route) =>
       route.fulfill({ json: { broadcasts: [] } }),
@@ -524,8 +526,13 @@ test.describe("overview page fits the viewport", () => {
     // 40% of 800px, inside the pane's 1px border.
     expect(Math.abs((box?.height ?? 0) - 318)).toBeLessThanOrEqual(4);
     await pane.evaluate((element) => element.setAttribute("data-e2e", "pane"));
-    const before = await scrollOf(page, '[data-e2e="pane"]');
-    expect(before.element?.scroll).toBeGreaterThan(before.element?.client ?? Infinity);
+    await expect
+      .poll(async () => {
+        const { element } = await scrollOf(page, '[data-e2e="pane"]');
+        return (element?.scroll ?? 0) - (element?.client ?? Infinity);
+      })
+      .toBeGreaterThan(0);
+    await expect(pane.getByRole("row")).toHaveCount(21);
     await pane.evaluate((element) => {
       element.scrollTop = element.scrollHeight;
     });

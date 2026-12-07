@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
+import { mockAnswer } from "@/mock/answer";
 import { resetMockCasts } from "@/mock/cast";
 import { mockEngineAnswer } from "@/mock/streams";
 import { renderApp, stubApi } from "@/test/render";
@@ -423,8 +423,10 @@ describe("Overview", () => {
       await waitFor(() =>
         expect(screen.getByText("Home server is not answering")).toBeInTheDocument(),
       );
-      const stale = document.querySelectorAll('tr[data-stale="true"]');
-      expect(stale.length).toBe(3);
+      // Every row, played streams and active broadcasts alike.
+      const body = within(table()).getAllByRole("row").slice(1);
+      expect(body.length).toBeGreaterThan(3);
+      expect(document.querySelectorAll('tr[data-stale="true"]').length).toBe(body.length);
       expect(screen.getByText(/last known streams are shown dimmed/)).toBeInTheDocument();
 
       // Backoff: no list poll at the normal interval, and no /engine poll while failing.
@@ -441,6 +443,86 @@ describe("Overview", () => {
       expect(document.querySelector('[data-engine-error="home"]')).toHaveTextContent(
         "Its streams are missing from this view",
       );
+    });
+
+    it("marks a failing engine's broadcasts stale, out of the KPIs, then drops them", async () => {
+      let homeDown = false;
+      const fetchMock = stubApi({
+        engine: (_method, url) =>
+          homeDown && url.startsWith("/e/home/")
+            ? Response.json(
+                { error: { code: "engine_unreachable", message: "connection reset" } },
+                { status: 502 },
+              )
+            : url === "/e/home/streams"
+              ? Response.json({ streams: [] })
+              : undefined,
+      });
+      renderApp("/overview?engine=home");
+      await within(await screen.findByRole("table", { name: "Activity" })).findByRole("button", {
+        name: /^my-channel/,
+      });
+      await waitFor(() => expect(total("download")).toHaveTextContent(/^Download\d/));
+      const broadcastPolls = () =>
+        fetchMock.mock.calls.filter(([url]) => url === "/e/home/broadcasts").length;
+
+      homeDown = true;
+      await act(() => vi.advanceTimersByTimeAsync(3_100));
+      await waitFor(() =>
+        expect(screen.getByText("Home server is not answering")).toBeInTheDocument(),
+      );
+      // One failed check: the broadcast stays, dimmed, and its ingest leaves the Download tile.
+      const row = within(table())
+        .getByRole("button", { name: /^my-channel/ })
+        .closest("tr");
+      expect(row).toHaveAttribute("data-stale", "true");
+      expect(total("download")).toHaveTextContent(/^Download–/);
+      expect(total("upload")).toHaveTextContent(/^Upload–/);
+      expect(screen.getByText(/last known streams are shown dimmed/)).toBeInTheDocument();
+      // Broadcasts are not polled while the engine fails.
+      const polls = broadcastPolls();
+      await act(() => vi.advanceTimersByTimeAsync(6_000));
+      expect(broadcastPolls()).toBe(polls);
+
+      // The retry at 15 s fails too: the broadcast is dropped.
+      await act(() => vi.advanceTimersByTimeAsync(9_500));
+      await waitFor(() => expect(screen.queryByText("my-channel")).toBeNull());
+      expect(screen.queryByRole("table", { name: "Activity" })).toBeNull();
+      expect(document.querySelector('[data-engine-error="home"]')).toHaveTextContent(
+        "Its streams are missing from this view",
+      );
+      expect(total("download")).toHaveTextContent(/^Download–/);
+    });
+
+    it("never polls broadcasts on an engine that reports broadcasting off", async () => {
+      const fetchMock = stubApi({
+        engine: (method, url) => {
+          if (url !== "/e/home/engine") return undefined;
+          const answer = mockAnswer(method, url);
+          const body = answer?.body as { features?: Record<string, unknown> };
+          return Response.json({ ...body, features: { ...body.features, broadcasts: false } });
+        },
+      });
+      renderApp("/overview?engine=home");
+      await waitFor(() => expect(within(table()).getByText("28 (9)")).toBeInTheDocument());
+      await act(() => vi.advanceTimersByTimeAsync(15_000));
+      expect(fetchMock.mock.calls.filter(([url]) => url === "/e/home/broadcasts")).toHaveLength(0);
+      expect(within(table()).queryByRole("button", { name: /^my-channel/ })).toBeNull();
+    });
+
+    it("stops polling broadcasts after a bare 404 from an older engine", async () => {
+      const fetchMock = stubApi({
+        engine: (_method, url) =>
+          url === "/e/home/broadcasts" ? new Response("not found", { status: 404 }) : undefined,
+      });
+      renderApp("/overview?engine=home");
+      await waitFor(() => expect(within(table()).getByText("28 (9)")).toBeInTheDocument());
+      const polls = () =>
+        fetchMock.mock.calls.filter(([url]) => url === "/e/home/broadcasts").length;
+      await waitFor(() => expect(polls()).toBe(1));
+      await act(() => vi.advanceTimersByTimeAsync(15_000));
+      expect(polls()).toBe(1);
+      expect(within(table()).queryByRole("button", { name: /^my-channel/ })).toBeNull();
     });
 
     it("polls the default-selected stream every 2 seconds and the others every 3", async () => {

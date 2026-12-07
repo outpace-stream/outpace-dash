@@ -61,7 +61,8 @@ const VALUES: Record<SortColumn, (row: ActivityRow) => SortValue> = {
   outputs: (row) => {
     if (row.kind !== "played") return null;
     const outputs = row.row.status?.outputs;
-    return outputs ? outputs.join(", ") : null;
+    // An empty list shows as "none": it sorts with the blanks, not before "cast".
+    return outputs && outputs.length > 0 ? outputs.join(", ") : null;
   },
 };
 
@@ -101,7 +102,7 @@ export function sortRows<Row extends ActivityRow>(
 }
 
 function isColumn(value: unknown): value is SortColumn {
-  return typeof value === "string" && value in VALUES;
+  return typeof value === "string" && Object.hasOwn(VALUES, value);
 }
 
 /** The saved sort, or null when there is none or it is unreadable. */

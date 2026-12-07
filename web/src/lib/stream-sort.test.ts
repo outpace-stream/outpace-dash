@@ -24,7 +24,13 @@ function row(id: string, status: Record<string, unknown> | null, clients = 0): A
 function broadcast(name: string, fields: Record<string, unknown>): ActivityRow {
   const [item] = parseBroadcasts({ broadcasts: [{ name, state: "ingesting", ...fields }] });
   if (!item) throw new Error("bad broadcast");
-  return { kind: "broadcast", key: broadcastKey("home", name), engine, broadcast: item };
+  return {
+    kind: "broadcast",
+    key: broadcastKey("home", name),
+    engine,
+    broadcast: item,
+    stale: false,
+  };
 }
 
 const ids = (rows: ActivityRow[]) =>
@@ -64,6 +70,21 @@ describe("sortRows", () => {
       "b",
       "c",
       "unknown",
+    ]);
+  });
+
+  it("sorts an empty outputs list with the blanks", () => {
+    const outputs = [
+      row("none", { outputs: [] }),
+      row("hls", { outputs: ["hls"] }),
+      row("blank", { metadata: {} }),
+      row("cast", { outputs: ["cast"] }),
+    ];
+    expect(ids(sortRows(outputs, { column: "outputs", direction: "asc" }))).toEqual([
+      "cast",
+      "hls",
+      "none",
+      "blank",
     ]);
   });
 
@@ -119,7 +140,12 @@ describe("readSort", () => {
     expect(readSort()).toBeNull();
     localStorage.setItem(SORT_KEY, JSON.stringify({ column: "out", direction: "asc" }));
     expect(readSort()).toEqual({ column: "out", direction: "asc" });
-    for (const bad of ["{", '{"column":"up","direction":"asc"}', '{"column":"out"}']) {
+    for (const bad of [
+      "{",
+      '{"column":"up","direction":"asc"}',
+      '{"column":"out"}',
+      '{"column":"constructor","direction":"asc"}',
+    ]) {
       localStorage.setItem(SORT_KEY, bad);
       expect(readSort()).toBeNull();
     }

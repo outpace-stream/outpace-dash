@@ -16,9 +16,9 @@ import type { Broadcast } from "@/lib/broadcasts";
 import { type Engine, useEngines } from "@/lib/engines";
 import { useEventFeed } from "@/lib/event-feed";
 import { formatBytes, formatCount, formatRate } from "@/lib/format";
-import { emptyHistory, pushSample, type TotalsHistory } from "@/lib/history";
+import { emptyHistory, pushSample, SAMPLE_INTERVAL_MS, type TotalsHistory } from "@/lib/history";
 import { rowKeyOf } from "@/lib/live-feed";
-import { type EngineState, type StreamRow, useMonitor } from "@/lib/monitor";
+import { DROP_AFTER_FAILURES, type EngineState, type StreamRow, useMonitor } from "@/lib/monitor";
 import {
   type ActivityKind,
   type ActivityRow,
@@ -231,16 +231,36 @@ function Monitor({
   const monitor = useMonitor(engines, selected);
   const state = monitor.engines[0];
   const summary = state?.summary ?? null;
-  // Broadcasts are not on the event feed: polled every 5 s (shared with the Broadcasts page),
-  // not at all on an engine with broadcasting off or too old to list them.
-  const broadcastsQuery = useBroadcasts(engine.id, summary?.broadcasts !== false && !state?.error);
+  // Broadcasts are not on the event feed: polled every 5 s (shared with the Broadcasts page)
+  // once `/engine` has answered, and not at all on an engine with broadcasting off; an engine
+  // too old to list them answers 404 once and is not asked again. While the engine
+  // fails its list checks the poll pauses and TanStack keeps the last answer: like played rows,
+  // those broadcasts are shown stale after one failure and dropped after DROP_AFTER_FAILURES.
+  const failing = Boolean(state?.error);
+  const broadcastsQuery = useBroadcasts(
+    engine.id,
+    state?.summaryPending === false && summary?.broadcasts !== false && !failing,
+  );
   const broadcasts: readonly Broadcast[] =
-    summary?.broadcasts !== false && broadcastsQuery.data?.kind === "ok"
+    summary?.broadcasts !== false &&
+    broadcastsQuery.data?.kind === "ok" &&
+    (state?.failures ?? 0) < DROP_AFTER_FAILURES
       ? broadcastsQuery.data.broadcasts
       : NO_BROADCASTS;
+  // Stale broadcasts never count toward the KPIs.
+  const freshBroadcasts = failing ? NO_BROADCASTS : broadcasts;
   const activity = useMemo(
-    () => activityRows(monitor.rows, [{ engine, broadcasts }]),
-    [monitor.rows, engine, broadcasts],
+    () => activityRows(monitor.rows, [{ engine, broadcasts, stale: failing }]),
+    [monitor.rows, engine, broadcasts, failing],
+  );
+  const banners = useMemo(
+    () =>
+      monitor.engines.map((item) =>
+        failing && !item.stale && activity.some((row) => row.kind === "broadcast")
+          ? { ...item, stale: true }
+          : item,
+      ),
+    [monitor.engines, failing, activity],
   );
   const counts: Record<KindFilter, number> = {
     all: activity.length,
@@ -260,19 +280,27 @@ function Monitor({
       name: streamName(row.entry, row.status),
     });
 
-  const totals = overviewTotals(monitor.totals, [summary], broadcasts);
+  // A failing engine's last summary is old too: its traffic totals would freeze the tiles.
+  const totals = overviewTotals(monitor.totals, [failing ? null : summary], freshBroadcasts);
   const [history, setHistory] = useState<TotalsHistory>(() => store.get(scope) ?? emptyHistory());
   const { download, upload } = totals;
-  const updatedAt = Math.max(monitor.updatedAt, broadcastsQuery.dataUpdatedAt);
+  // Sampled on a fixed 3 s clock once the monitor has answered, not on every answer: polls,
+  // broadcast polls and feed messages arrive at uneven times. Kept per scope.
+  const started = monitor.updatedAt !== 0;
+  const latest = useRef({ download, upload });
+  latest.current = { download, upload };
   useEffect(() => {
-    // One sample per poll (pushSample skips answers from the same poll), kept per scope.
-    if (updatedAt === 0) return;
-    setHistory((current) => {
-      const next = pushSample(current, { download, upload }, Date.now());
-      if (next !== current) store.set(scope, next);
-      return next;
-    });
-  }, [updatedAt, download, upload, scope, store]);
+    if (!started) return;
+    const sample = () =>
+      setHistory((current) => {
+        const next = pushSample(current, latest.current);
+        store.set(scope, next);
+        return next;
+      });
+    sample();
+    const timer = window.setInterval(sample, SAMPLE_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [started, scope, store]);
 
   // The viewer's column sort orders both the desktop table and the phone cards.
   const { sort, toggle: toggleSort } = useStreamSort();
@@ -443,7 +471,7 @@ function Monitor({
         ? createPortal(<KindChips value={kind} counts={counts} onChange={setKind} />, chipSlot)
         : null}
       <TotalsStrip totals={overviewKpis(totals, history)} />
-      <EngineBanners engines={monitor.engines} />
+      <EngineBanners engines={banners} />
       {body}
       <KillDialog
         target={killTarget}

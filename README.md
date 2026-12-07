@@ -444,8 +444,9 @@ it when the dashboard server follows that engine through the engine's own `/even
 - The stream list and the session counts come from the engine's `snapshot` every second.
   So do the traffic totals (`traffic`), on engines that report them. `/engine` is still polled
   every 30 seconds for what snapshots lack (memory, version, uptime and feature flags).
-- Broadcasts are not on the feed: the Overview polls `GET /broadcasts` every 5 seconds (not at
-  all on an engine that reports broadcasting off or has no such route).
+- Broadcasts are not on the feed: the Overview polls `GET /broadcasts` every 5 seconds once
+  `/engine` has answered. It never asks an engine that reports broadcasting off, stops after the
+  404 of an engine without the route, and pauses while the engine is not answering.
 - Status and peers come from `stream` messages. The monitor asks the feed for detail on the
   streams of those engines in list order, at most 8 per engine (the engine's limit) and 32 in all;
   the selected stream moves to the front only when its engine has more streams than that, so
@@ -568,7 +569,8 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   [Live updates](#live-updates)); otherwise its list refreshes every 3 seconds and the selected
   stream every 2, only while the tab is visible. An engine that does not answer gets a banner and
   is retried every 15 seconds; its streams stay dimmed after one failed check and disappear after
-  two. The download and upload tiles draw the last few minutes of totals (at most 60 samples).
+  two; so do its active broadcasts, which never count toward the KPIs while dimmed. The download
+  and upload tiles draw the last three minutes of totals (60 samples, one every 3 seconds).
   In the table and in the summed fallback, a stream's download rate is the engine's measured
   rate and its upload rate is the engine's own `upload_bps` on engines that report it; on older
   engines it is computed from the change in each stream's uploaded bytes between refreshes, so

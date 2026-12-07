@@ -20,7 +20,14 @@ export type ActivityKind = "played" | "broadcast";
 
 export type ActivityRow =
   | { kind: "played"; key: string; engine: Engine; row: StreamRow }
-  | { kind: "broadcast"; key: string; engine: Engine; broadcast: Broadcast };
+  | {
+      kind: "broadcast";
+      key: string;
+      engine: Engine;
+      broadcast: Broadcast;
+      /** The engine's last check failed: this row is its last known state. */
+      stale: boolean;
+    };
 
 export const KIND_LABEL: Record<ActivityKind, string> = {
   played: "Played",
@@ -43,10 +50,13 @@ export function isActiveBroadcast(broadcast: Broadcast): boolean {
   return broadcast.state !== "idle" || (broadcast.peers ?? 0) > 0;
 }
 
-/** Played streams first in the engine's order, then each engine's active broadcasts by name. */
+/**
+ * Played streams first in the engine's order, then each engine's active broadcasts by name.
+ * `stale` marks an engine's broadcasts as its last known state (its last check failed).
+ */
 export function activityRows(
   streams: readonly StreamRow[],
-  broadcasts: readonly { engine: Engine; broadcasts: readonly Broadcast[] }[],
+  broadcasts: readonly { engine: Engine; broadcasts: readonly Broadcast[]; stale?: boolean }[],
 ): ActivityRow[] {
   const rows: ActivityRow[] = streams.map((row) => ({
     kind: "played",
@@ -54,7 +64,7 @@ export function activityRows(
     engine: row.engine,
     row,
   }));
-  for (const { engine, broadcasts: list } of broadcasts) {
+  for (const { engine, broadcasts: list, stale = false } of broadcasts) {
     for (const broadcast of list) {
       if (!isActiveBroadcast(broadcast)) continue;
       rows.push({
@@ -62,6 +72,7 @@ export function activityRows(
         key: broadcastKey(engine.id, broadcast.name),
         engine,
         broadcast,
+        stale,
       });
     }
   }
@@ -85,6 +96,11 @@ export function broadcastBadge(broadcast: Broadcast): StateBadge {
   if (broadcast.state === "ingesting") return { label: "Ingesting", tone: "ok" };
   if (broadcast.state === "idle") return { label: "Idle", tone: "muted" };
   return { label: broadcast.state, tone: "muted" };
+}
+
+/** The row is its engine's last known state, shown dimmed and left out of the KPIs. */
+export function activityStale(row: ActivityRow): boolean {
+  return row.kind === "played" ? row.row.stale : row.stale;
 }
 
 /** Shared columns. A value that does not apply to the row's kind is null (shown blank). */

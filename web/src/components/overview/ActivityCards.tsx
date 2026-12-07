@@ -9,6 +9,7 @@ import {
   activityIn,
   activityName,
   activityOut,
+  activityStale,
 } from "@/lib/overview";
 import { cn } from "@/lib/utils";
 
@@ -35,7 +36,7 @@ export function ActivityCards({
     <ul aria-label="Activity" className="flex flex-col gap-2">
       {rows.map((item) => {
         const name = activityName(item);
-        const stale = item.kind === "played" && item.row.stale;
+        const stale = activityStale(item);
         return (
           <li
             key={item.key}
