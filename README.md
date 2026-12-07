@@ -496,9 +496,9 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   and seeding streams, and ingest, from broadcast producers), upload (split into relay, from
   played streams, broadcast and seeding), upstream peers with peers served, sessions against the
   admission limit, viewers and memory. Rates come from the engine's `traffic` totals
-  (`GET /engine`, and every second from the event feed); an engine without them (Outpace 1.5.1
-  and older) gets the sum of the table's rows instead, marked "sum of rows", with no seeding
-  part. The activity table lists played streams and broadcasts that have a producer attached or
+  (`GET /engine`, and every second from the event feed); an engine without them (releases
+  before them, such as 1.5.1) gets the sum of the table's rows instead, marked "sum of rows",
+  with no seeding part. The activity table lists played streams and broadcasts that have a producer attached or
   serve a peer (idle broadcasts are only on the Broadcasts page), with a Kind column and filter
   chips (All, Played, Broadcasts; the choice is remembered in this browser). Shared columns: In
   (swarm download, or ingest for a broadcast), Out (upload), peers (upstream, with served in
