@@ -134,7 +134,7 @@ function CastForm({ engineId, targets }: { engineId: string; targets: CastTarget
             autoComplete="off"
             spellCheck={false}
             placeholder="Content id, acestream:// link, magnet or infohash"
-            className="h-9 w-full min-w-0 rounded-md border bg-background px-3 font-mono text-sm text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="h-9 w-full min-w-0 rounded-md border bg-background px-3 font-mono text-sm text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
           />
         </label>
         <label
