@@ -105,6 +105,31 @@ function currentArea(): Box {
   );
 }
 
+/**
+ * Sets the frame's position. Only a move to another corner (or a drag's snap) animates: when the
+ * size changes, the width applies at once, so an animated `left`/`top` would let the docked edge
+ * overshoot and slide back.
+ */
+function setPosition(frame: HTMLElement, point: { left: number; top: number }, animate: boolean) {
+  const left = `${point.left}px`;
+  const top = `${point.top}px`;
+  if (frame.style.left === left && frame.style.top === top) return;
+  if (!animate) frame.style.transition = "none";
+  frame.style.left = left;
+  frame.style.top = top;
+  if (!animate) {
+    void frame.offsetHeight; // Commit the jump before the transition comes back.
+    frame.style.transition = "";
+  }
+}
+
+/**
+ * Header buttons on touch screens: 44 px tall, sharing their row's width equally, so the six of
+ * them stay on one row at any pop-up width (about 35 px wide each at the 240 px minimum).
+ */
+const TOUCH_BUTTON =
+  "pointer-coarse:h-11 pointer-coarse:w-auto pointer-coarse:min-w-0 pointer-coarse:flex-1";
+
 function sizeOf(element: HTMLElement): Size {
   return { width: element.offsetWidth, height: element.offsetHeight };
 }
@@ -135,13 +160,21 @@ export default function PlayerHost() {
   const [heading, setHeading] = useState<string | null>(null);
   const [corner, setCorner] = useState<Corner>(readCorner);
   const [dragging, setDragging] = useState(false);
-  const dragRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    left: number;
+    top: number;
+  } | null>(null);
   /** The width the viewer chose; the shown width is this clamped to the window. */
   const widthRef = useRef<number>(0);
   if (widthRef.current === 0) widthRef.current = readWidth();
   const [ratio, setRatio] = useState(DEFAULT_RATIO);
   const [resizing, setResizing] = useState(false);
-  const resizeRef = useRef<{ x: number; y: number; width: number } | null>(null);
+  const resizeRef = useRef<{ pointerId: number; x: number; y: number; width: number } | null>(null);
+  /** The corner the frame was last placed in: a change of corner animates, a resize does not. */
+  const placedCornerRef = useRef<Corner | null>(null);
   const focusHandleRef = useRef(false);
   /** Set by Expand: once docked, focus goes to the inline player's Pop out button. */
   const focusDockedRef = useRef(false);
@@ -174,36 +207,74 @@ export default function PlayerHost() {
 
   /**
    * Sizes the pop-up (the chosen width, clamped so the whole pop-up fits the free area with its
-   * video at `ratio`) and puts it in its corner, unless it is being dragged.
+   * video at `ratio`) and puts it in its corner, unless it is being dragged. Returns the width it
+   * shows, or null when there is no frame. `snap` animates the move (a drag's release).
    */
-  const place = useCallback(() => {
-    const frame = frameRef.current;
-    if (!frame) return;
-    const area = currentArea();
-    const box = video?.parentElement;
-    const shown = box && frame.contains(box) && box.offsetHeight > 0 ? box : null;
-    // Everything but the video area: the header and any rows around the video.
-    const chrome = shown ? frame.offsetHeight - shown.offsetHeight : 0;
-    const width = fitWidth(widthRef.current, widthBounds(area, chrome, shown ? ratio : null));
-    if (frame.style.width !== `${width}px`) frame.style.width = `${width}px`;
-    if (dragRef.current) return;
-    const point = cornerPoint(corner, sizeOf(frame), area);
-    frame.style.left = `${point.left}px`;
-    frame.style.top = `${point.top}px`;
-  }, [corner, video, ratio]);
+  const place = useCallback(
+    (snap = false): number | null => {
+      const frame = frameRef.current;
+      if (!frame) return null;
+      const area = currentArea();
+      const box = video?.parentElement;
+      const shown = box && frame.contains(box) && box.offsetHeight > 0 ? box : null;
+      // Everything but the video area: the header and any rows around the video.
+      const chrome = shown ? frame.offsetHeight - shown.offsetHeight : 0;
+      const bounds = widthBounds(area, chrome, shown ? ratio : null);
+      const width = fitWidth(widthRef.current, bounds);
+      if (frame.style.width !== `${width}px`) frame.style.width = `${width}px`;
+      if (dragRef.current) return width;
+      const moved = placedCornerRef.current !== null && placedCornerRef.current !== corner;
+      placedCornerRef.current = corner;
+      setPosition(frame, cornerPoint(corner, sizeOf(frame), area), snap || moved);
+      return width;
+    },
+    [corner, video, ratio],
+  );
 
   useLayoutEffect(() => {
-    if (!popup) return;
+    if (!popup) {
+      placedCornerRef.current = null;
+      return;
+    }
     place();
-    window.addEventListener("resize", place);
+    const onResize = () => place();
+    window.addEventListener("resize", onResize);
+    // `place` writes the observed frame's width, so it runs in the next frame rather than inside
+    // the observer's callback: a size change there would be an undelivered notification (the
+    // "ResizeObserver loop" error).
+    let pending = 0;
+    const observer =
+      typeof ResizeObserver === "function"
+        ? new ResizeObserver(() => {
+            if (pending) return;
+            pending = requestAnimationFrame(() => {
+              pending = 0;
+              place();
+            });
+          })
+        : null;
     const frame = frameRef.current;
-    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
     if (frame) observer?.observe(frame);
     return () => {
-      window.removeEventListener("resize", place);
+      window.removeEventListener("resize", onResize);
       observer?.disconnect();
+      if (pending) cancelAnimationFrame(pending);
     };
   }, [popup, place]);
+
+  // A pop-up hidden mid-gesture (Expand) may never see the pointer's release: drop the gesture.
+  useEffect(() => {
+    if (popup) return;
+    if (dragRef.current) {
+      dragRef.current = null;
+      setDragging(false);
+    }
+    if (resizeRef.current) {
+      resizeRef.current = null;
+      setResizing(false);
+      saveWidth(widthRef.current);
+    }
+  }, [popup]);
 
   // After Pop out, focus moves to the pop-up; after Expand, to the docked player. These run
   // after the player's own focus handling (child effects run first).
@@ -259,6 +330,7 @@ export default function PlayerHost() {
     event.currentTarget.focus();
     const rect = frame.getBoundingClientRect();
     dragRef.current = {
+      pointerId: event.pointerId,
       x: event.clientX - rect.left,
       y: event.clientY - rect.top,
       left: rect.left,
@@ -270,7 +342,12 @@ export default function PlayerHost() {
   const onPointerMove = (event: PointerEvent<HTMLButtonElement>) => {
     const drag = dragRef.current;
     const frame = frameRef.current;
-    if (!drag || !frame) return;
+    if (!drag || !frame || event.pointerId !== drag.pointerId) return;
+    // The button went up without a release reaching the handle: the drag is over.
+    if ((event.buttons & 1) === 0) {
+      endDrag(event);
+      return;
+    }
     const point = clampPoint(
       { left: event.clientX - drag.x, top: event.clientY - drag.y },
       sizeOf(frame),
@@ -281,15 +358,18 @@ export default function PlayerHost() {
     frame.style.left = `${point.left}px`;
     frame.style.top = `${point.top}px`;
   };
-  const endDrag = () => {
+  /** Ends a drag on release, cancel or lost capture, snapping to the nearest corner. */
+  const endDrag = (event: PointerEvent<HTMLButtonElement>) => {
     const drag = dragRef.current;
     const frame = frameRef.current;
-    if (!drag || !frame) return;
+    if (!drag || !frame || event.pointerId !== drag.pointerId) return;
     dragRef.current = null;
     setDragging(false);
-    const next = nearestCorner(drag, sizeOf(frame), currentArea());
+    const size = sizeOf(frame);
+    if (size.width === 0) return; // Hidden: it keeps its corner.
+    const next = nearestCorner(drag, size, currentArea());
     saveCorner(next);
-    if (next === corner) place();
+    if (next === corner) place(true);
     else setCorner(next);
   };
   const onHandleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -300,9 +380,10 @@ export default function PlayerHost() {
     setCorner(next);
   };
 
+  /** Shows `width`, clamped; the chosen width becomes what shows, not how far past a limit. */
   const resize = (width: number) => {
     widthRef.current = width;
-    place();
+    widthRef.current = place() ?? width;
   };
   const onResizeDown = (event: PointerEvent<HTMLButtonElement>) => {
     const frame = frameRef.current;
@@ -310,22 +391,31 @@ export default function PlayerHost() {
     event.preventDefault();
     window.getSelection()?.removeAllRanges();
     event.currentTarget.focus();
-    resizeRef.current = { x: event.clientX, y: event.clientY, width: frame.offsetWidth };
+    resizeRef.current = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      width: frame.offsetWidth,
+    };
     event.currentTarget.setPointerCapture?.(event.pointerId);
     setResizing(true);
   };
   const onResizeMove = (event: PointerEvent<HTMLButtonElement>) => {
     const start = resizeRef.current;
-    if (!start) return;
+    if (!start || event.pointerId !== start.pointerId) return;
+    // The button went up without a release reaching the handle: the resize is over.
+    if ((event.buttons & 1) === 0) {
+      endResize(event);
+      return;
+    }
     resize(dragWidth(start.width, event.clientX - start.x, event.clientY - start.y, corner, ratio));
   };
-  const endResize = () => {
-    const frame = frameRef.current;
-    if (!resizeRef.current || !frame) return;
+  /** Ends a resize on release, cancel or lost capture, and remembers the width. */
+  const endResize = (event: PointerEvent<HTMLButtonElement>) => {
+    const start = resizeRef.current;
+    if (!start || event.pointerId !== start.pointerId) return;
     resizeRef.current = null;
     setResizing(false);
-    // Remember what shows, not how far past a limit the pointer went.
-    widthRef.current = frame.offsetWidth;
     saveWidth(widthRef.current);
   };
   const onResizeKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -334,7 +424,6 @@ export default function PlayerHost() {
     if (!frame || delta === null) return;
     event.preventDefault();
     resize(frame.offsetWidth + delta);
-    widthRef.current = frame.offsetWidth;
     saveWidth(widthRef.current);
   };
   const direction = resizeDirection(corner);
@@ -349,10 +438,12 @@ export default function PlayerHost() {
       onPointerMove={onResizeMove}
       onPointerUp={endResize}
       onPointerCancel={endResize}
+      onLostPointerCapture={endResize}
       onKeyDown={onResizeKeyDown}
       data-testid="player-popup-resize"
       className={cn(
-        "flex size-8 shrink-0 touch-none items-center justify-center rounded-md text-muted-foreground outline-none select-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:size-11",
+        "flex size-8 shrink-0 touch-none items-center justify-center rounded-md text-muted-foreground outline-none select-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        TOUCH_BUTTON,
         resizeDown ? "cursor-nwse-resize" : "cursor-nesw-resize",
       )}
     >
@@ -449,8 +540,8 @@ export default function PlayerHost() {
           !dragging && !resizing && "motion-safe:transition-[left,top] motion-safe:duration-200",
         )}
       >
-        {/* On touch screens the buttons get 44 px targets on a row of their own. */}
-        <div className="flex min-w-0 items-center gap-1 border-b p-1 pointer-coarse:flex-wrap pointer-coarse:justify-between">
+        {/* On touch screens the buttons get a row of their own below the title, 44 px tall. */}
+        <div className="flex min-w-0 items-center gap-1 border-b p-1 pointer-coarse:flex-wrap">
           {direction.side === "left" ? resizeHandle : null}
           <button
             ref={handleRef}
@@ -461,6 +552,7 @@ export default function PlayerHost() {
             onPointerMove={onPointerMove}
             onPointerUp={endDrag}
             onPointerCancel={endDrag}
+            onLostPointerCapture={endDrag}
             onKeyDown={onHandleKeyDown}
             data-testid="player-popup-handle"
             className={cn(
@@ -483,7 +575,7 @@ export default function PlayerHost() {
             type="button"
             size="icon"
             variant="ghost"
-            className="size-8 pointer-coarse:size-11"
+            className={`size-8 ${TOUCH_BUTTON}`}
             aria-label="Expand player"
             title="Back to the Now playing page"
             onClick={expand}
@@ -494,7 +586,7 @@ export default function PlayerHost() {
             type="button"
             size="icon"
             variant="ghost"
-            className="size-8 pointer-coarse:size-11"
+            className={`size-8 ${TOUCH_BUTTON}`}
             aria-label={muted ? "Unmute" : "Mute"}
             aria-pressed={muted}
             disabled={!video}
@@ -506,7 +598,7 @@ export default function PlayerHost() {
             type="button"
             size="icon"
             variant="ghost"
-            className="size-8 pointer-coarse:size-11"
+            className={`size-8 ${TOUCH_BUTTON}`}
             aria-label="Fullscreen"
             disabled={!video}
             onClick={fullscreen}
@@ -517,7 +609,7 @@ export default function PlayerHost() {
             type="button"
             size="icon"
             variant="ghost"
-            className="size-8 pointer-coarse:size-11 text-destructive hover:bg-destructive/15 hover:text-destructive"
+            className={`size-8 ${TOUCH_BUTTON} text-destructive hover:bg-destructive/15 hover:text-destructive`}
             aria-label="Stop stream"
             title="Stop the stream on the engine"
             onClick={() => {
@@ -531,7 +623,7 @@ export default function PlayerHost() {
             type="button"
             size="icon"
             variant="ghost"
-            className="size-8 pointer-coarse:size-11"
+            className={`size-8 ${TOUCH_BUTTON}`}
             aria-label="Close player"
             title="Close: stop playing here"
             onClick={closePlayer}
