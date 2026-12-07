@@ -29,7 +29,7 @@ mod body;
 pub mod hub;
 pub mod sse;
 pub mod streams;
-mod worker;
+pub(crate) mod worker;
 
 use std::sync::Arc;
 use std::time::Duration;
