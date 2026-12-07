@@ -37,7 +37,7 @@ function ScopeChip() {
 
 export function PageHeader({ section }: { section: Section }) {
   return (
-    <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+    <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0">
         <h1 className="text-xl font-semibold tracking-tight">{section.label}</h1>
         <p className="text-sm text-muted-foreground">{section.description}</p>

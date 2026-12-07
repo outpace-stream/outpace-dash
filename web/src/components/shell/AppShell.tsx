@@ -36,7 +36,7 @@ function ConfigBanner() {
   return (
     <div
       role="alert"
-      className="mb-4 flex items-start gap-3 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
+      className="mb-4 flex shrink-0 items-start gap-3 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
     >
       <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
       <div className="min-w-0">
@@ -52,7 +52,7 @@ function ConfigBanner() {
 export function AppShell() {
   useScopeSync();
   return (
-    <div className="flex min-h-dvh">
+    <div className="flex min-h-dvh md:h-dvh md:overflow-hidden">
       <a
         href="#main"
         className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
@@ -60,9 +60,14 @@ export function AppShell() {
         Skip to content
       </a>
       <Sidebar />
-      <div className="flex min-w-0 flex-1 flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
+      <div className="flex min-w-0 flex-1 flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:min-h-0 md:pb-0">
         <PhoneTopBar />
-        <main id="main" tabIndex={-1} className="min-w-0 flex-1 p-4 outline-none md:p-6">
+        {/* On tablets and desktops the main area, not the window, is the page's scroll container. */}
+        <main
+          id="main"
+          tabIndex={-1}
+          className="flex min-w-0 flex-1 flex-col p-4 outline-none md:min-h-0 md:overflow-y-auto md:px-6 md:py-5"
+        >
           <ConfigBanner />
           <Outlet />
         </main>

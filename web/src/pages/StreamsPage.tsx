@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { KillDialog } from "@/components/streams/KillDialog";
 import { StreamCards } from "@/components/streams/StreamCards";
 import { StreamDetail } from "@/components/streams/StreamDetail";
+import { StreamsSplit } from "@/components/streams/StreamsSplit";
 import { StreamsTable } from "@/components/streams/StreamsTable";
 import { type Total, TotalsStrip } from "@/components/TotalsStrip";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -74,7 +75,7 @@ function EngineBanners({ engines }: { engines: EngineState[] }) {
   const failed = engines.filter((state) => state.error);
   if (failed.length === 0) return null;
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex shrink-0 flex-col gap-2">
       {failed.map((state) => (
         <div
           key={state.engine.id}
@@ -242,43 +243,56 @@ function Monitor({
             }}
           />
         </div>
-        <div className="hidden flex-col gap-4 xl:flex">
-          <StreamsTable
-            rows={monitor.rows}
-            showEngine={showEngine}
-            selectedKey={selectedKey}
-            onSelect={setSelected}
-            onKill={setKillTarget}
-            onCast={openCast}
-            canCast={canCast}
-          />
-          {selectedRow ? (
-            <section aria-label="Stream detail" className="rounded-xl border bg-card p-4">
-              <StreamDetail
-                row={selectedRow}
+        {/* Desktop: the page fits the main area; the table and the detail scroll on their own. */}
+        <div className="hidden min-h-0 flex-1 flex-col xl:flex">
+          <StreamsSplit
+            table={
+              <StreamsTable
+                rows={monitor.rows}
                 showEngine={showEngine}
-                onKill={() => setKillTarget(selectedRow)}
-                onCast={canCast(selectedRow) ? () => openCast(selectedRow) : undefined}
+                selectedKey={selectedKey}
+                onSelect={setSelected}
+                onKill={setKillTarget}
+                onCast={openCast}
+                canCast={canCast}
               />
-            </section>
-          ) : null}
+            }
+            detail={
+              selectedRow ? (
+                <section
+                  aria-label="Stream detail"
+                  className="flex min-h-64 flex-1 flex-col overflow-hidden rounded-xl border bg-card p-4"
+                >
+                  <StreamDetail
+                    row={selectedRow}
+                    showEngine={showEngine}
+                    onKill={() => setKillTarget(selectedRow)}
+                    onCast={canCast(selectedRow) ? () => openCast(selectedRow) : undefined}
+                    fill
+                  />
+                </section>
+              ) : null
+            }
+          />
         </div>
         <Sheet open={sheetOpen && sheetRow !== null} onOpenChange={setSheetOpen}>
           <SheetContent
             side="bottom"
-            className="max-h-[88dvh] gap-0 overflow-y-auto rounded-t-2xl px-4 pt-5 pb-[calc(1rem+env(safe-area-inset-bottom))] xl:hidden"
+            className="max-h-[88dvh] gap-0 overflow-hidden rounded-t-2xl px-4 pt-5 pb-[calc(1rem+env(safe-area-inset-bottom))] xl:hidden"
           >
             <SheetTitle className="sr-only">Stream detail</SheetTitle>
             <SheetDescription className="sr-only">
               Status, viewers and actions for the selected stream.
             </SheetDescription>
             {sheetRow ? (
-              <div className="pr-6">
+              // One scroller: the header and tabs stay put, only the tab's content scrolls.
+              <div className="flex min-h-0 flex-auto flex-col pr-6">
                 <StreamDetail
                   row={sheetRow}
                   showEngine={showEngine}
                   onKill={() => setKillTarget(sheetRow)}
                   onCast={canCast(sheetRow) ? () => openCast(sheetRow) : undefined}
+                  fill
                 />
               </div>
             ) : null}
@@ -359,7 +373,8 @@ export function StreamsPage() {
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    // On desktop the page fills the main area instead of growing it (see the split).
+    <div className="flex min-w-0 flex-col gap-4 xl:min-h-0 xl:flex-1 xl:gap-3">
       <PageHeader section={section} />
       {content}
     </div>
