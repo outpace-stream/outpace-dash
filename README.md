@@ -526,7 +526,9 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   player into a floating pop-up that keeps playing without reloading. Drag it by its title bar
   (or focus the title bar and use the arrow keys): it stays inside the window, never covers the
   phone tab bar, snaps to the nearest corner and remembers that corner for the browser tab
-  session. Its buttons: **Expand** (back to the Play page, docked), mute, fullscreen, **Stop
+  session. Coming back to the Play page through the navigation keeps the pop-up; **Expand**, a
+  Play link from the Streams monitor or a new Play docks it again. On touch screens its buttons
+  are 44 px targets. Its buttons: **Expand** (back to the Play page, docked), mute, fullscreen, **Stop
   stream** (asks first, then force-stops the stream on its engine like the Streams Kill action)
   and **Close** (stops playing here only; the engine keeps the stream). Escape moves focus from
   the pop-up back to the page.
