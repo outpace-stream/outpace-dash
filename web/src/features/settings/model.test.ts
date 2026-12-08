@@ -78,7 +78,14 @@ describe("parseProperties", () => {
     expect(parsed.properties).toHaveLength(1);
     const [bind] = parsed.properties;
     expect(bind?.saved).toBe(true);
-    expect(bind?.pending).toEqual({ needs: "reload", unit: "http", effective: "127.0.0.1:6878" });
+    expect(bind?.pending).toEqual({
+      needs: "reload",
+      apply: null,
+      unit: "http",
+      effective: "127.0.0.1:6878",
+      effectiveSet: null,
+      blockedBy: [],
+    });
     expect(bind?.layers.map((layer) => [layer.source.layer, layer.value])).toEqual([
       ["default", "127.0.0.1:6878"],
       ["api", "0.0.0.0:6878"],

@@ -585,6 +585,71 @@ async fn methods_and_bodies_pass_through() {
     );
 }
 
+#[tokio::test]
+async fn patch_is_forwarded_for_properties_only() {
+    let engine = fake_engine().await;
+    let dash = dash(&engine).await;
+    let body = r#"{"set":{"engine.max_sessions":4},"if_revision":3}"#;
+    let request = dash
+        .request(Method::PATCH, "/e/home/properties")
+        .header(header::ORIGIN, dash.origin())
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body))
+        .unwrap();
+    let response = dash.send(request).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let echoed = json(response).await;
+    assert_eq!(echoed["method"], "PATCH");
+    assert_eq!(echoed["path"], "/properties");
+    assert_eq!(echoed["body_len"], body.len());
+    assert_eq!(echoed["headers"]["content-type"], "application/json");
+
+    // Every other route, including the rest of the properties API, stays 405.
+    for path in [
+        "/e/home/properties/",
+        "/e/home/properties/engine.max_sessions",
+        "/e/home/properties/save",
+        "/e/home/propertiesx",
+        "/e/home/propertie%73",
+        "/e/home/engine",
+        "/e/home/streams/ace/x",
+        "/e/properties",
+        "/e/home/x/properties",
+    ] {
+        let response = dash
+            .send(
+                dash.request(Method::PATCH, path)
+                    .header(header::ORIGIN, dash.origin())
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED, "{path}");
+        assert_eq!(
+            response.headers()[header::ALLOW],
+            "GET, HEAD, POST, PUT, DELETE",
+            "{path}"
+        );
+    }
+    // Other methods outside the allowlist stay 405 on the properties route too.
+    for method in [Method::OPTIONS, Method::TRACE, Method::CONNECT] {
+        let response = dash
+            .send(
+                dash.request(method.clone(), "/e/home/properties")
+                    .header(header::ORIGIN, dash.origin())
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(
+            response.status(),
+            StatusCode::METHOD_NOT_ALLOWED,
+            "{method}"
+        );
+    }
+}
+
 /// A request body sent in pieces without a `Content-Length` (chunked).
 struct Pieces(VecDeque<Bytes>);
 
@@ -921,9 +986,14 @@ async fn state_changing_requests_must_be_same_origin() {
         Some(("origin", "null".to_owned())),
         Some(("sec-fetch-site", "cross-site".to_owned())),
     ];
-    for method in [Method::POST, Method::PUT, Method::DELETE] {
+    for (method, path) in [
+        (Method::POST, "/e/home/streams/ace/x"),
+        (Method::PUT, "/e/home/streams/ace/x"),
+        (Method::DELETE, "/e/home/streams/ace/x"),
+        (Method::PATCH, "/e/home/properties"),
+    ] {
         for header in &refused {
-            let mut request = dash.request(method.clone(), "/e/home/streams/ace/x");
+            let mut request = dash.request(method.clone(), path);
             if let Some((name, value)) = header {
                 request = request.header(*name, value);
             }
@@ -940,7 +1010,7 @@ async fn state_changing_requests_must_be_same_origin() {
             ("sec-fetch-site", "same-origin".to_owned()),
         ] {
             let request = dash
-                .request(method.clone(), "/e/home/streams/ace/x")
+                .request(method.clone(), path)
                 .header(name, value)
                 .body(Body::empty())
                 .unwrap();

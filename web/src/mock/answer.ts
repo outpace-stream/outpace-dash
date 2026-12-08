@@ -5,6 +5,7 @@ import { type MockResponse, opsMockResponse } from "./ops.ts";
 import { mockPeersAnswer } from "./peers.ts";
 import { mockPiecesAnswer } from "./pieces.ts";
 import { mockPlayAnswer, mockPlayEngineSummary } from "./play.ts";
+import { mockPropertiesAnswer } from "./properties.ts";
 import { mockEngineAnswer } from "./streams.ts";
 
 export type { MockResponse };
@@ -35,6 +36,8 @@ export function mockAnswer(method: string, url: string, body?: string): MockResp
   if (!match) return null;
   const engineId = decodeURIComponent(match[1] as string);
   const route = match[2] as string;
+  const writes = mockPropertiesAnswer(method, engineId, route, body);
+  if (writes) return writes;
   const detail =
     mockPeersAnswer(method, url) ?? mockPiecesAnswer(method, url) ?? mockLogAnswer(method, url);
   if (detail) return detail;

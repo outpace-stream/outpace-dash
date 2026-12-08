@@ -61,10 +61,17 @@ export interface LayerValue extends ReadValue {
 }
 
 export interface PendingChange {
+  /** What applies it: always `restart` today, `reload` once the engine can reload units. */
   needs: string;
+  /** The property's apply class, which says how later engine versions will apply it. */
+  apply: ApplyClass | null;
   unit: string | null;
   /** What the engine runs until the change applies. */
   effective: unknown;
+  /** For a secret: whether the running value is set. */
+  effectiveSet: boolean | null;
+  /** A held live change: the pending properties it waits for. */
+  blockedBy: string[];
 }
 
 export interface Property extends ReadValue {
@@ -173,7 +180,14 @@ function parsePending(value: unknown): PendingChange | null {
   const record = asRecord(value);
   const needs = str(record?.needs);
   if (!record || !needs) return null;
-  return { needs, unit: str(record.unit), effective: record.effective ?? null };
+  return {
+    needs,
+    apply: parseApply(record.apply),
+    unit: str(record.unit),
+    effective: record.effective ?? null,
+    effectiveSet: typeof record.effective_set === "boolean" ? record.effective_set : null,
+    blockedBy: strings(record.blocked_by),
+  };
 }
 
 export class PropertiesShapeError extends Error {}
