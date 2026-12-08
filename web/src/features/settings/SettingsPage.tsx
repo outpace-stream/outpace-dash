@@ -19,6 +19,7 @@ import { useEngineScope } from "@/lib/scope";
 import type { SettingsSearch } from "@/lib/settings-search";
 import { cn } from "@/lib/utils";
 import {
+  AppliesUnknownNotice,
   ApplyResultNotice,
   PendingNotice,
   ReviewBar,
@@ -284,8 +285,16 @@ function SnapshotLine({
       )}
       {pending > 0 ? (
         <StatusPill tone="warn">
-          {snapshot.pending.reload.length} pending reload, {snapshot.pending.restart.length} pending
-          restart
+          {[
+            snapshot.pending.reload.length > 0
+              ? `${snapshot.pending.reload.length} pending reload`
+              : null,
+            snapshot.pending.restart.length > 0
+              ? `${snapshot.pending.restart.length} pending restart`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(", ")}
         </StatusPill>
       ) : null}
       {snapshot.revision !== null ? <span>Revision {snapshot.revision}</span> : null}
@@ -387,6 +396,7 @@ function EngineSettings({
               </span>
             </Notice>
           ) : null}
+          <AppliesUnknownNotice snapshot={state.snapshot} />
           <PendingNotice snapshot={state.snapshot} />
           <ApplyResultNotice editor={editor} />
           <SaveResultNotice editor={editor} />

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseEngineSummary } from "@/features/ops/api";
 import { mockAnswer } from "@/mock/answer";
-import { mockProperties } from "@/mock/properties";
+import { mockProperties, NOW } from "@/mock/properties";
 
 import {
   displayValue,
@@ -13,6 +13,7 @@ import {
   parseProperties,
   parseSource,
   propertyRow,
+  reportsApplies,
   summaryRows,
 } from "./model";
 
@@ -33,7 +34,37 @@ describe("parseProperties", () => {
       exists: true,
       changedOnDisk: false,
     });
-    expect(snapshot.pending).toEqual({ reload: [], restart: [] });
+    // The seeded API value is planned live but needs a restart on this engine version.
+    expect(snapshot.pending).toEqual({ reload: [], restart: ["store.seed.ttl_secs"] });
+  });
+
+  it("reads how this engine applies a change apart from the planned class", () => {
+    expect(reportsApplies(snapshot)).toBe(true);
+    const now = snapshot.properties.filter((item) => item.meta?.applies === "now");
+    expect(now.map((item) => item.path).sort()).toEqual([...NOW].sort());
+    expect(now).toHaveLength(11);
+    expect(now.every((item) => item.meta?.apply === "live")).toBe(true);
+    const seed = byPath("store.seed.max_bytes");
+    expect(seed.meta?.apply).toBe("live");
+    expect(seed.meta?.applies).toBe("restart");
+    expect(propertyRow(seed).applies).toBe("restart");
+    expect(propertyRow(byPath("engine.max_sessions")).applies).toBe("now");
+  });
+
+  it("leaves applies unset for engines that do not report it", () => {
+    const body = mockProperties();
+    for (const property of Object.values(body.properties)) {
+      delete (property.meta as { applies?: string }).applies;
+    }
+    const old = parseProperties(body);
+    expect(reportsApplies(old)).toBe(false);
+    const seed = old.properties.find((item) => item.path === "store.seed.max_bytes");
+    expect(seed && propertyRow(seed).applies).toBeNull();
+    expect(seed && propertyRow(seed).apply).toBe("live");
+    const odd = parseProperties({
+      properties: { a: { value: 1, meta: { apply: "live", applies: "later" } } },
+    });
+    expect(odd.properties[0]?.meta?.applies).toBeNull();
   });
 
   it("reads values, sources, metadata and layers", () => {

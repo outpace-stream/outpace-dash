@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { mockProperties } from "@/mock/properties";
 import { renderApp, stubApi } from "@/test/render";
 
 afterEach(() => {
@@ -11,7 +12,7 @@ afterEach(() => {
 const row = (path: string) => document.querySelector(`[data-property="${path}"]`) as HTMLElement;
 
 describe("Settings", () => {
-  it("lists the engine's properties by scope, with value, source and apply class", async () => {
+  it("lists the engine's properties by scope, with value, source and how a change applies", async () => {
     stubApi();
     renderApp("/settings?engine=home");
     await screen.findByTestId("settings-group-stream");
@@ -22,9 +23,24 @@ describe("Settings", () => {
     const window = row("stream.hls.window_segments");
     expect(window).toHaveTextContent("12");
     expect(window.querySelector("[data-source]")).toHaveAttribute("data-source", "env");
-    expect(window.querySelector("[data-apply]")).toHaveTextContent("live");
-    expect(row("http.bind").querySelector("[data-apply]")).toHaveTextContent("reload");
-    expect(row("store.cache.type").querySelector("[data-apply]")).toHaveTextContent("restart");
+    // The tag says what a change does on this engine, not the planned class.
+    expect(window.querySelector("[data-applies]")).toHaveAttribute("data-applies", "restart");
+    expect(window.querySelector("[data-applies]")).toHaveTextContent("Needs restart");
+    expect(window.querySelector("[data-applies]")).toHaveAttribute(
+      "title",
+      "Needs restart: a change waits for the next engine start. Planned: live, new HLS packagers.",
+    );
+    expect(row("store.seed.max_bytes").querySelector("[data-applies]")).toHaveTextContent(
+      "Needs restart",
+    );
+    expect(row("engine.max_sessions").querySelector("[data-applies]")).toHaveTextContent(
+      "Applies now",
+    );
+    expect(row("http.bind").querySelector("[data-applies]")).toHaveAttribute(
+      "data-applies",
+      "restart",
+    );
+    expect(screen.queryByTestId("applies-unknown")).toBeNull();
     expect(row("stream.prebuffer.max_bytes")).toHaveTextContent("128.0 MiB");
     expect(row("stream.prebuffer.max_bytes").querySelector("[data-source]")).toHaveTextContent(
       "default",
@@ -56,6 +72,43 @@ describe("Settings", () => {
     expect(items.map((item) => item.firstChild?.textContent)).toEqual(["default", "file", "env"]);
     expect(items[1]).toHaveTextContent("(line 7)");
     expect(items[2]).toHaveAttribute("data-effective", "true");
+  });
+
+  it("spells out how a change applies and the planned class in the expanded row", async () => {
+    stubApi();
+    renderApp("/settings?engine=home");
+    fireEvent.click(await screen.findByRole("button", { name: "store.seed.max_bytes" }));
+    expect(row("store.seed.max_bytes")).toHaveTextContent("Appliesat the next engine start");
+    expect(row("store.seed.max_bytes")).toHaveTextContent("Plannedlive");
+    fireEvent.click(screen.getByRole("button", { name: "engine.max_sessions" }));
+    expect(row("engine.max_sessions")).toHaveTextContent("Appliesnow, when Apply returns");
+    expect(row("engine.max_sessions")).toHaveTextContent("Plannedlive, immediately");
+    fireEvent.click(screen.getByRole("button", { name: "http.bind" }));
+    expect(row("http.bind")).toHaveTextContent("Plannedreload (http unit)");
+  });
+
+  it("claims no current behaviour on engines that do not report applies", async () => {
+    const body = mockProperties();
+    for (const property of Object.values(body.properties)) {
+      delete (property.meta as { applies?: string }).applies;
+    }
+    stubApi({
+      engine: (method, url) =>
+        method === "GET" && url.startsWith("/e/home/properties") ? Response.json(body) : undefined,
+    });
+    renderApp("/settings?engine=home");
+    await screen.findByTestId("settings-group-stream");
+    expect(screen.getByTestId("applies-unknown")).toHaveTextContent(
+      "does not report which changes apply at once",
+    );
+    expect(document.querySelector("[data-applies]")).toBeNull();
+    // No tag reads like the planned class as if it were what happens now.
+    expect(row("store.seed.max_bytes")).not.toHaveTextContent(/live/i);
+    fireEvent.click(screen.getByRole("button", { name: "store.seed.max_bytes" }));
+    expect(row("store.seed.max_bytes")).toHaveTextContent(
+      "Appliesnot reported by this engine version",
+    );
+    expect(row("store.seed.max_bytes")).toHaveTextContent("Plannedlive");
   });
 
   it("filters across groups by path, variable and description", async () => {

@@ -4,8 +4,9 @@ import { type ReactNode, useId, useState } from "react";
 import { cn } from "@/lib/utils";
 
 import {
-  type ApplyClass,
+  type Applies,
   displayValue,
+  type PendingChange,
   type PropertySource,
   type SettingRow,
   sourceLabel,
@@ -13,7 +14,7 @@ import {
 } from "./model";
 
 /**
- * One setting: name, value, source and apply class on a line (stacked on narrow cards), with the
+ * One setting: name, value, source and how a change applies on a line (stacked on narrow cards), with the
  * description, default, variable and per-layer values in a disclosure below. The value cell is
  * its own slot (`renderValue`) so an editor can replace it with an input and a pending marker
  * without touching the rest of the row.
@@ -111,25 +112,43 @@ export function SourceBadge({
   );
 }
 
-const APPLY_TITLE: Record<ApplyClass, string> = {
-  live: "Applies while the engine runs",
-  reload: "Applies on an engine reload",
-  restart: "Applies at the next engine start",
+/** The planned class in words, for example "live, new HLS packagers": secondary detail. */
+export function plannedText(row: Pick<SettingRow, "apply" | "applyNote">): string | null {
+  if (!row.apply) return null;
+  if (row.apply === "live") return row.applyNote ? `live, ${row.applyNote}` : "live";
+  if (row.apply === "reload") return row.applyNote ? `reload (${row.applyNote})` : "reload";
+  return "restart";
+}
+
+const APPLIES_LABEL: Record<Applies, string> = {
+  now: "Applies now",
+  restart: "Needs restart",
 };
 
-/** live, reload or restart: a quiet tag, highlighted only for restart. */
-export function ApplyTag({ apply, note }: { apply: ApplyClass; note: string | null }) {
+const APPLIES_TITLE: Record<Applies, string> = {
+  now: "Applies now: a change takes effect when Apply returns",
+  restart: "Needs restart: a change waits for the next engine start",
+};
+
+/**
+ * What a change does on this engine (`meta.applies`): now or restart. Most properties need a
+ * restart, so that tag stays quiet and the few that apply at once stand out. The planned class
+ * is in the title and the expanded row.
+ */
+export function AppliesTag({ applies, planned }: { applies: Applies; planned: string | null }) {
   return (
     <span
-      title={note ? `${APPLY_TITLE[apply]}: ${note}` : APPLY_TITLE[apply]}
-      data-apply={apply}
+      title={planned ? `${APPLIES_TITLE[applies]}. Planned: ${planned}.` : APPLIES_TITLE[applies]}
+      data-applies={applies}
       className={cn(
-        "inline-flex min-w-14 shrink-0 justify-center rounded border border-border px-1 text-[10px] font-medium uppercase leading-4 tracking-wide",
-        apply === "restart" ? "text-warning/90" : "text-muted-foreground",
+        "inline-flex min-w-14 shrink-0 justify-center rounded border px-1 text-[10px] font-medium uppercase leading-4 tracking-wide",
+        applies === "now"
+          ? "border-success/40 text-success"
+          : "border-border text-muted-foreground",
       )}
     >
-      <span className="sr-only">Applies: </span>
-      {apply}
+      <span className="sr-only">{APPLIES_LABEL[applies]}</span>
+      <span aria-hidden>{applies}</span>
     </span>
   );
 }
@@ -143,15 +162,20 @@ function DetailItem({ label, children }: { label: string; children: ReactNode })
   );
 }
 
-function applyText(row: SettingRow): string | null {
-  if (!row.apply) return null;
-  if (row.apply === "live") return row.applyNote ? `live, ${row.applyNote}` : "live";
-  if (row.apply === "reload") return row.applyNote ? `on reload (${row.applyNote})` : "on reload";
-  return "at the next engine start";
+function appliesText(row: SettingRow): string {
+  if (row.applies === "now") return "now, when Apply returns";
+  if (row.applies === "restart") return "at the next engine start";
+  return "not reported by this engine version";
+}
+
+function pendingText(pending: PendingChange): string {
+  return pending.blockedBy.length > 0
+    ? "kept, held until the changes it waits for apply, at the next engine restart"
+    : `kept, runs after an engine ${pending.needs}`;
 }
 
 function RowDetail({ row, id }: { row: SettingRow; id: string }) {
-  const apply = applyText(row);
+  const planned = plannedText(row);
   const effective = row.effectiveLayer;
   return (
     <div id={id} className="flex min-w-0 flex-col gap-2 pb-2.5 pl-6 text-xs">
@@ -172,13 +196,14 @@ function RowDetail({ row, id }: { row: SettingRow; id: string }) {
           <DetailItem label="Default">{row.defaultText}</DetailItem>
         ) : null}
         {row.typeText ? <DetailItem label="Type">{row.typeText}</DetailItem> : null}
-        {apply ? <DetailItem label="Applies">{apply}</DetailItem> : null}
+        {row.property ? <DetailItem label="Applies">{appliesText(row)}</DetailItem> : null}
+        {planned ? <DetailItem label="Planned">{planned}</DetailItem> : null}
         {row.flags.length > 0 ? (
           <DetailItem label="Flags">{row.flags.join(", ")}</DetailItem>
         ) : null}
         {row.pending ? (
           <DetailItem label="Pending">
-            kept, runs after an engine {row.pending.needs}
+            {pendingText(row.pending)}
             {row.pending.unit ? ` (${row.pending.unit} unit)` : ""}
           </DetailItem>
         ) : null}
@@ -309,7 +334,7 @@ export function PropertyRow({
         >
           {renderValue(row)}
         </div>
-        {row.source || row.apply || row.pending ? (
+        {row.source || row.applies || row.pending ? (
           <div
             className={cn(
               "flex shrink-0 items-center justify-end gap-1.5",
@@ -322,7 +347,7 @@ export function PropertyRow({
                 className="rounded-full border border-warning/30 bg-warning/10 px-1.5 text-[11px] leading-4 text-warning"
                 title={
                   row.pending.blockedBy.length > 0
-                    ? `Pending: kept, waits for ${row.pending.blockedBy.join(", ")}`
+                    ? `Pending: held until ${row.pending.blockedBy.join(", ")} apply, at the next engine restart`
                     : `Pending: kept, runs after an engine ${row.pending.needs}`
                 }
               >
@@ -330,7 +355,7 @@ export function PropertyRow({
               </span>
             ) : null}
             {row.source ? <SourceBadge source={row.source} saved={row.saved} /> : null}
-            {row.apply ? <ApplyTag apply={row.apply} note={row.applyNote} /> : null}
+            {row.applies ? <AppliesTag applies={row.applies} planned={plannedText(row)} /> : null}
           </div>
         ) : (
           <span />

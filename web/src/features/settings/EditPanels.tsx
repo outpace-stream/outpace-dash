@@ -15,7 +15,7 @@ import { Notice } from "@/features/ops/components";
 import { cn } from "@/lib/utils";
 
 import { parseInput, shadowSource, skipReason } from "./edit";
-import { displayValue, type PropertiesSnapshot, type Property } from "./model";
+import { displayValue, type PropertiesSnapshot, type Property, reportsApplies } from "./model";
 import type { SettingsEditor } from "./useSettingsEditor";
 
 /**
@@ -56,13 +56,19 @@ function Paths({ paths }: { paths: string[] }) {
 
 /**
  * Pending changes, in words: what keeps them from running, and what a restart does to them.
- * Today every pending change waits for a restart, whatever its apply class.
+ * Today every pending change waits for a restart, whatever its planned class; a change to a
+ * property that applies now is pending only while it is held behind one of them.
  */
-export function pendingExplanation(needsReload: boolean): string {
+export function pendingExplanation(needsReload: boolean, held = false): string {
   return [
     needsReload
       ? "They take effect when the engine reloads or restarts."
       : "They take effect when the engine restarts.",
+    ...(held
+      ? [
+          "A change marked now that is held waits for the pending change it needs, so it applies at that restart too.",
+        ]
+      : []),
     "The dashboard cannot restart or reload the engine.",
     "A restart drops values set through the API unless they are saved to the config file, and a value from the environment or --set wins over the file after the restart.",
   ].join(" ");
@@ -76,7 +82,28 @@ export function PendingNotice({ snapshot }: { snapshot: PropertiesSnapshot }) {
     <Notice tone="warn">
       <span data-testid="pending-notice">
         {total === 1 ? "1 change is" : `${total} changes are`} kept but not running yet (marked{" "}
-        <em>pending</em>). {pendingExplanation(reload.length > 0)}
+        <em>pending</em>).{" "}
+        {pendingExplanation(
+          reload.length > 0,
+          snapshot.properties.some((property) => (property.pending?.blockedBy.length ?? 0) > 0),
+        )}
+      </span>
+    </Notice>
+  );
+}
+
+/**
+ * An engine from before `meta.applies` does not say which changes apply at once, so the rows
+ * carry no now or restart tag; say why, and where the planned class is.
+ */
+export function AppliesUnknownNotice({ snapshot }: { snapshot: PropertiesSnapshot }) {
+  if (snapshot.properties.length === 0 || reportsApplies(snapshot)) return null;
+  return (
+    <Notice>
+      <span data-testid="applies-unknown">
+        This engine version does not report which changes apply at once and which need a restart.
+        After Apply, the answer lists which changes are running and which are pending. Expand a row
+        to see its planned class.
       </span>
     </Notice>
   );
@@ -209,26 +236,34 @@ export function ApplyResultNotice({ editor }: { editor: SettingsEditor }) {
     case "applied": {
       const { applied, pending, unchanged } = result.outcome;
       const held = pending.filter((entry) => entry.blockedBy.length > 0);
+      const restart = pending.filter((entry) => entry.blockedBy.length === 0);
+      const changed = applied.length + pending.length;
       return (
         <ResultFrame tone="info" onDismiss={editor.dismissApplyResult} testId="apply-result">
           <p>
-            Changes applied
+            {changed === 0
+              ? "Nothing changed"
+              : applied.length === 0
+                ? "Changes kept, none running yet"
+                : pending.length === 0
+                  ? "Changes applied"
+                  : "Changes kept, some running now"}
             {result.outcome.revision !== null ? ` (revision ${result.outcome.revision})` : ""}.
           </p>
           {applied.length > 0 ? (
             <p>
-              Running now: <Paths paths={applied.map((entry) => entry.path)} />.
+              Applied now, running: <Paths paths={applied.map((entry) => entry.path)} />.
             </p>
           ) : null}
-          {pending.length > 0 ? (
+          {restart.length > 0 ? (
             <p>
-              Kept, not running yet (pending): <Paths paths={pending.map((entry) => entry.path)} />.
+              Needs restart, kept as pending: <Paths paths={restart.map((entry) => entry.path)} />.
             </p>
           ) : null}
           {held.map((entry) => (
             <p key={entry.path}>
-              <code className="font-mono text-xs">{entry.path}</code> waits for{" "}
-              <Paths paths={entry.blockedBy} />.
+              Held, pending: <code className="font-mono text-xs">{entry.path}</code> waits for{" "}
+              <Paths paths={entry.blockedBy} />, so it applies at the next restart.
             </p>
           ))}
           {unchanged.length > 0 ? (

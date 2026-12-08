@@ -5,6 +5,8 @@ import { mockAnswer } from "@/mock/answer";
 import { mockProperties, resetMockProperties } from "@/mock/properties";
 import { renderApp, stubApi } from "@/test/render";
 
+import { pendingExplanation } from "./EditPanels";
+
 afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -53,7 +55,7 @@ describe("Settings editor", () => {
     expect(new Headers(call?.[1]?.headers).get("Content-Type")).toBe("application/json");
 
     expect(screen.getByTestId("apply-result")).toHaveTextContent(
-      "Running now: engine.max_sessions, cast.enabled",
+      "Changes applied (revision 4).Applied now, running: engine.max_sessions, cast.enabled.",
     );
     expect(screen.queryByTestId("review-bar")).toBeNull();
     await waitFor(() =>
@@ -81,11 +83,13 @@ describe("Settings editor", () => {
     fireEvent.change(await edit("http.bind"), { target: { value: "0.0.0.0:7000" } });
     await apply();
     const result = await screen.findByTestId("apply-result");
-    expect(result).toHaveTextContent("Kept, not running yet (pending): http.bind");
+    expect(result).toHaveTextContent("Changes kept, none running yet (revision 4).");
+    expect(result).toHaveTextContent("Needs restart, kept as pending: http.bind.");
     await waitFor(() =>
       expect(row("http.bind").querySelector("[data-pending]")).toHaveTextContent("pending"),
     );
-    expect(screen.getByTestId("pending-notice")).toHaveTextContent("1 change is kept");
+    // The seeded store.seed.ttl_secs is pending too.
+    expect(screen.getByTestId("pending-notice")).toHaveTextContent("2 changes are kept");
     expect(screen.getByTestId("pending-notice")).toHaveTextContent(
       "A restart drops values set through the API unless they are saved to the config file",
     );
@@ -94,6 +98,39 @@ describe("Settings editor", () => {
     expect(row("http.bind")).toHaveTextContent("kept, runs after an engine restart");
     // The engine still runs the image default until the restart.
     expect(row("http.bind")).toHaveTextContent("Running0.0.0.0:6878");
+  });
+
+  it("lists a held change apart from the ones that need a restart", async () => {
+    stubApi({
+      engine: (method, url) =>
+        method === "PATCH" && url === "/e/home/properties"
+          ? Response.json({
+              revision: 4,
+              applied: [],
+              pending: [
+                { path: "http.bind", needs: "restart", apply: "reload", unit: "http" },
+                {
+                  path: "cast.enabled",
+                  needs: "restart",
+                  apply: "live",
+                  effect: "now",
+                  blocked_by: ["http.bind"],
+                },
+              ],
+              unchanged: [],
+            })
+          : undefined,
+    });
+    renderApp("/settings?engine=home");
+    fireEvent.change(await edit("http.bind"), { target: { value: "0.0.0.0:7000" } });
+    await apply();
+    const result = await screen.findByTestId("apply-result");
+    expect(result).toHaveTextContent("Changes kept, none running yet (revision 4).");
+    expect(result).toHaveTextContent("Needs restart, kept as pending: http.bind.");
+    expect(result).not.toHaveTextContent("pending: http.bind, cast.enabled");
+    expect(result).toHaveTextContent(
+      "Held, pending: cast.enabled waits for http.bind, so it applies at the next restart.",
+    );
   });
 
   it("validates on the client and blocks Apply", async () => {
@@ -360,5 +397,13 @@ describe("Settings editor", () => {
     expect(screen.queryByRole("button", { name: /Save to config file/ })).toBeNull();
     // Editing still works.
     expect(screen.getByRole("button", { name: "Edit cast.enabled" })).toBeInTheDocument();
+  });
+});
+
+describe("pendingExplanation", () => {
+  it("mentions held changes only when one is held", () => {
+    expect(pendingExplanation(false)).toMatch(/^They take effect when the engine restarts\./);
+    expect(pendingExplanation(false)).not.toMatch(/held/);
+    expect(pendingExplanation(false, true)).toMatch(/A change marked now that is held waits/);
   });
 });

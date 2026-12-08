@@ -35,8 +35,26 @@ async function expectNoHorizontalOverflow(page: Page) {
   expect(result.scrollWidth).toBeLessThanOrEqual(result.width);
 }
 
+/** On tablets and desktops the main area scrolls, never the document. */
+async function expectDocumentDoesNotScroll(page: Page) {
+  const { scrollHeight, height } = await page.evaluate(() => ({
+    scrollHeight: document.documentElement.scrollHeight,
+    height: window.innerHeight,
+  }));
+  expect(scrollHeight).toBeLessThanOrEqual(height);
+}
+
+/** Drops `meta.applies`, as an engine from before it answers. */
+function withoutApplies(body: unknown) {
+  const copy = structuredClone(body) as ReturnType<typeof mockProperties>;
+  for (const property of Object.values(copy.properties)) {
+    delete (property.meta as { applies?: string }).applies;
+  }
+  return copy;
+}
+
 /** Answers `/e/home/properties*` from this process's copy of the mock engine. */
-async function routeProperties(page: Page) {
+async function routeProperties(page: Page, { applies = true } = {}) {
   resetMockProperties();
   const sent: unknown[] = [];
   await page.route("**/e/home/properties**", async (route) => {
@@ -46,7 +64,8 @@ async function routeProperties(page: Page) {
     if (request.method() === "PATCH") sent.push(JSON.parse(body ?? "{}"));
     const answer = mockAnswer(request.method(), `${url.pathname}${url.search}`, body);
     if (!answer) return route.fulfill({ status: 404, body: "Not Found" });
-    await route.fulfill({ status: answer.status, json: answer.body });
+    const json = applies || request.method() !== "GET" ? answer.body : withoutApplies(answer.body);
+    await route.fulfill({ status: answer.status, json });
   });
   return sent;
 }
@@ -92,6 +111,53 @@ for (const viewport of viewports) {
       expect(sent).toHaveLength(2);
       expect(sent[1]).toMatchObject({ if_revision: 3 });
       await expectNoHorizontalOverflow(page);
+    });
+
+    test("tags say whether a change applies now or needs a restart", async ({ page }) => {
+      await routeProperties(page);
+      await page.goto("/settings?engine=home");
+      const seed = page.locator('[data-property="store.seed.max_bytes"] [data-applies]');
+      await expect(seed).toHaveAttribute("data-applies", "restart");
+      await expect(seed).toHaveAttribute("title", /^Needs restart.*Planned: live/);
+      await expect(
+        page.locator('[data-property="engine.max_sessions"] [data-applies]'),
+      ).toHaveAttribute("data-applies", "now");
+      await expect(page.locator('[data-applies="now"]')).toHaveCount(11);
+      await expect(page.getByTestId("applies-unknown")).toHaveCount(0);
+      await page.getByRole("button", { name: "store.seed.max_bytes", exact: true }).click();
+      await expect(page.locator('[data-property="store.seed.max_bytes"]')).toContainText(
+        "at the next engine start",
+      );
+      await expectNoHorizontalOverflow(page);
+      if (viewport.width >= 768) await expectDocumentDoesNotScroll(page);
+
+      // A planned-live property that needs a restart: Apply and the row agree.
+      await page.getByRole("button", { name: "Edit store.seed.max_bytes" }).click();
+      await page.getByLabel("New value for store.seed.max_bytes").fill("1");
+      await page.getByTestId("review-bar").getByRole("button", { name: "Apply" }).click();
+      await expect(page.getByTestId("apply-result")).toContainText(
+        "Needs restart, kept as pending: store.seed.max_bytes",
+      );
+      await expect(
+        page.locator('[data-property="store.seed.max_bytes"] [data-pending]'),
+      ).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      if (viewport.width >= 768) await expectDocumentDoesNotScroll(page);
+    });
+
+    test("an engine without applies shows no now or restart tags", async ({ page }) => {
+      await routeProperties(page, { applies: false });
+      await page.goto("/settings?engine=home");
+      await expect(page.getByTestId("applies-unknown")).toBeVisible();
+      await expect(page.locator("[data-property]").first()).toBeVisible();
+      await expect(page.locator("[data-applies]")).toHaveCount(0);
+      const seed = page.locator('[data-property="store.seed.max_bytes"]');
+      await expect(seed).not.toContainText(/live/i);
+      await page.getByRole("button", { name: "store.seed.max_bytes", exact: true }).click();
+      await expect(seed).toContainText("not reported by this engine version");
+      await expect(seed).toContainText("live");
+      await expectNoHorizontalOverflow(page);
+      if (viewport.width >= 768) await expectDocumentDoesNotScroll(page);
     });
 
     test("a revision conflict lists what changed and fits", async ({ page }) => {
