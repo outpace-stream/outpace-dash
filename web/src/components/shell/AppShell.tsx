@@ -77,11 +77,13 @@ function ShellLayout() {
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:min-h-0 md:pb-0">
         <PhoneTopBar />
-        {/* On tablets and desktops the main area, not the window, is the page's scroll container. */}
+        {/* On tablets and desktops the main area, not the window, is the page's scroll container.
+            `relative` makes it the containing block of absolutely positioned descendants (such as
+            `sr-only` labels), so it clips them instead of letting them stretch the document. */}
         <main
           id="main"
           tabIndex={-1}
-          className="flex min-w-0 flex-1 flex-col p-4 outline-none md:min-h-0 md:overflow-y-auto md:[scrollbar-gutter:stable] md:px-6 md:py-5"
+          className="relative flex min-w-0 flex-1 flex-col p-4 outline-none md:min-h-0 md:overflow-y-auto md:[scrollbar-gutter:stable] md:px-6 md:py-5"
         >
           <ConfigBanner />
           <Outlet />

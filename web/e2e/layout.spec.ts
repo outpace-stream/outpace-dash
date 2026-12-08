@@ -45,6 +45,19 @@ async function expectNoHorizontalOverflow(page: Page) {
   expect(result.scrollWidth).toBeLessThanOrEqual(result.width);
 }
 
+/**
+ * On tablets and desktops the main area is the scroll container, so the document itself must
+ * never be taller than the window. An absolutely positioned element (an `sr-only` label) whose
+ * containing block is the page escapes the main area's clipping and would make it scroll.
+ */
+async function expectDocumentDoesNotScroll(page: Page) {
+  const { scrollHeight, height } = await page.evaluate(() => ({
+    scrollHeight: document.documentElement.scrollHeight,
+    height: window.innerHeight,
+  }));
+  expect(scrollHeight).toBeLessThanOrEqual(height);
+}
+
 for (const viewport of viewports) {
   test.describe(`${viewport.name} ${viewport.width}px`, () => {
     test.use({ viewport: { width: viewport.width, height: viewport.height } });
@@ -57,6 +70,7 @@ for (const viewport of viewports) {
           page.getByRole("button", { name: /^Engine: Home server,/ }).filter({ visible: true }),
         ).toBeVisible();
         await expectNoHorizontalOverflow(page);
+        if (viewport.name === "desktop") await expectDocumentDoesNotScroll(page);
       });
     }
 
