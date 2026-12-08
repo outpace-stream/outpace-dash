@@ -17,9 +17,9 @@ export type SectionGroup = "watch" | "broadcast" | "system";
 
 /** Navigation groups, in display order. */
 export const sectionGroups: { id: SectionGroup; label: string }[] = [
+  { id: "system", label: "System" },
   { id: "watch", label: "Watch" },
   { id: "broadcast", label: "Broadcast & seed" },
-  { id: "system", label: "System" },
 ];
 
 /** A `GET /engine` feature flag that turns a section off, and how to turn it on. */
@@ -43,15 +43,32 @@ export interface Section {
   phoneTab?: boolean;
 }
 
+/** Every section, in navigation order: System, then Watch, then Broadcast & seed. */
 export const sections: Section[] = [
   {
     path: "/overview",
-    group: "watch",
+    group: "system",
     label: "Overview",
     icon: Activity,
     description:
       "Traffic totals and everything active on the selected engine: played streams and broadcasts.",
     phoneTab: true,
+  },
+  {
+    path: "/engine",
+    group: "system",
+    label: "Engine",
+    icon: Cpu,
+    description:
+      "Health, sessions, network policy, listeners, NAT and port mapping, DHT, memory and features.",
+  },
+  {
+    path: "/settings",
+    group: "system",
+    label: "Settings",
+    icon: Settings,
+    description:
+      "The selected engine's properties, where each value comes from and when it applies, and the dashboard's engines.",
   },
   {
     path: "/play",
@@ -71,24 +88,6 @@ export const sections: Section[] = [
     phoneTab: true,
   },
   {
-    path: "/broadcasts",
-    group: "broadcast",
-    feature: { key: "broadcasts", hint: "broadcasting is off" },
-    label: "Broadcasts",
-    shortLabel: "Broadcast",
-    icon: Radio,
-    description: "Create broadcasts, set pull sources and show RTMP and SRT ingest URLs.",
-    phoneTab: true,
-  },
-  {
-    path: "/support",
-    group: "broadcast",
-    feature: { key: "support_sources", hint: "set OUTPACE_SUPPORT_SOURCES to declare some" },
-    label: "Support sources",
-    icon: Waves,
-    description: "List, start and stop support sources.",
-  },
-  {
     path: "/cast",
     group: "watch",
     feature: { key: "cast", hint: "set OUTPACE_ENABLE_CAST=1" },
@@ -105,19 +104,21 @@ export const sections: Section[] = [
     description: "Origin HLS status and stop.",
   },
   {
-    path: "/engine",
-    group: "system",
-    label: "Engine",
-    icon: Cpu,
-    description:
-      "Health, sessions, network policy, listeners, NAT and port mapping, DHT, memory and features.",
+    path: "/broadcasts",
+    group: "broadcast",
+    feature: { key: "broadcasts", hint: "broadcasting is off" },
+    label: "Broadcasts",
+    shortLabel: "Broadcast",
+    icon: Radio,
+    description: "Create broadcasts, set pull sources and show RTMP and SRT ingest URLs.",
+    phoneTab: true,
   },
   {
-    path: "/settings",
-    group: "system",
-    label: "Settings",
-    icon: Settings,
-    description:
-      "The selected engine's properties, where each value comes from and when it applies, and the dashboard's engines.",
+    path: "/support",
+    group: "broadcast",
+    feature: { key: "support_sources", hint: "set OUTPACE_SUPPORT_SOURCES to declare some" },
+    label: "Support sources",
+    icon: Waves,
+    description: "List, start and stop support sources.",
   },
 ];

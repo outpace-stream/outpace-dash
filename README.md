@@ -499,10 +499,15 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
 
 ## Using the dashboard
 
-- **Sections:** grouped as **Watch** (Overview, Play, Search, Cast devices, Origin HLS),
-  **Broadcast & seed** (Broadcasts, Support sources) and **System** (Engine, Settings). On a
-  phone, Overview, Play, Search and Broadcast are in the bottom tab bar and the rest are under
-  More, in the same groups.
+- **Sections:** grouped as **System** (Overview, Engine, Settings), **Watch** (Play, Search,
+  Cast devices, Origin HLS) and **Broadcast & seed** (Broadcasts, Support sources), in that
+  order. Opening the dashboard (`/`) lands on Overview. On a phone, Overview, Play, Search and
+  Broadcast are in the bottom tab bar and the rest are under More, in the same groups.
+- **Collapsible sidebar:** on tablets and desktops, the **Collapse** button at the bottom of the
+  sidebar shrinks it to an icon rail and **Expand sidebar** brings it back. In the rail, labels
+  show as tooltips (and stay the entries' accessible names), the status dots open the full status
+  lines, and the engine switcher, theme and Now playing entry stay one click away. The choice is
+  remembered per browser.
   While a stream plays in the browser, a **Now playing** entry with its name (truncated; the full
   name and id on hover) sits at the bottom of the sidebar, above the server status, and at the
   top of the More sheet on a phone. It opens the stream's own page, `/watch`, and goes away when

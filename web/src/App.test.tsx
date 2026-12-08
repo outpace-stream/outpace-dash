@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SCOPE_KEY } from "@/lib/scope";
+import { SIDEBAR_KEY } from "@/lib/sidebar";
 import { THEME_KEY } from "@/lib/theme";
 import { mockEnginesLong } from "@/mock/engines";
 import { renderApp, stubApi } from "@/test/render";
@@ -191,17 +192,44 @@ describe("App shell", () => {
     expect(router.state.location.search).toEqual({});
   });
 
-  it("groups the sections into Watch, Broadcast & seed and System", async () => {
+  it("groups the sections into System, Watch and Broadcast & seed, in that order", async () => {
     stubApi();
     renderApp("/overview?engine=home");
     const nav = await screen.findByRole("navigation", { name: "Sections" });
+    const lists = within(nav).getAllByRole("list");
+    expect(lists.map((list) => list.getAttribute("aria-labelledby"))).toEqual([
+      "nav-sections-system",
+      "nav-sections-watch",
+      "nav-sections-broadcast",
+    ]);
     const group = (name: string) =>
       within(within(nav).getByRole("list", { name }))
         .getAllByRole("listitem")
         .map((item) => item.textContent);
-    expect(group("Watch")).toEqual(["Overview", "Play", "Search", "Cast devices", "Origin HLS"]);
+    expect(group("System")).toEqual(["Overview", "Engine", "Settings"]);
+    expect(group("Watch")).toEqual(["Play", "Search", "Cast devices", "Origin HLS"]);
     expect(group("Broadcast & seed")).toEqual(["Broadcasts", "Support sources"]);
-    expect(group("System")).toEqual(["Engine", "Settings"]);
+  });
+
+  it("collapses the sidebar to an icon rail, keeps the names and remembers it", async () => {
+    stubApi();
+    const view = renderApp("/overview?engine=home");
+    const toggle = await screen.findByRole("button", { name: "Collapse sidebar" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(toggle);
+    const expand = screen.getByRole("button", { name: "Expand sidebar" });
+    expect(expand).toHaveAttribute("aria-expanded", "false");
+    expect(window.localStorage.getItem(SIDEBAR_KEY)).toBe("collapsed");
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    expect(within(nav).getByRole("link", { name: "Overview" })).toBeInTheDocument();
+    expect(within(nav).getByRole("list", { name: "System" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Theme: / })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Engine: Home server,/ }).length).toBeGreaterThan(
+      0,
+    );
+    view.unmount();
+    renderApp("/overview?engine=home");
+    expect(await screen.findByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
   });
 
   it("disables sections the selected engine reports off, and only those", async () => {
