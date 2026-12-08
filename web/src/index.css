@@ -118,3 +118,16 @@
     @apply bg-background text-foreground antialiased;
   }
 }
+
+/*
+ * The docked player: the stage is a size container in the page's free area, and the frame inside
+ * it is the largest box of the video's ratio (`--player-ratio`, set by the player host) that fits.
+ */
+@utility player-stage {
+  container-type: size;
+}
+
+@utility player-fit {
+  aspect-ratio: var(--player-ratio, 16 / 9);
+  width: min(100cqw, calc(100cqh * var(--player-ratio, 16 / 9)));
+}

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { PlayerSlot, usePlayer } from "@/components/player/PlayerProvider";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Notice } from "@/features/ops/components";
 import { useEngines } from "@/lib/engines";
 import { streamFullName, streamLabel } from "@/lib/play/label";
@@ -102,25 +102,9 @@ export function WatchPage() {
   const label = current ? streamLabel(current, heading) : null;
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <div className="min-w-0 shrink-0">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          Now playing
-        </p>
-        <h1
-          className="truncate text-xl font-semibold tracking-tight"
-          title={current ? streamFullName(current, heading) : undefined}
-          data-testid="watch-title"
-        >
-          {label ?? "Nothing playing"}
-        </h1>
-        {current ? (
-          <p className="truncate text-sm text-muted-foreground">
-            In this browser, from {current.engine.name}
-          </p>
-        ) : null}
-      </div>
-
+    // From `md` the main area has a bounded height: the page fills it and the docked player
+    // takes all of it but its one title line and the stats strip.
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
       {linkProblem ? (
         <Notice tone="bad" role="alert">
           {linkProblem}
@@ -132,21 +116,32 @@ export function WatchPage() {
           data-testid="stream-popped-out"
           className="flex min-w-0 flex-col items-start gap-2 rounded-xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between"
         >
-          <p className="min-w-0 break-words text-sm text-muted-foreground">
-            {label} is playing in the pop-up player.
-          </p>
+          <div className="w-full min-w-0 sm:w-auto sm:flex-1">
+            <h1
+              className="truncate text-base font-semibold tracking-tight"
+              title={streamFullName(current, heading)}
+              data-testid="watch-title"
+            >
+              {label}
+            </h1>
+            <p className="min-w-0 break-words text-sm text-muted-foreground">
+              Playing in the pop-up player.
+            </p>
+          </div>
           <Button type="button" size="sm" variant="outline" onClick={dock}>
             <Maximize2 aria-hidden />
             Show it here
           </Button>
         </div>
       ) : null}
-      {current ? <PlayerSlot /> : null}
+      {current ? <PlayerSlot className="flex min-h-0 flex-1 flex-col" /> : null}
 
       {!current ? (
         <Card>
           <CardHeader>
-            <CardTitle>Nothing is playing in the browser</CardTitle>
+            <h1 data-slot="card-title" className="font-semibold leading-none">
+              Nothing is playing in the browser
+            </h1>
             <CardDescription>
               Watch a stream from Play, Search or Streams and it shows here.
             </CardDescription>
