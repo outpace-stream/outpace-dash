@@ -84,7 +84,7 @@ for (const viewport of viewports) {
         expect(box).toEqual({ x: 0, y: 0, width: viewport.width, height: viewport.height });
       }
       await expectNoHorizontalOverflow(page);
-      await player.getByRole("button", { name: "Close player" }).click();
+      await player.getByRole("button", { name: "Stop playback" }).click();
       await expect(player).toBeHidden();
     });
 
@@ -237,9 +237,7 @@ for (const viewport of viewports) {
       await expect(popup).toBeHidden();
     });
 
-    test("Pop out on Now playing leaves a way back, and Close returns to Play", async ({
-      page,
-    }) => {
+    test("Pop out on Now playing leaves a way back, and Stop returns to Play", async ({ page }) => {
       await page.goto("/play?engine=home");
       await streamInput(page).fill(ID);
       await formButton(page, "Watch in browser").click();
@@ -252,7 +250,7 @@ for (const viewport of viewports) {
       await placeholder.getByRole("button", { name: "Show it here" }).click();
       await expect(page.getByTestId("player-slot").getByTestId("player")).toBeVisible();
       await expect(placeholder).toBeHidden();
-      await page.getByRole("button", { name: "Close player" }).click();
+      await page.getByRole("button", { name: "Stop playback" }).click();
       await expect(page.getByTestId("player")).toBeHidden();
       await expect(page).toHaveURL(/\/play\?engine=home$/);
       await expect(streamInput(page)).toBeVisible();

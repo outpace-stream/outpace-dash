@@ -87,6 +87,87 @@ for (const viewport of viewports) {
   });
 }
 
+// Synthetic placeholder id only (see AGENTS.md, identifier hygiene).
+const WATCH_ID = "0123456789abcdef0123456789abcdef01234567";
+
+test.describe("now playing with a stream", () => {
+  const sizes = [
+    { width: 360, height: 760 },
+    { width: 700, height: 900 },
+    { width: 1280, height: 800 },
+    { width: 2000, height: 1021 },
+  ];
+  for (const size of sizes) {
+    test(`${size.width}px: one title, the video fills the free area, stats fit`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(size);
+      await page.goto(`/watch?engine=home&network=ace&id=cid:${WATCH_ID}`);
+      const player = page.getByTestId("player");
+      await expect(player).toBeVisible();
+      // The title shows once: the player's one line, the only level-1 heading.
+      await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+      await expect(page.getByTestId("watch-title")).toHaveText(/^Synthetic /);
+      const stats = page.getByRole("region", { name: "Stream stats" });
+      await expect(stats.getByText("Peers", { exact: true })).toBeVisible();
+      await expect(stats.getByText("Behind live", { exact: true })).toBeVisible();
+      // Stop stops playback here; the engine-wide kill stays in the pop-up's own button.
+      await expect(player.getByRole("button", { name: "Stop playback" })).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+
+      // The frame is the largest box of the video's ratio in the stage: it touches the stage
+      // on two sides, so it is never boxed in on all four.
+      const fit = await page.evaluate(() => {
+        const frame = document.querySelector<HTMLElement>("[data-testid=player] .player-fit");
+        const stage = frame?.parentElement;
+        if (!frame || !stage) return null;
+        const f = frame.getBoundingClientRect();
+        const s = stage.getBoundingClientRect();
+        return { fw: f.width, fh: f.height, sw: s.width, sh: s.height };
+      });
+      expect(fit).not.toBeNull();
+      if (!fit) return;
+      expect(fit.fw).toBeGreaterThan(0);
+      expect(fit.fh).toBeGreaterThan(0);
+      const fills = Math.abs(fit.fw - fit.sw) <= 1 || Math.abs(fit.fh - fit.sh) <= 1;
+      expect(fills).toBe(true);
+      expect(Math.abs(fit.fw / fit.fh - 16 / 9)).toBeLessThan(0.02);
+
+      if (size.width >= 768) {
+        await expectDocumentDoesNotScroll(page);
+        // The stats strip stays on screen under the video.
+        const box = await stats.boundingBox();
+        expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(size.height);
+      }
+      if (size.width < 640) {
+        // Full screen on a phone, with the stats inside it.
+        expect(await player.boundingBox()).toEqual({ x: 0, y: 0, ...size });
+        await expect(stats).toBeInViewport();
+      }
+    });
+  }
+
+  test("now playing screenshots", async ({ page }) => {
+    test.skip(!process.env.SCREENSHOTS, "set SCREENSHOTS=1 to capture PR screenshots");
+    const dir = "test-results/screenshots";
+    for (const theme of ["dark", "light"]) {
+      await page.addInitScript((value) => {
+        localStorage.setItem("outpace-dash:theme", value);
+      }, theme);
+      for (const size of sizes) {
+        await page.setViewportSize(size);
+        await page.goto(`/watch?engine=home&network=ace&id=cid:${WATCH_ID}`);
+        // The synthetic stream reaches "playing" after about 4.5 s.
+        await expect(
+          page.getByRole("region", { name: "Stream stats" }).getByText("Playing"),
+        ).toBeVisible({ timeout: 10_000 });
+        await page.screenshot({ path: `${dir}/watch-${size.width}-${theme}.png` });
+        await page.getByTestId("player").getByRole("button", { name: "Stop playback" }).click();
+      }
+    }
+  });
+});
+
 test.describe("peers tab", () => {
   /** The table's own scroll container is a last resort: at desktop widths it must not scroll. */
   async function expectTableFits(page: Page) {

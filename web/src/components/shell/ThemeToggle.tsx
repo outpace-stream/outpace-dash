@@ -1,5 +1,6 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 
+import { RailTooltip } from "@/components/shell/RailTooltip";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -26,19 +27,21 @@ function optionFor(choice: ThemeChoice) {
   return themeOptions.find((option) => option.value === choice) ?? themeOptions[0];
 }
 
-/** Icon button with a menu, for the desktop sidebar. */
-export function ThemeMenu() {
+/** Icon button with a menu, for the desktop sidebar (`rail`: the collapsed icon rail). */
+export function ThemeMenu({ rail = false }: { rail?: boolean }) {
   const { choice, setChoice } = useTheme();
   const current = optionFor(choice);
   const Icon = current?.icon ?? Moon;
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={`Theme: ${current?.label}. Change theme`}>
-          <Icon aria-hidden />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" side="top">
+      <RailTooltip show={rail} label={`Theme: ${current?.label}`}>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" aria-label={`Theme: ${current?.label}. Change theme`}>
+            <Icon aria-hidden />
+          </Button>
+        </DropdownMenuTrigger>
+      </RailTooltip>
+      <DropdownMenuContent align="end" side={rail ? "right" : "top"}>
         <DropdownMenuLabel className="text-xs text-muted-foreground">Theme</DropdownMenuLabel>
         <DropdownMenuRadioGroup
           value={choice}

@@ -1,7 +1,7 @@
 import type Hls from "hls.js";
 import type { BufferCodecsData, ErrorData, HlsConfig } from "hls.js";
-import { LoaderCircle, PictureInPicture2, RotateCcw, Router, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { CircleStop, LoaderCircle, PictureInPicture2, RotateCcw, Router } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import { CopyButton } from "@/components/player/CopyButton";
 import { PlaybackFallback } from "@/components/player/PlaybackFallback";
@@ -179,6 +179,7 @@ export interface PlayerProps {
   selector: string;
   /** Shown above the video; the stream's title from its status when known. */
   title?: string;
+  /** Stops playback in this browser (the inline header's Stop); the engine keeps the stream. */
   onClose?: () => void;
   /**
    * Where focus goes when the phone overlay closes and the control that opened it is gone (the
@@ -198,6 +199,8 @@ export interface PlayerProps {
   onVideo?: (video: HTMLVideoElement | null) => void;
   /** Receives the heading shown for the stream (its status title once known). */
   onHeading?: (heading: string) => void;
+  /** Shown under the video in the inline variant (the docked player's stream stats). */
+  footer?: ReactNode;
   className?: string;
 }
 
@@ -219,6 +222,7 @@ export function Player({
   onPopOut,
   onVideo,
   onHeading,
+  footer,
   className,
 }: PlayerProps) {
   const popup = variant === "popup";
@@ -539,19 +543,27 @@ export function Player({
             view.state === "fallback" || view.state === "direct-blocked"
             ? "max-h-[min(20rem,calc(100dvh-12rem))]"
             : null
-          : phoneFullscreen
-            ? "fixed inset-0 z-50 h-dvh sm:static sm:z-auto sm:h-auto sm:rounded-xl sm:border"
-            : "rounded-xl border",
+          : // Inline there is no card around it: the video fills the page's free area (from
+            // `md`, where the main area has a bounded height), under one compact title line.
+            phoneFullscreen
+            ? "fixed inset-0 z-50 h-dvh bg-background sm:static sm:z-auto sm:h-auto sm:bg-transparent md:min-h-0 md:flex-1"
+            : "min-h-0 flex-1 bg-transparent",
         className,
       )}
     >
       {/* The pop-up brings its own header. The video below keeps its place either way. */}
       {popup ? null : (
-        <div className="flex min-w-0 items-center gap-2 border-b px-3 py-2">
-          <p className="min-w-0 flex-1 truncate text-sm font-medium" title={heading}>
+        <div className="flex min-w-0 shrink-0 items-center gap-2 px-3 py-1.5 sm:px-0 sm:pt-0">
+          <h1
+            className="min-w-0 truncate text-base font-semibold tracking-tight"
+            title={heading}
+            data-testid="watch-title"
+          >
             {heading}
-          </p>
-          <span className="shrink-0 text-xs text-muted-foreground">{engine.name}</span>
+          </h1>
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+            {engine.name}
+          </span>
           {direct ? (
             <span
               data-testid="direct-video"
@@ -577,74 +589,83 @@ export function Player({
           {onClose ? (
             <Button
               type="button"
-              size="icon"
-              variant="ghost"
+              size="sm"
+              variant="outline"
               ref={closeRef}
-              aria-label="Close player"
+              aria-label="Stop playback"
+              title="Stop playing in this browser. The stream keeps running on the engine."
               onClick={onClose}
             >
-              <X aria-hidden />
+              <CircleStop aria-hidden />
+              Stop
             </Button>
           ) : null}
         </div>
       )}
+      {/* Inline, the stage takes the free area and the frame inside it is the largest box of the
+          video's ratio that fits (`player-fit`), so there are no black bars around the picture. It
+          lines up with the title (centred in the phone's full-screen player). From `sm` the stage
+          is the full width at the video's ratio, and from `md` it shrinks to the free height, so
+          the stats strip always sits right under the video. */}
       <div
         className={cn(
-          "relative min-h-0 bg-black",
           view.state === "fallback" || view.state === "direct-blocked"
             ? "hidden"
             : popup
-              ? "aspect-[var(--player-ratio,16/9)]"
+              ? "relative min-h-0 bg-black aspect-[var(--player-ratio,16/9)]"
               : phoneFullscreen
-                ? "flex-1 sm:aspect-video sm:max-h-[70dvh] sm:flex-none"
-                : "aspect-video max-h-[70dvh]",
+                ? "player-stage flex min-h-0 flex-1 items-center justify-center sm:flex-none sm:aspect-[var(--player-ratio,16/9)] md:shrink md:items-start md:justify-start"
+                : "player-stage flex min-h-0 shrink aspect-[var(--player-ratio,16/9)] items-start justify-start",
         )}
       >
-        {/* biome-ignore lint/a11y/useMediaCaption: live streams carry no caption track */}
-        <video
-          ref={videoRef}
-          // The browser's own spinner would sit on top of the start phase, so controls appear
-          // once media plays.
-          controls={view.state === "playing" || view.state === "buffering"}
-          playsInline
-          className="size-full object-contain"
-        />
-        {view.state === "loading" || view.state === "buffering" || view.state === "checking" ? (
-          <div
-            role="status"
-            className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-white"
-          >
-            <LoaderCircle aria-hidden className="size-6 animate-spin" />
-            <span>{loadingText}</span>
-          </div>
-        ) : null}
-        {view.state === "error" ? (
-          <div
-            role="alert"
-            className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 text-center text-sm text-white"
-          >
-            <p className="max-w-md break-words">
-              {view.message}
-              {view.code ? (
-                <span className="block text-xs text-white/70">({view.code})</span>
-              ) : null}
-            </p>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                codecReasonRef.current = null;
-                setNativeRetry(false);
-                setAttempt((n) => n + 1);
-              }}
+        <div className={cn("relative", popup ? "size-full" : "player-fit bg-black")}>
+          {/* biome-ignore lint/a11y/useMediaCaption: live streams carry no caption track */}
+          <video
+            ref={videoRef}
+            // The browser's own spinner would sit on top of the start phase, so controls appear
+            // once media plays.
+            controls={view.state === "playing" || view.state === "buffering"}
+            playsInline
+            className="size-full object-contain"
+          />
+          {view.state === "loading" || view.state === "buffering" || view.state === "checking" ? (
+            <div
+              role="status"
+              className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-white"
             >
-              <RotateCcw aria-hidden />
-              Try again
-            </Button>
-          </div>
-        ) : null}
+              <LoaderCircle aria-hidden className="size-6 animate-spin" />
+              <span>{loadingText}</span>
+            </div>
+          ) : null}
+          {view.state === "error" ? (
+            <div
+              role="alert"
+              className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 text-center text-sm text-white"
+            >
+              <p className="max-w-md break-words">
+                {view.message}
+                {view.code ? (
+                  <span className="block text-xs text-white/70">({view.code})</span>
+                ) : null}
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  codecReasonRef.current = null;
+                  setNativeRetry(false);
+                  setAttempt((n) => n + 1);
+                }}
+              >
+                <RotateCcw aria-hidden />
+                Try again
+              </Button>
+            </div>
+          ) : null}
+        </div>
       </div>
+      {footer && !popup ? footer : null}
       {silent && view.state !== "fallback" ? (
         <div
           role="status"

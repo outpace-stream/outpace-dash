@@ -162,10 +162,14 @@ describe("shared player", () => {
     );
   });
 
-  it("closing the docked player goes back to Play with focus on the stream input", async () => {
-    const { router, hls } = await playInline();
-    fireEvent.click(screen.getByRole("button", { name: "Close player" }));
+  it("Stop on the docked player goes back to Play with focus on the stream input", async () => {
+    const { router, hls, fetchMock } = await playInline();
+    const stop = screen.getByRole("button", { name: "Stop playback" });
+    expect(stop).toHaveTextContent("Stop");
+    fireEvent.click(stop);
     await waitFor(() => expect(hls.destroyed).toBe(true));
+    // Stop only stops playing here: the engine keeps the stream for other viewers.
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
     await waitFor(() => expect(router.state.location.pathname).toBe("/play"));
     expect(router.state.location.search).toEqual({ engine: "home" });
     await waitFor(() =>
@@ -189,7 +193,7 @@ describe("shared player", () => {
     expect(router.state.location.search).toEqual({ engine: "home" });
     await waitFor(() => expect(screen.getByTestId("player-slot")).toContainElement(video));
 
-    fireEvent.click(screen.getByRole("button", { name: "Close player" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop playback" }));
     await waitFor(() =>
       expect(screen.queryByRole("navigation", { name: "Now playing" })).toBeNull(),
     );

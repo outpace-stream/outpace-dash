@@ -26,6 +26,7 @@ import { createPortal } from "react-dom";
 
 import { Player } from "@/components/player/Player";
 import { usePlayer } from "@/components/player/PlayerProvider";
+import { StreamStats } from "@/components/player/StreamStats";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -148,7 +149,8 @@ export default function PlayerHost() {
   const queryClient = useQueryClient();
   const [container] = useState(() => {
     const element = document.createElement("div");
-    element.className = "min-w-0";
+    // Docked, it fills the slot's height (the pop-up body is a block, where this is inert).
+    element.className = "flex min-h-0 min-w-0 flex-1 flex-col";
     element.dataset.testid = "player-container";
     return element;
   });
@@ -301,6 +303,11 @@ export default function PlayerHost() {
       video.removeEventListener("resize", sync);
     };
   }, [video]);
+
+  // The docked player sizes its frame from the same ratio; the container moves with the player.
+  useLayoutEffect(() => {
+    container.style.setProperty("--player-ratio", String(ratio));
+  }, [container, ratio]);
 
   useEffect(() => {
     if (!video) return;
@@ -518,6 +525,16 @@ export default function PlayerHost() {
           }}
           returnFocus={() => returnFocusRef.current?.() ?? null}
           onVideo={setVideo}
+          // Docked only: nothing polls for it while the player is popped out.
+          footer={
+            popup ? null : (
+              <StreamStats
+                engineId={current.engine.id}
+                network={current.network}
+                selector={current.selector}
+              />
+            )
+          }
           onHeading={(text) => {
             setHeading(text);
             reportHeading(current.token, text);
