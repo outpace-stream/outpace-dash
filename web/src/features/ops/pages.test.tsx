@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockAnswer } from "@/mock/answer";
 import { mockEngines } from "@/mock/engines";
+import { mockGeoip } from "@/mock/geoip";
 import { MOCK_RELAY_TOKEN } from "@/mock/ops";
 import { renderApp } from "@/test/render";
 
@@ -11,6 +12,8 @@ type Call = { method: string; url: string };
 let overrides: Map<string, Response>;
 /** The dashboard's `/api/engines` body. */
 let enginesBody: unknown;
+/** Optional override for `GET /api/geoip`. */
+let geoip: ((url: string) => Response) | undefined;
 
 /** Routes `fetch` through the same mock responses the dev server uses. */
 function stubOpsApi() {
@@ -21,6 +24,9 @@ function stubOpsApi() {
     calls.push({ method, url });
     if (url.startsWith("/healthz")) return Response.json({ status: "ok", version: "0.1.0" });
     if (url.startsWith("/api/engines")) return Response.json(enginesBody);
+    if (url.startsWith("/api/geoip")) {
+      return geoip?.(url) ?? Response.json(mockGeoip(url));
+    }
     const override = overrides.get(`${method} ${url}`);
     if (override) return override.clone();
     const reply = mockAnswer(method, url);
@@ -33,16 +39,18 @@ function stubOpsApi() {
     });
   });
   vi.stubGlobal("fetch", fetchMock);
-  return calls;
+  return { calls, fetchMock };
 }
 
 let calls: Call[];
+let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   localStorage.clear();
   overrides = new Map();
   enginesBody = mockEngines;
-  calls = stubOpsApi();
+  geoip = undefined;
+  ({ calls, fetchMock } = stubOpsApi());
 });
 
 afterEach(() => {
@@ -184,6 +192,33 @@ describe("Engine network and peers", () => {
     const dht = screen.getByTestId("dht-card");
     expect(within(dht).getByText("bootstrap ok")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy peer address" })).toBeInTheDocument();
+  });
+
+  it("flags the observed public IP by country, with the DB-IP credit", async () => {
+    renderApp("/engine?engine=home");
+    const inbound = await screen.findByTestId("inbound-card");
+    expect(await within(inbound).findByRole("img", { name: "Germany" })).toHaveAttribute(
+      "data-country",
+      "DE",
+    );
+    expect(within(inbound).getByText("203.0.113.24")).toBeInTheDocument();
+    expect(within(inbound).getByRole("link", { name: "IP Geolocation by DB-IP" })).toHaveAttribute(
+      "href",
+      "https://db-ip.com",
+    );
+    const lookups = () =>
+      fetchMock.mock.calls.filter(([input]) => String(input).startsWith("/api/geoip"));
+    await waitFor(() => expect(lookups()).toHaveLength(1));
+    expect(decodeURIComponent(String(lookups()[0]?.[0]))).toBe("/api/geoip?ip=203.0.113.24");
+  });
+
+  it("shows no observed-IP flag or credit without a country database", async () => {
+    geoip = () => Response.json({ error: "geoip_unavailable" }, { status: 503 });
+    renderApp("/engine?engine=home");
+    const inbound = await screen.findByTestId("inbound-card");
+    await within(inbound).findByText("203.0.113.24");
+    expect(within(inbound).queryByRole("img", { name: "Germany" })).toBeNull();
+    expect(within(inbound).queryByRole("link", { name: "IP Geolocation by DB-IP" })).toBeNull();
   });
 
   it("degrades on an engine without network status", async () => {
