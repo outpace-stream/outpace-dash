@@ -93,6 +93,9 @@ const ERROR_TEXT: Record<string, string> = {
   host_guard_off: "The engine refuses browser writes while its Host check is off.",
   internal_error: "The engine failed while handling the request.",
   config_file_changed: "The config file changed on disk since the engine read it.",
+  config_file_disabled: "The engine runs without a config file (--no-config), so it cannot save.",
+  config_file_invalid:
+    "The engine refused to save: its config file is not one it could start from.",
   config_write_failed: "The engine could not write its config file. The file is unchanged.",
   config_sync_failed:
     "The config file was written, but the engine could not confirm it reached the disk.",

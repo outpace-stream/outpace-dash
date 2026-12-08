@@ -16,6 +16,7 @@ import {
   parsePatchOutcome,
   parseSaveOutcome,
   shadowSource,
+  skipReason,
 } from "./edit";
 import { type PropertyMeta, parseProperties, propertyRow } from "./model";
 
@@ -210,5 +211,8 @@ describe("answers", () => {
     });
     expect(shadowSource("env:OUTPACE_BIND")).toBe("the environment (OUTPACE_BIND)");
     expect(shadowSource("cli")).toBe("--set on the command line");
+    expect(skipReason("secret_from_image")).toContain("image defaults");
+    expect(skipReason("not_representable")).toContain("cannot hold");
+    expect(skipReason("some_new_reason")).toBe("some new reason");
   });
 });

@@ -407,6 +407,8 @@ export function parseSaveOutcome(body: unknown): SaveOutcome | null {
 const SKIP_REASONS: Record<string, string> = {
   secret_from_env: "a secret from the environment is never written",
   secret_from_cli: "a secret from the command line is never written",
+  secret_from_image: "a secret from the image defaults file is never written",
+  not_representable: "the config file cannot hold this value (an integer above 2^63 - 1)",
 };
 
 export function skipReason(reason: string | null): string {
