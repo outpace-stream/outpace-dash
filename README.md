@@ -719,11 +719,17 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   go. Focus moves to the next row after a removal, and to the list heading after a clear. The list
   updates at once and refetches afterwards; a removal the server refuses comes back with the
   reason shown above the list.
-- **Now playing** (`/watch`): the stream playing in the browser, with its name, its engine and the
-  docked player. Every Watch in browser (Play, its history, Search, the Overview's Play)
-  opens it. Leaving it moves the player into the pop-up; coming back (the Now playing entry, or
-  **Expand**) docks it again. Closing the player here goes back to Play with focus on its stream
-  input. A `/watch?id=...` link opens that stream; one whose engine is not configured, or whose
+- **Now playing** (`/watch`): the stream playing in the browser. One line names the stream and
+  its engine and holds **Pop out** and **Stop**; the video under it takes the rest of the page at
+  its own aspect ratio (full screen on a phone). Under the video a strip shows live stats for this
+  stream: state, peers, download and upload rate, how far it trails the live edge, the piece it
+  plays against the live head, the engine's buffer, upstream reconnects and viewers. The stats come
+  from the event feed when the dashboard server follows the engine, else from the stream's status
+  every 2 seconds, and stop while the browser tab is hidden or the player is popped out. Every
+  Watch in browser (Play, its history, Search, the Overview's Play) opens the page. Leaving it
+  moves the player into the pop-up; coming back (the Now playing entry, or **Expand**) docks it
+  again. **Stop** stops playing in this browser only (the engine keeps the stream for its other
+  viewers) and goes back to Play with focus on its stream input. A `/watch?id=...` link opens that stream; one whose engine is not configured, or whose
   network is invalid, is not opened: the page says why and drops the stream from the URL. With
   nothing playing, the page says so and links to Play. Old `/play?tab=...` and `/play?id=...`
   links are not redirected.

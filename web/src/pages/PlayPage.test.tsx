@@ -201,7 +201,7 @@ describe("Play page", () => {
     expect(within(panel).queryByTestId("managed-hls")).toBeNull();
   });
 
-  it("on a phone, focuses Close, closes on Escape and returns to the stream input", async () => {
+  it("on a phone, focuses Stop, stops on Escape and returns to the stream input", async () => {
     phoneViewport(true);
     stubApi();
     const { router } = renderApp("/play?engine=home");
@@ -211,8 +211,8 @@ describe("Play page", () => {
     fireEvent.click(trigger);
     const player = await screen.findByTestId("player");
     expect(router.state.location.pathname).toBe("/watch");
-    const close = within(player).getByRole("button", { name: "Close player" });
-    await waitFor(() => expect(close).toHaveFocus());
+    const stop = within(player).getByRole("button", { name: "Stop playback" });
+    await waitFor(() => expect(stop).toHaveFocus());
 
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("player")).toBeNull());
