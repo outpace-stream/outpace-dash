@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { mockAnswer } from "@/mock/answer";
 import { mockProperties, resetMockProperties } from "@/mock/properties";
 import { renderApp, stubApi } from "@/test/render";
 
@@ -169,6 +170,38 @@ describe("Settings editor", () => {
       { set: { "engine.max_sessions": 4 }, if_revision: 3 },
       { set: { "engine.max_sessions": 4 }, if_revision: 4 },
     ]);
+  });
+
+  it("keeps an edit made while Apply runs, based on the new revision", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let first = true;
+    const fetchMock = stubApi({
+      engine: (method, url, body) => {
+        if (method !== "PATCH" || !first) return undefined;
+        first = false;
+        // Answer the first write only after the test has edited another row.
+        return gate.then(() => {
+          const answer = mockAnswer(method, url, body);
+          return Response.json(answer?.body, { status: answer?.status });
+        }) as unknown as Response;
+      },
+    });
+    renderApp("/settings?engine=home");
+    fireEvent.change(await edit("engine.max_sessions"), { target: { value: "4" } });
+    await apply();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit cast.enabled" }));
+    fireEvent.click(screen.getByRole("switch", { name: "New value for cast.enabled" }));
+    release();
+    await screen.findByTestId("apply-result");
+    await waitFor(() => expect(screen.getByTestId("review-bar")).toHaveTextContent("1 change"));
+    await apply();
+    await waitFor(() => expect(patches(fetchMock)).toHaveLength(2));
+    expect(patches(fetchMock)[1]).toEqual({ set: { "cast.enabled": false }, if_revision: 4 });
+    expect(await screen.findByTestId("apply-result")).toHaveTextContent("cast.enabled");
+    expect(screen.queryByTestId("apply-conflict")).toBeNull();
   });
 
   it("treats secrets as write-only", async () => {

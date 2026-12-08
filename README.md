@@ -659,8 +659,10 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   through the API last until that restart unless they are saved. **Save to config file** calls
   `POST /properties/save`, which writes the API values (and those already in the file) to the
   engine's config file, then warns about each saved property the environment or `--set` still
-  overrides after a restart. Engines that do not accept `PATCH /properties` (404 or 405) keep
-  the read-only view, and Save is hidden on engines without the save route.
+  overrides after a restart. An engine that lists its properties but does not accept `PATCH
+  /properties` refuses the first Apply (404 or 405); the page then says so and switches to the
+  read-only view for that engine. Save works the same way: on an engine without the save route,
+  the first Save shows a notice and the button goes away.
   The **Engines** group under Dashboard lists the engines from the dashboard's own config file
   with their reachability, version and public URL, and reports an invalid config file.
 - **Engine:** the dashboard shows one engine at a time. The switcher at the bottom of the

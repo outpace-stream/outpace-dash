@@ -149,14 +149,23 @@ export function useSettingsEditor(engineId: string | null, snapshot: PropertiesS
     try {
       const body = await apply.mutateAsync({ engineId, body: built.body });
       const outcome = parsePatchOutcome(body);
-      setState((current) =>
-        current.drafts === submitted
-          ? { ...current, baseRevision: null, base: null, drafts: new Map() }
-          : current,
-      );
+      // Drop what was sent; an edit made while the request ran stays, now based on the
+      // revision this write produced.
+      setState((current) => {
+        const next = new Map(current.drafts);
+        for (const [path, draft] of submitted) if (next.get(path) === draft) next.delete(path);
+        return next.size === 0
+          ? { ...current, baseRevision: null, base: null, drafts: next }
+          : { ...current, baseRevision: outcome.revision ?? current.baseRevision, drafts: next };
+      });
       setApplyResult({ kind: "applied", outcome });
       setSaveResult(null);
-      await refetch();
+      // The variables hold any secret just sent: do not keep them in the mutation cache.
+      apply.reset();
+      const after = await refetch();
+      setState((current) => (current.drafts.size > 0 ? { ...current, base: after } : current));
+      // `GET /engine` recomputes features and the config summary on every revision.
+      await client.invalidateQueries({ queryKey: opsKeys.route(engineId, "/engine") });
     } catch (error) {
       if (!(error instanceof EngineRequestError)) {
         setApplyResult({ kind: "failed", message: String(error) });
@@ -181,7 +190,7 @@ export function useSettingsEditor(engineId: string | null, snapshot: PropertiesS
       }
       setApplyResult({ kind: "failed", message: error.message });
     }
-  }, [apply, built, drafts, engineId, refetch, state.base]);
+  }, [apply, built, client, drafts, engineId, refetch, state.base]);
 
   const save = useMutation({
     mutationFn: async (input: { engineId: string; force: boolean }) =>
@@ -226,11 +235,8 @@ export function useSettingsEditor(engineId: string | null, snapshot: PropertiesS
         }
       }
       await refetch();
-      if (engineId) {
-        await client.invalidateQueries({ queryKey: opsKeys.route(engineId, "/engine") });
-      }
     },
-    [client, engineId, refetch, save],
+    [engineId, refetch, save],
   );
 
   const errors = useMemo(() => {

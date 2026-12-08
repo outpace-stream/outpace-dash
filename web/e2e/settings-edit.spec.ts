@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
 import { mockAnswer } from "../src/mock/answer.ts";
-import { resetMockProperties } from "../src/mock/properties.ts";
+import { type mockProperties, resetMockProperties } from "../src/mock/properties.ts";
 
 /**
  * The Settings editor at phone and desktop widths: open editors, the review bar, inline errors,
@@ -92,6 +92,57 @@ for (const viewport of viewports) {
       expect(sent).toHaveLength(2);
       expect(sent[1]).toMatchObject({ if_revision: 3 });
       await expectNoHorizontalOverflow(page);
+    });
+
+    test("a revision conflict lists what changed and fits", async ({ page }) => {
+      resetMockProperties();
+      let conflicted = false;
+      const revisions: unknown[] = [];
+      await page.route("**/e/home/properties**", async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (request.method() === "PATCH") {
+          const sent = JSON.parse(request.postData() ?? "{}") as { if_revision?: number };
+          revisions.push(sent.if_revision);
+          if (!conflicted) {
+            conflicted = true;
+            return route.fulfill({
+              status: 409,
+              json: { error: { code: "revision_conflict", revision: 4 } },
+            });
+          }
+          return route.fulfill({
+            json: { revision: 5, applied: [{ path: "engine.max_sessions" }], pending: [] },
+          });
+        }
+        const answer = mockAnswer("GET", `${url.pathname}${url.search}`) as {
+          body: ReturnType<typeof mockProperties>;
+        };
+        const body = structuredClone(answer.body);
+        if (conflicted) {
+          // Another client changed two values meanwhile.
+          body.revision = 4;
+          (body.properties["http.media_cors_origins"] as { value: unknown }).value = [
+            "https://another-dashboard.example.com:8443",
+            "https://third-origin.example.org",
+          ];
+          (body.properties["engine.max_sessions"] as { value: unknown }).value = 2;
+        }
+        await route.fulfill({ json: body });
+      });
+      await page.goto("/settings?engine=home");
+      await page.getByRole("button", { name: "Edit engine.max_sessions" }).click();
+      await page.getByLabel("New value for engine.max_sessions").fill("4");
+      await page.getByTestId("review-bar").getByRole("button", { name: "Apply" }).click();
+      const conflict = page.getByTestId("apply-conflict");
+      await expect(conflict).toContainText("http.media_cors_origins");
+      await expect(conflict).toContainText("you are changing this too");
+      await expect(page.getByLabel("New value for engine.max_sessions")).toHaveValue("4");
+      await expectNoHorizontalOverflow(page);
+
+      await page.getByTestId("review-bar").getByRole("button", { name: "Apply" }).click();
+      await expect(page.getByTestId("apply-result")).toBeVisible();
+      expect(revisions).toEqual([3, 4]);
     });
 
     test("a secret and the save answer fit", async ({ page }) => {
