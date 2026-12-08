@@ -312,8 +312,9 @@ names on a private network.
   backslashes or `//` are 400 `invalid_path`.
 - **Paths and queries** are forwarded byte for byte, never decoded and re-encoded, so ids with
   `:` or `~` and `%2F` inside a segment arrive unchanged.
-- **Methods:** `GET`, `HEAD`, `POST`, `PUT` and `DELETE`; others are 405. `POST`, `PUT` and
-  `DELETE` must come from the dashboard's own pages: `Origin` must name the same host and port
+- **Methods:** `GET`, `HEAD`, `POST`, `PUT` and `DELETE`, plus `PATCH` for `/properties` alone
+  (the engine's property writes); others are 405, including `PATCH` on any other route.
+  `POST`, `PUT`, `DELETE` and `PATCH` must come from the dashboard's own pages: `Origin` must name the same host and port
   as `Host` (or, without `Origin`, the browser must send `Sec-Fetch-Site: same-origin`).
   Anything else is 403 `cross_origin`, including `curl` without an `Origin` header; scripts
   should call the engine directly or send `Origin: http://<dashboard host:port>`.
