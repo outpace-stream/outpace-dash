@@ -1,4 +1,6 @@
 /** Network and peer cards for the Engine page: policy, listeners, inbound, port mapping, DHT. */
+import { CountryFlag, CountryProvider, GeoAttribution } from "@/components/CountryFlag";
+
 import {
   type DhtState,
   type EngineSummary,
@@ -196,59 +198,67 @@ export function InboundCard({
       ? `${inbound.observedAgreeing ?? 0} of ${inbound.observedTotal} agree`
       : null;
   return (
-    <SectionCard
-      testId="inbound-card"
-      className={className}
-      title="Inbound peers"
-      action={
-        inbound.reachable === null ? (
-          <StatusPill tone="neutral">unknown</StatusPill>
-        ) : (
-          <StatusPill tone={inbound.reachable ? "ok" : "warn"}>
-            {inbound.reachable ? "reachable" : "not yet reached"}
-          </StatusPill>
-        )
-      }
-    >
-      <Fields>
-        <Field label="Listener">
-          <Address value={inbound.bound} label="listener address" />
-        </Field>
-        <Field label="Accepting">
-          <FlagPill value={inbound.accepting} on="yes" off="no" />
-        </Field>
-        <Field label="Advertised">
-          <FlagPill value={inbound.advertised} on="yes" off="no" />
-        </Field>
-        <Field label="Accepted since start">{inbound.acceptedTotal ?? "–"}</Field>
-        <Field label="Observed public IP">
-          <Address value={inbound.observedIp} label="observed public IP" />
-        </Field>
-        <Field label="Observations">{observed ?? "none yet"}</Field>
-        <Field label="Cross-check">
-          {inbound.crossCheck ? (
-            <StatusPill
-              tone={CROSS_CHECK_TONE[inbound.crossCheck] ?? "neutral"}
-              title={
-                inbound.crossCheck === "mismatch"
-                  ? "Observed IP differs from the mapped external IP: likely double NAT or CGNAT"
-                  : undefined
-              }
-            >
-              {inbound.crossCheck}
-            </StatusPill>
+    <CountryProvider addresses={[inbound.observedIp]}>
+      <SectionCard
+        testId="inbound-card"
+        className={className}
+        title="Inbound peers"
+        action={
+          inbound.reachable === null ? (
+            <StatusPill tone="neutral">unknown</StatusPill>
           ) : (
-            "–"
-          )}
-        </Field>
-      </Fields>
-      {inbound.crossCheck === "mismatch" ? (
-        <Notice tone="warn">
-          The public IP peers see differs from the mapped external IP. This usually means double NAT
-          or carrier-grade NAT, so peers cannot dial in.
-        </Notice>
-      ) : null}
-    </SectionCard>
+            <StatusPill tone={inbound.reachable ? "ok" : "warn"}>
+              {inbound.reachable ? "reachable" : "not yet reached"}
+            </StatusPill>
+          )
+        }
+      >
+        <Fields>
+          <Field label="Listener">
+            <Address value={inbound.bound} label="listener address" />
+          </Field>
+          <Field label="Accepting">
+            <FlagPill value={inbound.accepting} on="yes" off="no" />
+          </Field>
+          <Field label="Advertised">
+            <FlagPill value={inbound.advertised} on="yes" off="no" />
+          </Field>
+          <Field label="Accepted since start">{inbound.acceptedTotal ?? "–"}</Field>
+          <Field label="Observed public IP">
+            <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
+              <CountryFlag address={inbound.observedIp} />
+              <Address value={inbound.observedIp} label="observed public IP" />
+            </span>
+          </Field>
+          <Field label="Observations">{observed ?? "none yet"}</Field>
+          <Field label="Cross-check">
+            {inbound.crossCheck ? (
+              <StatusPill
+                tone={CROSS_CHECK_TONE[inbound.crossCheck] ?? "neutral"}
+                title={
+                  inbound.crossCheck === "mismatch"
+                    ? "Observed IP differs from the mapped external IP: likely double NAT or CGNAT"
+                    : undefined
+                }
+              >
+                {inbound.crossCheck}
+              </StatusPill>
+            ) : (
+              "–"
+            )}
+          </Field>
+        </Fields>
+        {inbound.crossCheck === "mismatch" ? (
+          <Notice tone="warn">
+            The public IP peers see differs from the mapped external IP. This usually means double
+            NAT or carrier-grade NAT, so peers cannot dial in.
+          </Notice>
+        ) : null}
+        <p className="text-xs text-muted-foreground empty:hidden">
+          <GeoAttribution />
+        </p>
+      </SectionCard>
+    </CountryProvider>
   );
 }
 

@@ -139,7 +139,8 @@ function engineSummary(now: number) {
         advertised: true,
         accepted_total: 27,
         reachable: true,
-        observed_ip: "2001:db8:85a3:8d3:1319:8a2e:370:7348",
+        // Documentation IPv4 so mock GeoIP can assign a country (same as peer flags).
+        observed_ip: "203.0.113.24",
         observed_agreeing: 5,
         observed_total: 6,
         cross_check: "match",
