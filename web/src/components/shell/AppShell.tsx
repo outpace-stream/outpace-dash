@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { PlayerProvider } from "@/components/player/PlayerProvider";
 import { PhoneTabBar, PhoneTopBar } from "@/components/shell/PhoneNav";
 import { Sidebar } from "@/components/shell/Sidebar";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { useEngines } from "@/lib/engines";
 import { type ScopeSearch, saveScope, useEngineScope } from "@/lib/scope";
 
@@ -59,7 +60,9 @@ function ConfigBanner() {
 export function AppShell() {
   return (
     <PlayerProvider>
-      <ShellLayout />
+      <TooltipProvider delayDuration={200}>
+        <ShellLayout />
+      </TooltipProvider>
     </PlayerProvider>
   );
 }
