@@ -18,7 +18,14 @@ import { type Engine, useEngines } from "@/lib/engines";
 import { useEngineScope } from "@/lib/scope";
 import type { SettingsSearch } from "@/lib/settings-search";
 import { cn } from "@/lib/utils";
-
+import {
+  ApplyResultNotice,
+  PendingNotice,
+  ReviewBar,
+  SaveAction,
+  SaveResultNotice,
+} from "./EditPanels";
+import { EditableValue } from "./editors";
 import {
   groupLabel,
   groupRows,
@@ -31,6 +38,7 @@ import {
   summaryRows,
 } from "./model";
 import { PropertyRow } from "./PropertyRow";
+import { type SettingsEditor, SettingsEditorContext, useSettingsEditor } from "./useSettingsEditor";
 
 const ALL = "all";
 const DASHBOARD = "dashboard";
@@ -39,6 +47,14 @@ export const PROPERTIES_ROUTE = "/properties?meta=true&layers=true";
 
 /** Properties change only through writes and restarts, so they are read once and on focus. */
 const PROPERTIES_STALE_MS = 30_000;
+
+/**
+ * The first engine release that can edit properties (`PATCH /properties`), named in the
+ * read-only notice. `null` until that release is tagged.
+ */
+export const MIN_EDIT_ENGINE_VERSION: string | null = null;
+
+const renderEditable = (row: SettingRow) => <EditableValue row={row} />;
 
 export function useProperties(engineId: string | null) {
   return useQuery({
@@ -218,7 +234,7 @@ function GroupCard({ group, children }: { group: RowGroup; children?: ReactNode 
         {children}
         <ul className="flex min-w-0 flex-col">
           {group.rows.map((row) => (
-            <PropertyRow key={row.id} row={row} />
+            <PropertyRow key={row.id} row={row} renderValue={renderEditable} />
           ))}
         </ul>
       </section>
@@ -226,7 +242,13 @@ function GroupCard({ group, children }: { group: RowGroup; children?: ReactNode 
   );
 }
 
-function SnapshotLine({ snapshot }: { snapshot: PropertiesSnapshot }) {
+function SnapshotLine({
+  snapshot,
+  editor,
+}: {
+  snapshot: PropertiesSnapshot;
+  editor: SettingsEditor | null;
+}) {
   const file = snapshot.configFile;
   const pending = snapshot.pending.reload.length + snapshot.pending.restart.length;
   return (
@@ -256,6 +278,11 @@ function SnapshotLine({ snapshot }: { snapshot: PropertiesSnapshot }) {
         </StatusPill>
       ) : null}
       {snapshot.revision !== null ? <span>Revision {snapshot.revision}</span> : null}
+      {editor?.writable ? (
+        <span className="ml-auto shrink-0">
+          <SaveAction editor={editor} snapshot={snapshot} />
+        </span>
+      ) : null}
     </p>
   );
 }
@@ -309,11 +336,13 @@ function EngineSettings({
   groups,
   current,
   filtering,
+  editor,
 }: {
   state: RowsState;
   groups: RowGroup[];
   current: string;
   filtering: boolean;
+  editor: SettingsEditor;
 }) {
   if (state.status === "idle") {
     return <Notice>No engines are configured in the dashboard's config file.</Notice>;
@@ -327,11 +356,30 @@ function EngineSettings({
       {state.mode === "summary" ? (
         <Notice>
           This engine version does not report runtime properties (GET /properties), so this is its
-          configuration summary. Secrets and file paths are never reported: only whether they are
-          set, and counts.
+          configuration summary, read-only. Secrets and file paths are never reported: only whether
+          they are set, and counts.
+          {MIN_EDIT_ENGINE_VERSION
+            ? ` Engines from v${MIN_EDIT_ENGINE_VERSION} list every property and can change them here.`
+            : null}
         </Notice>
       ) : state.snapshot ? (
-        <SnapshotLine snapshot={state.snapshot} />
+        <>
+          <SnapshotLine snapshot={state.snapshot} editor={editor} />
+          {editor.writeUnsupported ? (
+            <Notice>
+              <span data-testid="write-unsupported">
+                This engine version reports its properties but does not accept changes (PATCH
+                /properties), so they are read-only here.
+                {MIN_EDIT_ENGINE_VERSION
+                  ? ` Engines from v${MIN_EDIT_ENGINE_VERSION} can change them.`
+                  : null}
+              </span>
+            </Notice>
+          ) : null}
+          <PendingNotice snapshot={state.snapshot} />
+          <ApplyResultNotice editor={editor} />
+          <SaveResultNotice editor={editor} />
+        </>
       ) : null}
       {visible.length === 0 ? (
         <Notice>
@@ -340,6 +388,9 @@ function EngineSettings({
       ) : (
         visible.map((group) => <GroupCard key={group.id} group={group} />)
       )}
+      {state.snapshot && editor.writable ? (
+        <ReviewBar editor={editor} snapshot={state.snapshot} />
+      ) : null}
     </>
   );
 }
@@ -452,6 +503,10 @@ export function SettingsView() {
   const { engineId, label } = useEngineScope();
   const engines = useEngines();
   const state = useSettingRows(engineId);
+  const editor = useSettingsEditor(
+    engineId,
+    state.status === "ready" && state.mode === "properties" ? state.snapshot : null,
+  );
   const [query, setQuery] = useState("");
   const [changedOnly, setChangedOnly] = useState(false);
 
@@ -542,12 +597,15 @@ export function SettingsView() {
                 showChanged={properties}
               />
             ) : null}
-            <EngineSettings
-              state={state}
-              groups={filtered}
-              current={current}
-              filtering={filtering}
-            />
+            <SettingsEditorContext.Provider value={editor}>
+              <EngineSettings
+                state={state}
+                groups={filtered}
+                current={current}
+                filtering={filtering}
+                editor={editor}
+              />
+            </SettingsEditorContext.Provider>
           </>
         )}
       </div>

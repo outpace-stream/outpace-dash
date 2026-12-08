@@ -28,12 +28,21 @@ export class EngineRequestError extends Error {
   readonly kind: EngineErrorKind;
   readonly status: number;
   readonly code: string | null;
+  /** The parsed response body, for errors that carry details (`errors`, `revision`). */
+  readonly body: unknown;
 
-  constructor(kind: EngineErrorKind, status: number, code: string | null, message: string) {
+  constructor(
+    kind: EngineErrorKind,
+    status: number,
+    code: string | null,
+    message: string,
+    body: unknown = null,
+  ) {
     super(message);
     this.kind = kind;
     this.status = status;
     this.code = code;
+    this.body = body;
   }
 }
 
@@ -71,6 +80,23 @@ const ERROR_TEXT: Record<string, string> = {
   not_found: "Not found on this engine.",
   body_not_empty: "The engine refused the request body.",
   request_timeout: "The engine timed out reading the request.",
+  method_not_allowed: "The dashboard does not forward this request method for this route.",
+  // Engine property writes and saves (engine design sections 4.3 to 4.5). The engine sends
+  // only a code, never a message.
+  invalid_json: "The engine could not read the request body as JSON.",
+  invalid_request: "The engine refused the request as malformed.",
+  unknown_property: "The engine does not know one of these properties.",
+  validation_failed: "The engine refused the change: see the errors below.",
+  revision_conflict: "The engine's properties changed since this page read them.",
+  unsupported_media_type: "The engine refused the request's content type.",
+  body_too_large: "The request body is too large.",
+  host_guard_off: "The engine refuses browser writes while its Host check is off.",
+  internal_error: "The engine failed while handling the request.",
+  config_file_changed: "The config file changed on disk since the engine read it.",
+  config_write_failed: "The engine could not write its config file. The file is unchanged.",
+  config_sync_failed:
+    "The config file was written, but the engine could not confirm it reached the disk.",
+  reload_in_progress: "The engine is reloading. Try again in a moment.",
 };
 
 /** Turns a non-2xx response into an error of the right kind. */
@@ -81,7 +107,7 @@ export function classifyError(status: number, body: unknown): EngineRequestError
     (code && ERROR_TEXT[code]) ?? envelope?.message ?? `The engine answered HTTP ${status}.`;
   const gateway = status === 502 || status === 504;
   if (code === "engine_unreachable" || code === "engine_timeout" || (gateway && !envelope)) {
-    return new EngineRequestError("unreachable", status, code, text);
+    return new EngineRequestError("unreachable", status, code, text, body);
   }
   // A proxy refusal carries an envelope; a missing route on an older engine does not.
   if (status === 404 && envelope === null) {
@@ -92,7 +118,7 @@ export function classifyError(status: number, body: unknown): EngineRequestError
       "Not reported by this engine version.",
     );
   }
-  return new EngineRequestError("failed", status, code, text);
+  return new EngineRequestError("failed", status, code, text, body);
 }
 
 /** Proxy path for an engine route. Engine ids are already URL-safe (`[a-z0-9-]`). */
@@ -116,14 +142,18 @@ export async function readBody(response: Response): Promise<unknown> {
 export async function engineRequest(
   engineId: string,
   route: string,
-  init: { method?: string; signal?: AbortSignal } = {},
+  init: { method?: string; signal?: AbortSignal; json?: unknown } = {},
 ): Promise<unknown> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  // Engine writes read a body only as `application/json` (else 415).
+  if (init.json !== undefined) headers["Content-Type"] = "application/json";
   let response: Response;
   try {
     response = await fetch(enginePath(engineId, route), {
       method: init.method ?? "GET",
       signal: init.signal,
-      headers: { Accept: "application/json" },
+      headers,
+      body: init.json === undefined ? undefined : JSON.stringify(init.json),
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;

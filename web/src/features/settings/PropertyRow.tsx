@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 
 import {
   type ApplyClass,
+  displayValue,
   type PropertySource,
   type SettingRow,
   sourceLabel,
@@ -177,8 +178,23 @@ function RowDetail({ row, id }: { row: SettingRow; id: string }) {
         ) : null}
         {row.pending ? (
           <DetailItem label="Pending">
-            needs {row.pending.needs}
-            {row.pending.unit ? ` (${row.pending.unit})` : ""}
+            kept, runs after an engine {row.pending.needs}
+            {row.pending.unit ? ` (${row.pending.unit} unit)` : ""}
+          </DetailItem>
+        ) : null}
+        {row.pending ? (
+          <DetailItem label="Running">
+            <ValueText value={pendingEffective(row)} />
+          </DetailItem>
+        ) : null}
+        {row.pending && row.pending.blockedBy.length > 0 ? (
+          <DetailItem label="Waits for">
+            {row.pending.blockedBy.map((path, index) => (
+              <span key={path}>
+                {index > 0 ? ", " : null}
+                <code className="font-mono">{path}</code>
+              </span>
+            ))}
           </DetailItem>
         ) : null}
       </dl>
@@ -219,9 +235,25 @@ function RowDetail({ row, id }: { row: SettingRow; id: string }) {
   );
 }
 
+/** The value the engine runs while a change is pending. */
+function pendingEffective(row: SettingRow): ValueDisplay {
+  const pending = row.pending;
+  const meta = row.property?.meta;
+  return displayValue(
+    { value: pending?.effective ?? null, set: pending?.effectiveSet ?? null, keys: null },
+    { path: row.id, type: meta?.type, unit: meta?.unit, secret: meta?.secret },
+  );
+}
+
 /** Whether a row has anything to show when expanded. */
 function hasDetail(row: SettingRow): boolean {
-  return row.doc !== null || row.env !== null || row.layers.length > 0 || row.defaultText !== null;
+  return (
+    row.doc !== null ||
+    row.env !== null ||
+    row.layers.length > 0 ||
+    row.defaultText !== null ||
+    row.pending !== null
+  );
 }
 
 export function PropertyRow({
@@ -272,8 +304,13 @@ export function PropertyRow({
           <div className="flex shrink-0 items-center justify-end gap-1.5">
             {row.pending ? (
               <span
+                data-pending={row.pending.needs}
                 className="rounded-full border border-warning/30 bg-warning/10 px-1.5 text-[11px] leading-4 text-warning"
-                title={`Pending: needs ${row.pending.needs}`}
+                title={
+                  row.pending.blockedBy.length > 0
+                    ? `Pending: kept, waits for ${row.pending.blockedBy.join(", ")}`
+                    : `Pending: kept, runs after an engine ${row.pending.needs}`
+                }
               >
                 pending
               </span>

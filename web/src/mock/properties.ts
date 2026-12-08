@@ -1113,10 +1113,49 @@ function source(layer: Layer | "default", env: string): string {
   return layer === "env" ? `env:${env}` : layer;
 }
 
-function entry(row: Row, settings: Setting[]) {
+// ---------------------------------------------------------------------------------------------
+// Writes: an in-memory API layer, so `PATCH /properties` and `POST /properties/save` work in
+// the dev server. Live rows apply at once; every other row is kept and reported pending until
+// "restart", as the engine does today.
+
+interface ApiValue {
+  value: unknown;
+  saved: boolean;
+}
+
+const writes = { revision: 3, api: new Map<string, ApiValue>() };
+
+/** Back to the state the page starts with (tests). */
+export function resetMockProperties() {
+  writes.revision = 3;
+  writes.api.clear();
+  writes.api.set("store.seed.ttl_secs", { value: 600, saved: false });
+}
+resetMockProperties();
+
+const BY_PATH = new Map(REGISTRY.map((row) => [row[0], row]));
+
+function entry(row: Row, given: Setting[]) {
   const [path, env, type, unit, apply, detail, defaultValue, defaultNote, doc, extra] = row;
   const secret = extra?.secret === true;
   const fallback = path in DERIVED ? DERIVED[path] : defaultValue;
+  const written = writes.api.get(path);
+  const settings: Setting[] = [
+    ...given.filter((setting) => setting.layer !== "api"),
+    ...(written ? [{ layer: "api" as const, value: secret ? true : written.value }] : []),
+  ];
+  const below = settings.filter((setting) => setting.layer !== "api").at(-1);
+  const pendingChange =
+    written && apply !== "live"
+      ? {
+          needs: "restart",
+          apply,
+          ...(apply === "reload" ? { unit: detail } : {}),
+          ...(secret
+            ? { effective: null, effective_set: below !== undefined }
+            : { effective: below ? below.value : fallback }),
+        }
+      : null;
   const top = settings.at(-1);
   const keys = SECRET_KEYS[path];
   const redacted = (set: boolean) => ({
@@ -1131,14 +1170,14 @@ function entry(row: Row, settings: Setting[]) {
       source: source(setting.layer, env),
       ...(secret ? redacted(true) : { value: setting.value }),
       ...(setting.line ? { line: setting.line } : {}),
-      ...(setting.layer === "api" ? { saved: false } : {}),
+      ...(setting.layer === "api" ? { saved: written?.saved === true } : {}),
     })),
   ];
   return {
     ...value,
     source: source(top?.layer ?? "default", env),
-    ...(top?.layer === "api" ? { saved: false } : {}),
-    pending: null,
+    ...(top?.layer === "api" ? { saved: written?.saved === true } : {}),
+    pending: pendingChange,
     layers,
     meta: {
       // The engine sends lists as `type: "list"` with the element type in `items`.
@@ -1160,12 +1199,170 @@ function entry(row: Row, settings: Setting[]) {
   };
 }
 
+const CONFIG_PATH = "/var/lib/outpace/outpace.toml";
+
 /** The `home` engine's full `GET /properties?meta=true&layers=true` body. */
 export function mockProperties() {
+  const restart = REGISTRY.filter((row) => row[4] !== "live" && writes.api.has(row[0])).map(
+    (row) => row[0],
+  );
   return {
-    revision: 3,
-    config_file: { path: "/var/lib/outpace/outpace.toml", exists: true, changed_on_disk: false },
-    pending: { reload: [], restart: [] },
+    revision: writes.revision,
+    config_file: { path: CONFIG_PATH, exists: true, changed_on_disk: false },
+    pending: { reload: [], restart },
     properties: Object.fromEntries(REGISTRY.map((row) => [row[0], entry(row, HOME[row[0]] ?? [])])),
   };
+}
+
+type Answer = { status: number; body: unknown };
+
+const fail = (status: number, code: string, extra: Record<string, unknown> = {}): Answer => ({
+  status,
+  body: { error: { code, ...extra } },
+});
+
+/** What a value of `row`'s type must be, or null when it is one. */
+function typeError(row: Row, value: unknown): string | null {
+  const [, , type, , , , , , , extra] = row;
+  if (type === "bool") return typeof value === "boolean" ? null : "expected true or false";
+  if (type === "uint") {
+    return Number.isInteger(value) && (value as number) >= 0
+      ? null
+      : "expected a non-negative integer";
+  }
+  if (type.startsWith("list")) {
+    if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
+      return "expected an array of strings";
+    }
+    return value.length === 0
+      ? "expected a non-empty array (empty list; unset the property to use the next layer)"
+      : null;
+  }
+  if (type === "map") {
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+      ? null
+      : "expected a table";
+  }
+  if (typeof value !== "string") return "expected a string";
+  if (type === "enum" && !extra?.values?.includes(value)) {
+    return `expected one of ${extra?.values?.join(", ")}`;
+  }
+  return null;
+}
+
+/** `PATCH /properties` against the in-memory API layer (engine design section 4.3). */
+function patch(text: string | undefined): Answer {
+  let body: unknown;
+  try {
+    body = JSON.parse(text ?? "");
+  } catch {
+    return fail(400, "invalid_json");
+  }
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return fail(400, "invalid_request");
+  }
+  const request = body as {
+    set?: Record<string, unknown>;
+    unset?: string[];
+    if_revision?: number;
+    dry_run?: boolean;
+  };
+  const set = Object.entries(request.set ?? {});
+  const unset = request.unset ?? [];
+  const unknown = [...set.map(([path]) => path), ...unset].filter((path) => !BY_PATH.has(path));
+  if (unknown.length > 0) {
+    return fail(404, "unknown_property", {
+      errors: unknown.map((path) => ({ path, code: "unknown_property" })),
+    });
+  }
+  const errors: unknown[] = [];
+  for (const [path, value] of set) {
+    const message = typeError(BY_PATH.get(path) as Row, value);
+    if (message) errors.push({ path, code: "invalid_type", message });
+  }
+  // A rule broken by a value of the right type, as the engine's startup checks report it.
+  const bind = set.find(([path]) => path === "http.bind")?.[1];
+  if (typeof bind === "string" && !/:\d+$/.test(bind)) {
+    errors.push({ path: "http.bind", code: "invalid_value", message: "expected host:port" });
+  }
+  if (errors.length > 0) return fail(422, "validation_failed", { errors });
+  if (request.if_revision !== undefined && request.if_revision !== writes.revision) {
+    return fail(409, "revision_conflict", { revision: writes.revision });
+  }
+  const applied: unknown[] = [];
+  const pending: unknown[] = [];
+  const unchanged: string[] = [];
+  const report = (row: Row) => {
+    const [path, , , , apply, detail] = row;
+    if (apply === "live") applied.push({ path, apply, effect: detail });
+    else
+      pending.push({
+        path,
+        needs: "restart",
+        apply,
+        ...(apply === "reload" ? { unit: detail } : {}),
+      });
+  };
+  for (const [path, value] of set) {
+    const row = BY_PATH.get(path) as Row;
+    const current = writes.api.get(path);
+    if (!row[9]?.secret && current && JSON.stringify(current.value) === JSON.stringify(value)) {
+      unchanged.push(path);
+      continue;
+    }
+    if (!request.dry_run) writes.api.set(path, { value, saved: false });
+    report(row);
+  }
+  for (const path of unset) {
+    if (!writes.api.has(path)) {
+      unchanged.push(path);
+      continue;
+    }
+    if (!request.dry_run) writes.api.delete(path);
+    report(BY_PATH.get(path) as Row);
+  }
+  if (!request.dry_run && applied.length + pending.length > 0) writes.revision += 1;
+  return {
+    status: 200,
+    body: {
+      revision: writes.revision,
+      applied,
+      pending,
+      unchanged,
+      ...(request.dry_run ? { dry_run: true } : {}),
+    },
+  };
+}
+
+/** `POST /properties/save` (engine design sections 3.4 and 4.4), mode `overrides`. */
+function save(): Answer {
+  const written: string[] = [];
+  const shadowed: Array<{ path: string; by: string }> = [];
+  for (const row of REGISTRY) {
+    const [path, env] = row;
+    const layers = HOME[path] ?? [];
+    const api = writes.api.get(path);
+    if (!api && !layers.some((setting) => setting.layer === "file")) continue;
+    written.push(path);
+    if (api) api.saved = true;
+    const over = layers.find((setting) => setting.layer === "env" || setting.layer === "cli");
+    if (over) shadowed.push({ path, by: source(over.layer, env) });
+  }
+  return {
+    status: 200,
+    body: { path: CONFIG_PATH, written, removed: [], skipped: [], shadowed },
+  };
+}
+
+/** Property writes on the `home` engine; `null` for anything else. */
+export function mockPropertiesAnswer(
+  method: string,
+  engineId: string,
+  route: string,
+  body: string | undefined,
+): Answer | null {
+  if (engineId !== "home") return null;
+  if (method === "PATCH" && route === "/properties") return patch(body);
+  if (method === "POST" && route === "/properties/save") return save();
+  return null;
 }

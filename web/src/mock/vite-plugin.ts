@@ -10,7 +10,8 @@ interface MockRequest {
   url?: string;
   method?: string;
   headers?: Record<string, string | string[] | undefined>;
-  on: (event: "close", listener: () => void) => void;
+  on(event: "close" | "end", listener: () => void): void;
+  on(event: "data", listener: (chunk: unknown) => void): void;
 }
 
 interface MockResponse {
@@ -18,6 +19,14 @@ interface MockResponse {
   setHeader: (k: string, v: string) => void;
   write: (chunk: string) => void;
   end: (body?: string) => void;
+}
+
+function send(res: MockResponse, answer: MockAnswer) {
+  res.statusCode = answer.status;
+  for (const [name, value] of Object.entries(answer.headers ?? {})) res.setHeader(name, value);
+  if (answer.body === undefined) return res.end();
+  res.setHeader("Content-Type", answer.contentType ?? "application/json");
+  res.end(typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body));
 }
 
 /**
@@ -31,7 +40,7 @@ interface MockResponse {
 export function mockApi(): Plugin {
   const handler = (req: MockRequest, res: MockResponse, next: () => void) => {
     const url = req.url ?? "";
-    const path = url.split("?")[0];
+    const path = url.split("?")[0] ?? "";
     if (path === "/api/events") {
       // The merged feed's greeting, then once a second the live engine's snapshot and the
       // requested streams' detail, until the page closes the connection.
@@ -49,6 +58,19 @@ export function mockApi(): Plugin {
       return;
     }
     const method = req.method ?? "GET";
+    // Property writes read their JSON body; nothing else here needs one.
+    if ((method === "PATCH" || method === "POST") && /^\/e\/[^/]+\/properties/.test(path)) {
+      let body = "";
+      req.on("data", (chunk) => {
+        body += String(chunk);
+      });
+      req.on("end", () => {
+        const answer = mockAnswer(method, url, body);
+        if (!answer) return next();
+        send(res, answer);
+      });
+      return;
+    }
     const historySession = () => mockHistorySession(String(req.headers?.cookie ?? ""));
     const engine = mockAnswer(method, url);
     const answer: MockAnswer | null =
@@ -65,11 +87,7 @@ export function mockApi(): Plugin {
               ? { status: 200, body: { status: "ok", version: "mock" } }
               : null);
     if (answer === null) return next();
-    res.statusCode = answer.status;
-    for (const [name, value] of Object.entries(answer.headers ?? {})) res.setHeader(name, value);
-    if (answer.body === undefined) return res.end();
-    res.setHeader("Content-Type", answer.contentType ?? "application/json");
-    res.end(typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body));
+    send(res, answer);
   };
   return {
     name: "outpace-dash-mock-api",
