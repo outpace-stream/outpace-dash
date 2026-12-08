@@ -604,8 +604,9 @@ export function Player({
       )}
       {/* Inline, the stage takes the free area and the frame inside it is the largest box of the
           video's ratio that fits (`player-fit`), so there are no black bars around the picture. It
-          lines up with the title (centred in the phone's full-screen player). Between `sm` and
-          `md` the page has no bounded height: the stage is the full width. */}
+          lines up with the title (centred in the phone's full-screen player). From `sm` the stage
+          is the full width at the video's ratio, and from `md` it shrinks to the free height, so
+          the stats strip always sits right under the video. */}
       <div
         className={cn(
           view.state === "fallback" || view.state === "direct-blocked"
@@ -613,8 +614,8 @@ export function Player({
             : popup
               ? "relative min-h-0 bg-black aspect-[var(--player-ratio,16/9)]"
               : phoneFullscreen
-                ? "player-stage flex min-h-0 flex-1 items-center justify-center sm:flex-none sm:aspect-[var(--player-ratio,16/9)] md:flex-1 md:aspect-auto md:items-start md:justify-start"
-                : "player-stage flex min-h-0 flex-1 items-start justify-start",
+                ? "player-stage flex min-h-0 flex-1 items-center justify-center sm:flex-none sm:aspect-[var(--player-ratio,16/9)] md:shrink md:items-start md:justify-start"
+                : "player-stage flex min-h-0 shrink aspect-[var(--player-ratio,16/9)] items-start justify-start",
         )}
       >
         <div className={cn("relative", popup ? "size-full" : "player-fit bg-black")}>

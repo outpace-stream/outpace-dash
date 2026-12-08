@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -144,6 +144,19 @@ describe("StreamStats", () => {
     // Silence: after the live timeout it polls again.
     await advance(6_000);
     expect(polls()).toBeGreaterThan(0);
+  });
+
+  it("sends nothing while the tab is hidden", async () => {
+    const { polls } = setup();
+    await advance(0);
+    expect(polls()).toBe(1);
+    act(() => focusManager.setFocused(false));
+    try {
+      await advance(10_000);
+      expect(polls()).toBe(1);
+    } finally {
+      act(() => focusManager.setFocused(undefined));
+    }
   });
 
   it("says when the engine has no session for the stream", async () => {
