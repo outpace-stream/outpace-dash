@@ -259,10 +259,13 @@ function hasDetail(row: SettingRow): boolean {
 export function PropertyRow({
   row,
   renderValue = (item) => <ValueText value={item.value} />,
+  wideValue = false,
 }: {
   row: SettingRow;
   /** The value cell; an editor replaces this. */
   renderValue?: (row: SettingRow) => ReactNode;
+  /** On narrow cards, give the value cell the whole width (an open editor), badges below. */
+  wideValue?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const detailId = useId();
@@ -297,11 +300,22 @@ export function PropertyRow({
         ) : (
           <div className="col-span-2 flex min-w-0 items-start gap-1 @2xl:col-span-1">{name}</div>
         )}
-        <div className="min-w-0 pl-[1.125rem] text-sm @2xl:pl-0" data-slot="value">
+        <div
+          className={cn(
+            "min-w-0 pl-[1.125rem] text-sm @2xl:pl-0",
+            wideValue && "col-span-2 @2xl:col-span-1",
+          )}
+          data-slot="value"
+        >
           {renderValue(row)}
         </div>
         {row.source || row.apply || row.pending ? (
-          <div className="flex shrink-0 items-center justify-end gap-1.5">
+          <div
+            className={cn(
+              "flex shrink-0 items-center justify-end gap-1.5",
+              wideValue && "col-span-2 @2xl:col-span-1",
+            )}
+          >
             {row.pending ? (
               <span
                 data-pending={row.pending.needs}

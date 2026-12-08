@@ -1,4 +1,4 @@
-import { KeyRound, Pencil, Plus, RotateCcw, X } from "lucide-react";
+import { KeyRound, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { type ReactNode, useId } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -130,7 +130,7 @@ function ListEditor({
                 onChange(items.length > 1 ? items.filter((_, i) => i !== index) : [""])
               }
             >
-              <X />
+              <Trash2 />
             </IconAction>
           </li>
         ))}
@@ -236,6 +236,7 @@ function Control({
           spellCheck={false}
           aria-label={label}
           aria-invalid={invalid || undefined}
+          placeholder={secret ? "New secret value" : undefined}
           value={text}
           onChange={(event) => onChange(event.target.value)}
           className={cn(

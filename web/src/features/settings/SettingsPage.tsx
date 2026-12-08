@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Search } from "lucide-react";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { type ReactNode, useContext, useId, useMemo, useState } from "react";
 
 import { StatusDot } from "@/components/shell/StatusDot";
 import { Card } from "@/components/ui/card";
@@ -55,6 +55,17 @@ const PROPERTIES_STALE_MS = 30_000;
 export const MIN_EDIT_ENGINE_VERSION: string | null = null;
 
 const renderEditable = (row: SettingRow) => <EditableValue row={row} />;
+
+function EditableRow({ row }: { row: SettingRow }) {
+  const editor = useContext(SettingsEditorContext);
+  return (
+    <PropertyRow
+      row={row}
+      renderValue={renderEditable}
+      wideValue={editor?.writable === true && editor.drafts.has(row.id)}
+    />
+  );
+}
 
 export function useProperties(engineId: string | null) {
   return useQuery({
@@ -234,7 +245,7 @@ function GroupCard({ group, children }: { group: RowGroup; children?: ReactNode 
         {children}
         <ul className="flex min-w-0 flex-col">
           {group.rows.map((row) => (
-            <PropertyRow key={row.id} row={row} renderValue={renderEditable} />
+            <EditableRow key={row.id} row={row} />
           ))}
         </ul>
       </section>

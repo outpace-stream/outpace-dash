@@ -107,7 +107,15 @@ export function useSettingsEditor(engineId: string | null, snapshot: PropertiesS
       }
       return { ...current, drafts: next };
     });
-    setApplyResult((result) => (result?.kind === "applied" ? null : result));
+    setApplyResult((result) => {
+      if (result?.kind === "applied") return null;
+      // Editing a refused value retires the engine's errors about it.
+      if (result?.kind === "invalid") {
+        const errors = result.errors.filter((error) => !error.paths.includes(path));
+        return errors.length === 0 ? null : { kind: "invalid", errors };
+      }
+      return result;
+    });
   }, []);
 
   const discard = useCallback(() => {

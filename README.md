@@ -7,9 +7,8 @@ engines.
 health route, the configured engine list with reachability, the engine proxy the app talks to
 engines through, the Overview (traffic totals and one table of played streams and broadcasts),
 Broadcasts, Play with an in-browser player, Search, and the Support sources, Origin HLS, Engine
-(with network and peer state) and Cast devices pages, and a read-only Settings page for engine
-properties. Changing engine settings from the dashboard arrives in an upcoming release (tracked in
-outpace-stream/outpace-engine#696).
+(with network and peer state) and Cast devices pages, and a Settings page that lists engine
+properties and changes them on engines that accept property writes.
 
 ## Run with Docker Compose
 
@@ -493,8 +492,9 @@ it when the dashboard server follows that engine through the engine's own `/even
 
 The development mock (`OUTPACE_DASH_MOCK=1`) serves a moving feed on `/api/events`: `home` is
 followed live (a snapshot and the requested streams' detail every second), `nas` is polled and
-`office` is unreachable. For Settings, `home` answers `GET /properties` and `nas` predates it
-(404), so it shows the configuration summary instead. With the cookie `outpace-dash-mock-feed=idle` every message repeats its
+`office` is unreachable. For Settings, `home` answers `GET /properties`, takes `PATCH
+/properties` and `POST /properties/save` against an in-memory API layer (reset when the server
+restarts), and `nas` predates it (404), so it shows the configuration summary instead. With the cookie `outpace-dash-mock-feed=idle` every message repeats its
 first data exactly, like an engine where nothing changes (the end-to-end tests use it).
 
 ## Using the dashboard
@@ -630,7 +630,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
     never fetch through the dashboard and need to reach the engine's `OUTPACE_BIND` address
     (a loopback bind fails with an explanation). Engines that report casting off, or predate it,
     show a notice instead.
-- **Settings** (`/settings`): the selected engine's runtime properties, read-only for now, from
+- **Settings** (`/settings`): the selected engine's runtime properties, from
   `GET /properties?meta=true&layers=true` (Outpace engines with runtime properties,
   outpace-stream/outpace-engine#760). Properties are grouped by top-level scope (`engine`,
   `http`, `stream`, `peer`, ...): a list with counts beside the page on wide screens, a select on
@@ -642,7 +642,25 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   or `restart`). Expanding a row shows its description, default, variable, type, and the value
   each layer sets, with the one in effect highlighted. The config file path and revision are
   shown above the list. Engines without `/properties` (404, older releases) show their
-  `GET /engine` configuration summary in the same rows instead.
+  `GET /engine` configuration summary in the same rows instead, read-only.
+
+  **Changing properties.** Each property the engine reports as writable has an Edit button
+  (rows with `api_writable: false` stay read-only). The control follows the type: a switch for
+  booleans, a number with its unit, a select for enums, a list editor, JSON for maps and text
+  for the rest. Secrets are write-only: **Set new value** opens an empty password field and
+  **Clear** removes a value set through the API; the current value is never shown. Edits are
+  collected into one batch, and the bar at the bottom shows how many there are, with
+  **Discard** and **Apply**. Apply sends one `PATCH /properties` with `if_revision` set to the
+  revision the batch started from, so nothing is overwritten silently: if another client wrote
+  in between, nothing is applied, the page reloads the properties, lists what changed and keeps
+  your edits for another Apply. Values the engine refuses are marked on their rows and listed in
+  the bar. After Apply, properties that take effect at once are running; the others are marked
+  **pending** and need an engine restart (the dashboard cannot restart an engine). Values set
+  through the API last until that restart unless they are saved. **Save to config file** calls
+  `POST /properties/save`, which writes the API values (and those already in the file) to the
+  engine's config file, then warns about each saved property the environment or `--set` still
+  overrides after a restart. Engines that do not accept `PATCH /properties` (404 or 405) keep
+  the read-only view, and Save is hidden on engines without the save route.
   The **Engines** group under Dashboard lists the engines from the dashboard's own config file
   with their reachability, version and public URL, and reports an invalid config file.
 - **Engine:** the dashboard shows one engine at a time. The switcher at the bottom of the

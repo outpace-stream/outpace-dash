@@ -642,7 +642,11 @@ async fn patch_is_forwarded_for_properties_only() {
                     .unwrap(),
             )
             .await;
-        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED, "{method}");
+        assert_eq!(
+            response.status(),
+            StatusCode::METHOD_NOT_ALLOWED,
+            "{method}"
+        );
     }
 }
 

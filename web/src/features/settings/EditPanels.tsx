@@ -222,8 +222,7 @@ export function ApplyResultNotice({ editor }: { editor: SettingsEditor }) {
           ) : null}
           {pending.length > 0 ? (
             <p>
-              Kept, not running yet: <Paths paths={pending.map((entry) => entry.path)} />.{" "}
-              {pendingExplanation(pending.some((entry) => entry.needs === "reload"))}
+              Kept, not running yet (pending): <Paths paths={pending.map((entry) => entry.path)} />.
             </p>
           ) : null}
           {held.map((entry) => (

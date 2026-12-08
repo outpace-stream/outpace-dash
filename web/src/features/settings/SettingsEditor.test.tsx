@@ -80,12 +80,14 @@ describe("Settings editor", () => {
     fireEvent.change(await edit("http.bind"), { target: { value: "0.0.0.0:7000" } });
     await apply();
     const result = await screen.findByTestId("apply-result");
-    expect(result).toHaveTextContent("Kept, not running yet: http.bind");
-    expect(result).toHaveTextContent("A restart drops values set through the API");
+    expect(result).toHaveTextContent("Kept, not running yet (pending): http.bind");
     await waitFor(() =>
       expect(row("http.bind").querySelector("[data-pending]")).toHaveTextContent("pending"),
     );
     expect(screen.getByTestId("pending-notice")).toHaveTextContent("1 change is kept");
+    expect(screen.getByTestId("pending-notice")).toHaveTextContent(
+      "A restart drops values set through the API unless they are saved to the config file",
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "http.bind" }));
     expect(row("http.bind")).toHaveTextContent("kept, runs after an engine restart");
@@ -116,6 +118,12 @@ describe("Settings editor", () => {
     expect(screen.getByTestId("review-bar")).toHaveTextContent("http.bind: Expected host:port");
     // Nothing was applied: the draft is still there.
     expect(screen.getByLabelText("New value for http.bind")).toHaveValue("nowhere");
+    // Fixing the value retires the engine's error about it.
+    fireEvent.change(screen.getByLabelText("New value for http.bind"), {
+      target: { value: "0.0.0.0:7000" },
+    });
+    expect(within(row("http.bind")).queryByRole("alert")).toBeNull();
+    expect(screen.queryByTestId("apply-invalid")).toBeNull();
   });
 
   it("refetches on a revision conflict, shows what changed and retries with the new revision", async () => {
