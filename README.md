@@ -643,9 +643,13 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   `OUTPACE_*` variable and its description; **Changed only** hides properties still at their
   built-in default. Each row shows the value formatted by type and unit (byte sizes, durations,
   on/off; secrets only as Set or Not set), where it comes from (`default`, `image` for the image
-  defaults file, `file`, `env`, `cli` or `api`) and when a change would apply (`live`, `reload`
-  or `restart`). Expanding a row shows its description, default, variable, type, and the value
-  each layer sets, with the one in effect highlighted. The config file path and revision are
+  defaults file, `file`, `env`, `cli` or `api`) and what a change does on this engine version,
+  from `meta.applies` (outpace-stream/outpace-engine#778): **now** (it applies when Apply
+  returns) or **restart** (it stays pending until the next start). Expanding a row shows its
+  description, default, variable, type, how a change applies, the registry's **planned** class
+  (`live`, `reload` or `restart`, how later engine versions will apply it), and the value each
+  layer sets, with the one in effect highlighted. Engines that predate `meta.applies` get no now
+  or restart tag, only a notice and the planned class in the expanded row. The config file path and revision are
   shown above the list. Engines without `/properties` (404, older releases) show their
   `GET /engine` configuration summary in the same rows instead, read-only.
 
@@ -659,8 +663,9 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   revision the batch started from, so nothing is overwritten silently: if another client wrote
   in between, nothing is applied, the page reloads the properties, lists what changed and keeps
   your edits for another Apply. Values the engine refuses are marked on their rows and listed in
-  the bar. After Apply, properties that take effect at once are running; the others are marked
-  **pending** and need an engine restart (the dashboard cannot restart an engine). Values set
+  the bar. After Apply, the answer lists what applied now, what needs a restart and what is held
+  behind a pending change. Changes that did not apply at once are marked **pending** and need an
+  engine restart (the dashboard cannot restart an engine). Values set
   through the API last until that restart unless they are saved. **Save to config file** calls
   `POST /properties/save`, which writes the API values (and those already in the file) to the
   engine's config file, then warns about each saved property the environment or `--set` still

@@ -21,6 +21,13 @@ export interface PropertySource {
 
 export type ApplyClass = "live" | "reload" | "restart";
 
+/**
+ * What a `PATCH` does to a property on this engine version: `now` applies it when the request
+ * returns (unless it is held behind a pending change), `restart` keeps it pending until the next
+ * start. Engines before `meta.applies` report neither.
+ */
+export type Applies = "now" | "restart";
+
 export interface PropertyMeta {
   type: string | null;
   unit: string | null;
@@ -29,7 +36,10 @@ export interface PropertyMeta {
   defaultNote: string | null;
   env: string | null;
   aliases: string[];
+  /** The registry's planned class: how later engine versions will apply a change. */
   apply: ApplyClass | null;
+  /** How this engine version applies a change, or null when it does not say. */
+  applies: Applies | null;
   /** For live properties: `now` or `new_<thing>`. */
   effect: string | null;
   /** For reload properties: the part of the engine a reload rebuilds. */
@@ -126,6 +136,10 @@ function parseApply(value: unknown): ApplyClass | null {
   return value === "live" || value === "reload" || value === "restart" ? value : null;
 }
 
+function parseApplies(value: unknown): Applies | null {
+  return value === "now" || value === "restart" ? value : null;
+}
+
 function readValue(record: Record<string, unknown>): ReadValue {
   return {
     value: record.value ?? null,
@@ -145,6 +159,7 @@ function parseMeta(value: unknown): PropertyMeta | null {
     env: str(meta.env),
     aliases: strings(meta.aliases),
     apply: parseApply(meta.apply),
+    applies: parseApplies(meta.applies),
     effect: str(meta.effect),
     reloadUnit: str(meta.reload_unit),
     secret: meta.secret === true,
@@ -188,6 +203,11 @@ function parsePending(value: unknown): PendingChange | null {
     effectiveSet: typeof record.effective_set === "boolean" ? record.effective_set : null,
     blockedBy: strings(record.blocked_by),
   };
+}
+
+/** Whether the engine says how it applies a change (`meta.applies`, newer engines). */
+export function reportsApplies(snapshot: PropertiesSnapshot): boolean {
+  return snapshot.properties.some((property) => property.meta?.applies != null);
 }
 
 export class PropertiesShapeError extends Error {}
@@ -378,6 +398,9 @@ export interface SettingRow {
   value: ValueDisplay;
   source: PropertySource | null;
   saved: boolean;
+  /** How this engine version applies a change (`meta.applies`), or null when it does not say. */
+  applies: Applies | null;
+  /** The planned class, secondary detail: how later engine versions will apply a change. */
   apply: ApplyClass | null;
   /** Effect of a live property, or the unit a reload rebuilds. */
   applyNote: string | null;
@@ -452,6 +475,7 @@ export function propertyRow(property: Property): SettingRow {
     value: displayValue(property, context),
     source: property.source,
     saved: property.saved,
+    applies: meta?.applies ?? null,
     apply: meta?.apply ?? null,
     applyNote:
       meta?.apply === "live" && meta.effect
@@ -489,6 +513,7 @@ function fallbackRow(group: string, key: string, value: ConfigValue): SettingRow
     value: displayValue({ value, set: null, keys: null }, { path: key }),
     source: null,
     saved: false,
+    applies: null,
     apply: null,
     applyNote: null,
     env: null,

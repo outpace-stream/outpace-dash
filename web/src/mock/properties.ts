@@ -1115,8 +1115,27 @@ function source(layer: Layer | "default", env: string): string {
 
 // ---------------------------------------------------------------------------------------------
 // Writes: an in-memory API layer, so `PATCH /properties` and `POST /properties/save` work in
-// the dev server. Live rows apply at once; every other row is kept and reported pending until
-// "restart", as the engine does today.
+// the dev server. The properties in `NOW` apply at once; every other row is kept and reported
+// pending until "restart", as the engine does today.
+
+/**
+ * The properties this engine version applies when `PATCH` returns (`meta.applies: "now"`),
+ * exactly the engine's list (outpace-stream/outpace-engine#778). Every other one, whatever its
+ * planned class, reports `applies: "restart"`.
+ */
+export const NOW = new Set([
+  "engine.max_sessions",
+  "http.allowed_hosts",
+  "http.host_check",
+  "http.media_cors_origins",
+  "compat.enabled",
+  "compat.ts_startup_timeout_ms",
+  "compat.search.enabled",
+  "cast.enabled",
+  "diagnostics.metrics.enabled",
+  "stream.origin_hls.managed",
+  "stream.origin_hls.as_ts",
+]);
 
 interface ApiValue {
   value: unknown;
@@ -1146,10 +1165,11 @@ function entry(row: Row, given: Setting[]) {
   ];
   const below = settings.filter((setting) => setting.layer !== "api").at(-1);
   const pendingChange =
-    written && apply !== "live"
+    written && !NOW.has(path)
       ? {
           needs: "restart",
           apply,
+          ...(apply === "live" ? { effect: detail } : {}),
           ...(apply === "reload" ? { unit: detail } : {}),
           ...(secret
             ? { effective: null, effective_set: below !== undefined }
@@ -1191,6 +1211,7 @@ function entry(row: Row, given: Setting[]) {
       apply,
       ...(apply === "live" ? { effect: detail } : {}),
       ...(apply === "reload" ? { reload_unit: detail } : {}),
+      applies: NOW.has(path) ? "now" : "restart",
       secret,
       local_access: extra?.local_access === true,
       api_writable: true,
@@ -1203,7 +1224,7 @@ const CONFIG_PATH = "/var/lib/outpace/outpace.toml";
 
 /** The `home` engine's full `GET /properties?meta=true&layers=true` body. */
 export function mockProperties() {
-  const restart = REGISTRY.filter((row) => row[4] !== "live" && writes.api.has(row[0])).map(
+  const restart = REGISTRY.filter((row) => !NOW.has(row[0]) && writes.api.has(row[0])).map(
     (row) => row[0],
   );
   return {
@@ -1294,12 +1315,13 @@ function patch(text: string | undefined): Answer {
   const unchanged: string[] = [];
   const report = (row: Row) => {
     const [path, , , , apply, detail] = row;
-    if (apply === "live") applied.push({ path, apply, effect: detail });
+    if (NOW.has(path)) applied.push({ path, apply, effect: detail });
     else
       pending.push({
         path,
         needs: "restart",
         apply,
+        ...(apply === "live" ? { effect: detail } : {}),
         ...(apply === "reload" ? { unit: detail } : {}),
       });
   };
