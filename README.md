@@ -733,7 +733,11 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   its engine and holds **Pop out** and **Stop**; the video under it takes the rest of the page at
   its own aspect ratio (full screen on a phone). Under the video a strip shows live stats for this
   stream: state, peers, download and upload rate, how far it trails the live edge, the piece it
-  plays against the live head, the engine's buffer, upstream reconnects and viewers. The stats come
+  plays against the live head, the engine's buffer, upstream reconnects and viewers. On engines
+  that report cushion details, the buffer shows startup prebuffer progress, then queued media
+  and any retained HLS duration. The Buffer chart plots these durations separately. A healthy
+  live stream can have an empty output queue. These numbers describe media held by the engine,
+  and the browser player manages its own buffer. The stats come
   from the event feed when the dashboard server follows the engine, else from the stream's status
   every 2 seconds, and stop while the browser tab is hidden or the player is popped out. Every
   Watch in browser (Play, its history, Search, the Overview's Play) opens the page. Leaving it

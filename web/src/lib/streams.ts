@@ -62,6 +62,12 @@ export interface Recovery {
   activeUpstreams: number | null;
 }
 
+export interface StreamCushion {
+  startup: { phase: string | null; reservoirMs: number | null; targetMs: number | null } | null;
+  queuedMs: number | null;
+  hlsRetainedMs: number | null;
+}
+
 /** `GET /streams/{network}/{id}/status`, for a running session or a start-attempt record. */
 export interface StreamStatus {
   phase: Phase | null;
@@ -81,6 +87,7 @@ export interface StreamStatus {
   /** Measured incoming media rate, bits per second. */
   bitrate: number | null;
   bufferMs: number | null;
+  cushion?: StreamCushion | null;
   /** Bytes uploaded to peers since the session started. */
   uploaded: number | null;
   lag: Lag | null;
@@ -258,6 +265,8 @@ export function parseStatus(body: unknown, fetchedAt: number): StreamStatus {
   const error = obj(item.error);
   const normalization = obj(item.normalization);
   const resolution = obj(item.resolution);
+  const cushion = obj(item.cushion);
+  const startup = obj(cushion?.startup);
   return {
     phase,
     phaseRaw,
@@ -274,6 +283,17 @@ export function parseStatus(body: unknown, fetchedAt: number): StreamStatus {
     networkPath: str(item.network_path),
     bitrate: num(item.bitrate),
     bufferMs: num(item.buffer_ms),
+    ...(cushion && {
+      cushion: {
+        startup: startup && {
+          phase: str(startup.phase),
+          reservoirMs: num(startup.reservoir_ms),
+          targetMs: num(startup.target_ms),
+        },
+        queuedMs: num(obj(cushion.reassembler)?.buffer_pieces_ms),
+        hlsRetainedMs: num(obj(cushion.hls)?.retained_ms),
+      },
+    }),
     uploaded: num(item.uploaded),
     lag: parseLag(item.lag),
     livepos: parseLivePosition(item.livepos),

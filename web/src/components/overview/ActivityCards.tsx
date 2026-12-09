@@ -1,7 +1,6 @@
 import { ChevronRight } from "lucide-react";
-
 import { activitySubtitle, KindPill, peersText } from "@/components/overview/ActivityTable";
-import { formatLag, StatePill } from "@/components/streams/parts";
+import { formatLag, StatePill, StreamBuffer } from "@/components/streams/parts";
 import { formatMs, formatRate } from "@/lib/format";
 import {
   type ActivityRow,
@@ -78,7 +77,10 @@ export function ActivityCards({
                         label={item.row.entry.clients === 1 ? "viewer" : "viewers"}
                         value={String(item.row.entry.clients)}
                       />
-                      <Metric label="buffer" value={formatMs(item.row.status?.bufferMs ?? null)} />
+                      <div>
+                        <span className="text-muted-foreground">Buffer</span>
+                        <StreamBuffer status={item.row.status} />
+                      </div>
                       <Metric label="behind" value={formatLag(item.row.status?.lag)} />
                     </>
                   ) : (

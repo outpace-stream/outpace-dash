@@ -5,7 +5,7 @@ import type { CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
 import { formatMs, NONE } from "@/lib/format";
 import type { StreamRow } from "@/lib/monitor";
-import { type Lag, type StateBadge, stateBadge } from "@/lib/streams";
+import { type Lag, type StateBadge, type StreamStatus, stateBadge } from "@/lib/streams";
 import { cn } from "@/lib/utils";
 
 export function StatePill({ badge, className }: { badge: StateBadge; className?: string }) {
@@ -57,10 +57,16 @@ const LOW_STRIPES: CSSProperties = {
  * Server-side buffer as a bar (full at 10 s) and its duration. A normal buffer is neutral; a low
  * one is coloured, striped and labelled "low", so it reads without colour.
  */
-export function BufferBar({ ms }: { ms: number | null | undefined }) {
+export function BufferBar({
+  ms,
+  stalled = false,
+}: {
+  ms: number | null | undefined;
+  stalled?: boolean;
+}) {
   if (ms === null || ms === undefined) return <span className="text-muted-foreground">{NONE}</span>;
   const width = Math.min(ms / 10_000, 1) * 100;
-  const low = ms < LOW_BUFFER_MS;
+  const low = stalled && ms < LOW_BUFFER_MS;
   return (
     <span data-low={low ? "" : undefined} className="flex min-w-0 items-center gap-1.5">
       {/* The bar gives up width first, so the duration and its "low" label are never cut. */}
@@ -74,6 +80,33 @@ export function BufferBar({ ms }: { ms: number | null | undefined }) {
         {formatMs(ms)}
         {low && <span className="ml-1 text-[11px] font-medium">low</span>}
       </span>
+    </span>
+  );
+}
+
+export function StreamBuffer({ status }: { status?: StreamStatus | null }) {
+  const startup = status?.cushion?.startup;
+  if (startup?.phase === "collecting" || startup?.phase === "draining") {
+    const reservoir = formatMs(startup.reservoirMs);
+    const target = startup.targetMs;
+    return (
+      <span title="Startup media held by the engine before playback">
+        {startup.phase === "collecting" ? "Prebuffering" : "Draining prebuffer"} {reservoir}
+        {startup.phase === "collecting" &&
+          target !== null &&
+          target > 0 &&
+          ` / ${formatMs(target)}`}
+      </span>
+    );
+  }
+  const retained = status?.cushion?.hlsRetainedMs;
+  const queued = status?.cushion?.queuedMs ?? status?.bufferMs;
+  return (
+    <span title="Media queued for output by the engine">
+      <BufferBar ms={queued} stalled={status?.stalled} />
+      {retained != null && (
+        <span className="text-muted-foreground text-xs">HLS retained {formatMs(retained)}</span>
+      )}
     </span>
   );
 }
