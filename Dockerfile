@@ -61,7 +61,7 @@ LABEL org.opencontainers.image.source="https://github.com/outpace-stream/outpace
       org.opencontainers.image.description="Web dashboard for Outpace engines" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later"
 COPY --from=rootfs /rootfs/ /
-# The play history database; mount a volume here to keep it across container re-creation.
+# Mount a volume here to keep dashboard data across container re-creation.
 COPY --from=rootfs --chown=10001:10001 /rootfs-data/ /
 COPY --from=server /outpace-dash /usr/local/bin/outpace-dash
 COPY LICENSE /usr/share/doc/outpace-dash/LICENSE
@@ -69,7 +69,7 @@ COPY --from=geoip /geoip/dbip-country-lite.mmdb /usr/share/outpace-dash/dbip-cou
 COPY --from=geoip /geoip/DB-IP-NOTICE /usr/share/doc/outpace-dash/DB-IP-NOTICE
 # Inside the container the dashboard listens on all interfaces; publish the port deliberately.
 ENV OUTPACE_DASH_LISTEN=0.0.0.0:8080
-ENV OUTPACE_DASH_HISTORY_DB=/data/history.sqlite3
+ENV OUTPACE_DASH_PERSISTENCE=sqlite:/data/outpace-dash.sqlite3
 ENV OUTPACE_DASH_GEOIP_DB=/usr/share/outpace-dash/dbip-country-lite.mmdb
 VOLUME ["/data"]
 EXPOSE 8080/tcp

@@ -9,6 +9,7 @@ use outpace_dash::events::{self, Hub};
 use outpace_dash::geoip::{self, GeoIp};
 use outpace_dash::guard::{self, HostGuard};
 use outpace_dash::history::{self, History};
+use outpace_dash::persistence;
 use outpace_dash::proxy::{self, Proxy};
 use outpace_dash::{VERSION, app, healthcheck, serve, upstream};
 
@@ -126,11 +127,19 @@ async fn serve(options: Options) -> std::io::Result<()> {
     let watcher = tokio::spawn(loaded.watcher.run(store::POLL_INTERVAL));
     let tls = upstream::default_tls();
     let hub = Hub::new(loaded.handle.clone(), &tls, event_settings);
-    let play_history = History::from_env(
-        env(history::DB_ENV).as_deref(),
+    let persistence = persistence::from_env(
+        env(persistence::ENV).as_deref(),
         env("XDG_STATE_HOME").as_deref(),
         env("HOME").as_deref(),
-    );
+    )
+    .await;
+    let play_history = match persistence {
+        Ok(store) => History::new(store),
+        Err(reason) => {
+            eprintln!("outpace-dash: persistence: {reason}");
+            History::unavailable(reason)
+        }
+    };
     let recorder = history::recorder::spawn(loaded.handle.clone(), &tls, play_history.clone());
     let router = app::router(app::Services {
         assets: Arc::new(EmbeddedAssets),

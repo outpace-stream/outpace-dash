@@ -403,8 +403,9 @@ pub(crate) mod tests {
 
     /// The app over an in-memory history holding `home`'s two streams and one of `laptop`.
     fn app_with_history() -> (Router, Arc<History>) {
-        use crate::history::{Change, Sighting, Store, sqlite::SqliteStore};
-        let mut store = SqliteStore::open_in_memory().unwrap();
+        use crate::history::{Change, HistoryStore, Sighting};
+        use crate::persistence::sqlite::Sqlite;
+        let store = Sqlite::open_in_memory().unwrap();
         let sighting = |engine: &str, id: &str, at_ms| Sighting {
             engine: engine.to_owned(),
             network: "ace".to_owned(),
@@ -419,7 +420,7 @@ pub(crate) mod tests {
                 Change::Played(sighting("laptop", CID, 3)),
             ])
             .unwrap();
-        let history = History::new(Box::new(store));
+        let history = History::new(Arc::new(store));
         let mut services = services(MemoryAssets::default());
         services.history = history.clone();
         (router(services), history)
@@ -477,9 +478,10 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn history_delete_removes_ids_with_spaces_and_the_longest_ids() {
-        use crate::history::{Change, Sighting, Store, sqlite::SqliteStore};
+        use crate::history::{Change, HistoryStore, Sighting};
+        use crate::persistence::sqlite::Sqlite;
         let longest = "a".repeat(256);
-        let mut store = SqliteStore::open_in_memory().unwrap();
+        let store = Sqlite::open_in_memory().unwrap();
         let played = |id: &str, at_ms| {
             Change::Played(Sighting {
                 engine: "home".to_owned(),
@@ -492,7 +494,7 @@ pub(crate) mod tests {
         store
             .apply(&[played("a b", 1), played("a+b", 2), played(&longest, 3)])
             .unwrap();
-        let history = History::new(Box::new(store));
+        let history = History::new(Arc::new(store));
         let mut services = services(MemoryAssets::default());
         services.history = history.clone();
         let router = router(services);

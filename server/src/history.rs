@@ -4,9 +4,9 @@
 //! - **Recording.** [`recorder`] keeps one `/events` subscription per configured engine, always
 //!   on (independent of the browser feed), and turns `stream_started` events and snapshot stream
 //!   lists into [`Change`]s. Plays from VLC or any other client are recorded too.
-//! - **Storage.** Behind the [`Store`] trait; only the SQLite adapter ([`sqlite`]) ships. SQLite is
-//!   synchronous, so changes go through a bounded queue to one writer task that applies them in
-//!   batches on the blocking pool: a slow disk never stalls an engine feed.
+//! - **Storage.** The configured dashboard backend provides a [`HistoryStore`]. Changes go
+//!   through a bounded queue to one writer that applies batches on the blocking pool, so a
+//!   slow database never stalls an engine feed.
 //! - **Bounds.** One row per engine and stream (a replay updates it), at most [`MAX_ROWS`] rows;
 //!   the oldest are pruned. A full queue drops changes instead of growing.
 //! - **Failure.** When the database cannot be opened the server still runs: nothing is recorded
@@ -17,10 +17,8 @@
 //!   dashboard's own origin ([`crate::guard::same_origin`]).
 
 pub mod recorder;
-pub mod sqlite;
 
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
@@ -29,10 +27,6 @@ use serde::Serialize;
 use serde_json::json;
 use tokio::sync::mpsc;
 
-/// Environment variable naming the history database. `off` disables history.
-pub const DB_ENV: &str = "OUTPACE_DASH_HISTORY_DB";
-/// File name under the state directory when [`DB_ENV`] is not set.
-pub const DEFAULT_FILE: &str = "outpace-dash/history.sqlite3";
 /// Rows kept; older ones are pruned.
 pub const MAX_ROWS: usize = 1000;
 /// Rows `GET /api/history` returns without `limit`.
@@ -82,15 +76,16 @@ pub struct Entry {
     pub plays: u64,
 }
 
-/// A history storage adapter. Calls are synchronous and run on the blocking pool.
-pub trait Store: Send + 'static {
+/// Playback history operations provided by a dashboard persistence backend. Calls run on the
+/// blocking pool and may overlap; the adapter manages its own connection or pool.
+pub trait HistoryStore: Send + Sync + 'static {
     /// Applies `changes` in order, atomically, then prunes past [`MAX_ROWS`].
-    fn apply(&mut self, changes: &[Change]) -> Result<(), String>;
+    fn apply(&self, changes: &[Change]) -> Result<(), String>;
     /// The most recently played rows first, of one engine or all.
-    fn list(&mut self, engine: Option<&str>, limit: usize) -> Result<Vec<Entry>, String>;
+    fn list(&self, engine: Option<&str>, limit: usize) -> Result<Vec<Entry>, String>;
     /// Removes the rows of `engine` matching `target` (every row when `None`) and returns how
     /// many went.
-    fn delete(&mut self, engine: &str, target: Option<&Target>) -> Result<usize, String>;
+    fn delete(&self, engine: &str, target: Option<&Target>) -> Result<usize, String>;
 }
 
 /// One stream of an engine, for a delete. Without `network` it matches the id on any network.
@@ -100,53 +95,24 @@ pub struct Target {
     pub id: String,
 }
 
-type Shared = Arc<Mutex<Box<dyn Store>>>;
-
 /// The history as the rest of the server sees it.
 pub struct History {
-    inner: Result<(Shared, mpsc::Sender<Change>), String>,
+    inner: Result<(Arc<dyn HistoryStore>, mpsc::Sender<Change>), String>,
 }
 
 impl History {
     /// History backed by `store`, with its writer task running.
-    pub fn new(store: Box<dyn Store>) -> Arc<Self> {
-        let shared: Shared = Arc::new(Mutex::new(store));
+    pub fn new(store: Arc<dyn HistoryStore>) -> Arc<Self> {
         let (tx, rx) = mpsc::channel(QUEUE);
-        tokio::spawn(write_loop(shared.clone(), rx));
+        tokio::spawn(write_loop(store.clone(), rx));
         Arc::new(Self {
-            inner: Ok((shared, tx)),
+            inner: Ok((store, tx)),
         })
     }
 
     /// History that records nothing, because of `reason`.
     pub fn unavailable(reason: String) -> Arc<Self> {
         Arc::new(Self { inner: Err(reason) })
-    }
-
-    /// Opens the history named by [`DB_ENV`] (or the default path). Never fails: a database
-    /// that cannot be opened yields [`History::unavailable`] and a log line.
-    pub fn from_env(env: Option<&str>, state_home: Option<&str>, home: Option<&str>) -> Arc<Self> {
-        let path = match resolve_path(env, state_home, home) {
-            Ok(path) => path,
-            Err(reason) => {
-                eprintln!("outpace-dash: history: {reason}");
-                return Self::unavailable(reason);
-            }
-        };
-        match sqlite::SqliteStore::open(&path) {
-            Ok(store) => {
-                eprintln!(
-                    "outpace-dash: history: recording plays to {}",
-                    path.display()
-                );
-                Self::new(Box::new(store))
-            }
-            Err(err) => {
-                let reason = format!("cannot open {}: {err}", path.display());
-                eprintln!("outpace-dash: history: {reason}; plays are not recorded");
-                Self::unavailable(reason)
-            }
-        }
     }
 
     pub fn is_available(&self) -> bool {
@@ -168,7 +134,7 @@ impl History {
             Ok((shared, _)) => shared.clone(),
             Err(reason) => return Err(reason.clone()),
         };
-        tokio::task::spawn_blocking(move || lock(&shared).list(engine.as_deref(), limit))
+        tokio::task::spawn_blocking(move || shared.list(engine.as_deref(), limit))
             .await
             .map_err(|_| "the history query failed".to_owned())?
     }
@@ -179,27 +145,23 @@ impl History {
             Ok((shared, _)) => shared.clone(),
             Err(reason) => return Err(reason.clone()),
         };
-        tokio::task::spawn_blocking(move || lock(&shared).delete(&engine, target.as_ref()))
+        tokio::task::spawn_blocking(move || shared.delete(&engine, target.as_ref()))
             .await
             .map_err(|_| "the history delete failed".to_owned())?
     }
 }
 
-fn lock(shared: &Shared) -> std::sync::MutexGuard<'_, Box<dyn Store>> {
-    shared.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// Applies queued changes in batches until every sender is gone.
-async fn write_loop(shared: Shared, mut rx: mpsc::Receiver<Change>) {
+async fn write_loop(store: Arc<dyn HistoryStore>, mut rx: mpsc::Receiver<Change>) {
     let mut batch = Vec::with_capacity(BATCH);
     loop {
         if rx.recv_many(&mut batch, BATCH).await == 0 {
             return;
         }
         let changes = std::mem::take(&mut batch);
-        let store = shared.clone();
+        let store = store.clone();
         let result = tokio::task::spawn_blocking(move || {
-            let result = lock(&store).apply(&changes);
+            let result = store.apply(&changes);
             (result, changes)
         })
         .await;
@@ -214,35 +176,6 @@ async fn write_loop(shared: Shared, mut rx: mpsc::Receiver<Change>) {
             Err(_) => eprintln!("outpace-dash: history: write failed"),
         }
     }
-}
-
-/// The database path: [`DB_ENV`] when set (`off` disables history), else [`DEFAULT_FILE`] under
-/// `$XDG_STATE_HOME`, else under `$HOME/.local/state`.
-pub fn resolve_path(
-    env: Option<&str>,
-    state_home: Option<&str>,
-    home: Option<&str>,
-) -> Result<PathBuf, String> {
-    if let Some(value) = nonempty(env) {
-        if value.eq_ignore_ascii_case("off") {
-            return Err(format!("disabled ({DB_ENV}=off)"));
-        }
-        return Ok(PathBuf::from(value));
-    }
-    // XDG: a relative XDG_STATE_HOME is invalid and ignored.
-    if let Some(dir) = nonempty(state_home).filter(|d| d.starts_with('/')) {
-        return Ok(PathBuf::from(dir).join(DEFAULT_FILE));
-    }
-    if let Some(dir) = nonempty(home).filter(|d| d.starts_with('/')) {
-        return Ok(PathBuf::from(dir).join(".local/state").join(DEFAULT_FILE));
-    }
-    Err(format!(
-        "no database path: set {DB_ENV}, or HOME for the default; plays are not recorded"
-    ))
-}
-
-fn nonempty(value: Option<&str>) -> Option<&str> {
-    value.map(str::trim).filter(|v| !v.is_empty())
 }
 
 /// Unix milliseconds now.
@@ -395,26 +328,8 @@ fn json_response(status: StatusCode, body: &serde_json::Value) -> Response {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-
-    #[test]
-    fn path_prefers_env_then_xdg_then_home() {
-        assert_eq!(
-            resolve_path(Some("/data/h.db"), Some("/s"), Some("/h")).unwrap(),
-            PathBuf::from("/data/h.db")
-        );
-        assert_eq!(
-            resolve_path(None, Some("/s"), Some("/h")).unwrap(),
-            PathBuf::from("/s/outpace-dash/history.sqlite3")
-        );
-        assert_eq!(
-            resolve_path(Some(" "), Some("relative"), Some("/h")).unwrap(),
-            PathBuf::from("/h/.local/state/outpace-dash/history.sqlite3")
-        );
-        assert!(resolve_path(Some("OFF"), Some("/s"), Some("/h")).is_err());
-        assert!(resolve_path(None, None, None).is_err());
-    }
 
     #[test]
     fn query_is_validated() {
@@ -492,8 +407,8 @@ mod tests {
 
     #[tokio::test]
     async fn recorded_changes_are_listed() {
-        let store = sqlite::SqliteStore::open_in_memory().unwrap();
-        let history = History::new(Box::new(store));
+        let store = crate::persistence::sqlite::Sqlite::open_in_memory().unwrap();
+        let history = History::new(Arc::new(store));
         assert!(history.record(Change::Played(sighting("a", None, 10))));
         assert!(history.record(Change::Seen(sighting("a", Some("Synthetic"), 20))));
         // The writer is asynchronous: wait until it applied both changes.
@@ -512,7 +427,7 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
     }
 
-    pub(super) fn sighting(id: &str, name: Option<&str>, at_ms: i64) -> Sighting {
+    pub(crate) fn sighting(id: &str, name: Option<&str>, at_ms: i64) -> Sighting {
         Sighting {
             engine: "home".to_owned(),
             network: "ace".to_owned(),

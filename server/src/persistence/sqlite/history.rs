@@ -1,73 +1,15 @@
-//! The SQLite history adapter: one table, one row per engine and stream.
+//! SQLite operations for playback history.
 
-use std::path::Path;
+use rusqlite::params;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use super::Sqlite;
+use crate::history::{Change, Entry, HistoryStore, MAX_ROWS, Target};
 
-use super::{Change, Entry, MAX_ROWS, Store, Target};
-
-const SCHEMA_VERSION: i64 = 1;
-
-pub struct SqliteStore {
-    conn: Connection,
-}
-
-impl SqliteStore {
-    /// Opens (or creates) the database at `path`, creating its directory.
-    pub fn open(path: &Path) -> Result<Self, String> {
-        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-            std::fs::create_dir_all(dir).map_err(|err| err.to_string())?;
-        }
-        let conn = Connection::open(path).map_err(|err| err.to_string())?;
-        Self::init(conn)
-    }
-
-    /// A private in-memory database, for tests.
-    pub fn open_in_memory() -> Result<Self, String> {
-        Self::init(Connection::open_in_memory().map_err(|err| err.to_string())?)
-    }
-
-    fn init(conn: Connection) -> Result<Self, String> {
+impl HistoryStore for Sqlite {
+    fn apply(&self, changes: &[Change]) -> Result<(), String> {
         let fail = |err: rusqlite::Error| err.to_string();
-        conn.busy_timeout(std::time::Duration::from_secs(5))
-            .map_err(fail)?;
-        // WAL keeps a list query from waiting on a write; NORMAL is durable enough for history.
-        let _: Option<String> = conn
-            .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
-            .optional()
-            .map_err(fail)?;
-        conn.execute_batch(
-            "PRAGMA synchronous = NORMAL;
-             CREATE TABLE IF NOT EXISTS history (
-                 engine TEXT NOT NULL,
-                 network TEXT NOT NULL,
-                 stream TEXT NOT NULL,
-                 name TEXT,
-                 last_played INTEGER NOT NULL,
-                 plays INTEGER NOT NULL DEFAULT 1,
-                 PRIMARY KEY (engine, network, stream)
-             ) WITHOUT ROWID;
-             CREATE INDEX IF NOT EXISTS history_last_played ON history (last_played DESC);",
-        )
-        .map_err(fail)?;
-        let version: i64 = conn
-            .query_row("PRAGMA user_version", [], |row| row.get(0))
-            .map_err(fail)?;
-        if version > SCHEMA_VERSION {
-            return Err(format!(
-                "the database has schema version {version}, newer than this dashboard ({SCHEMA_VERSION})"
-            ));
-        }
-        conn.pragma_update(None, "user_version", SCHEMA_VERSION)
-            .map_err(fail)?;
-        Ok(Self { conn })
-    }
-}
-
-impl Store for SqliteStore {
-    fn apply(&mut self, changes: &[Change]) -> Result<(), String> {
-        let fail = |err: rusqlite::Error| err.to_string();
-        let tx = self.conn.transaction().map_err(fail)?;
+        let mut conn = self.connection();
+        let tx = conn.transaction().map_err(fail)?;
         {
             let mut played = tx
                 .prepare_cached(
@@ -106,10 +48,10 @@ impl Store for SqliteStore {
         tx.commit().map_err(fail)
     }
 
-    fn list(&mut self, engine: Option<&str>, limit: usize) -> Result<Vec<Entry>, String> {
+    fn list(&self, engine: Option<&str>, limit: usize) -> Result<Vec<Entry>, String> {
         let fail = |err: rusqlite::Error| err.to_string();
-        let mut statement = self
-            .conn
+        let conn = self.connection();
+        let mut statement = conn
             .prepare_cached(
                 "SELECT engine, network, stream, name, last_played, plays FROM history
                  WHERE ?1 IS NULL OR engine = ?1
@@ -131,13 +73,12 @@ impl Store for SqliteStore {
         rows.collect::<Result<_, _>>().map_err(fail)
     }
 
-    fn delete(&mut self, engine: &str, target: Option<&Target>) -> Result<usize, String> {
+    fn delete(&self, engine: &str, target: Option<&Target>) -> Result<usize, String> {
         let fail = |err: rusqlite::Error| err.to_string();
+        let conn = self.connection();
         match target {
-            None => self
-                .conn
-                .execute("DELETE FROM history WHERE engine = ?1", params![engine]),
-            Some(target) => self.conn.execute(
+            None => conn.execute("DELETE FROM history WHERE engine = ?1", params![engine]),
+            Some(target) => conn.execute(
                 "DELETE FROM history
                  WHERE engine = ?1 AND stream = ?2 AND (?3 IS NULL OR network = ?3)",
                 params![engine, target.id, target.network],
@@ -149,16 +90,16 @@ impl Store for SqliteStore {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::sighting;
     use super::*;
+    use crate::history::tests::sighting;
 
-    fn store() -> SqliteStore {
-        SqliteStore::open_in_memory().unwrap()
+    fn store() -> Sqlite {
+        Sqlite::open_in_memory().unwrap()
     }
 
     #[test]
     fn played_bumps_and_seen_only_fills_the_name() {
-        let mut store = store();
+        let store = store();
         store
             .apply(&[Change::Played(sighting("a", None, 10))])
             .unwrap();
@@ -186,7 +127,7 @@ mod tests {
 
     #[test]
     fn seen_inserts_a_missing_stream() {
-        let mut store = store();
+        let store = store();
         store
             .apply(&[Change::Seen(sighting("b", None, 7))])
             .unwrap();
@@ -195,7 +136,7 @@ mod tests {
 
     #[test]
     fn list_orders_filters_and_limits() {
-        let mut store = store();
+        let store = store();
         let mut other = sighting("c", None, 30);
         other.engine = "laptop".to_owned();
         store
@@ -219,7 +160,7 @@ mod tests {
 
     #[test]
     fn rows_are_capped() {
-        let mut store = store();
+        let store = store();
         let changes: Vec<_> = (0..MAX_ROWS as i64 + 5)
             .map(|i| Change::Played(sighting(&format!("s{i}"), None, i)))
             .collect();
@@ -231,7 +172,7 @@ mod tests {
 
     #[test]
     fn delete_removes_one_entry_or_clears_an_engine() {
-        let mut store = store();
+        let store = store();
         let mut other_engine = sighting("a", None, 30);
         other_engine.engine = "laptop".to_owned();
         let mut other_network = sighting("a", None, 40);
@@ -273,15 +214,36 @@ mod tests {
         assert_eq!(rest[0].engine, "laptop");
     }
 
-    #[test]
-    fn file_database_survives_reopen() {
+    #[tokio::test]
+    async fn configured_backend_reopens_an_existing_database() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("nested/history.sqlite3");
-        SqliteStore::open(&path)
-            .unwrap()
-            .apply(&[Change::Played(sighting("a", Some("Synthetic"), 1))])
+        let path = dir.path().join("history.sqlite3");
+        let legacy = rusqlite::Connection::open(&path).unwrap();
+        legacy
+            .execute_batch(
+                "CREATE TABLE history (
+                     engine TEXT NOT NULL,
+                     network TEXT NOT NULL,
+                     stream TEXT NOT NULL,
+                     name TEXT,
+                     last_played INTEGER NOT NULL,
+                     plays INTEGER NOT NULL DEFAULT 1,
+                     PRIMARY KEY (engine, network, stream)
+                 ) WITHOUT ROWID;
+                 CREATE INDEX history_last_played ON history (last_played DESC);
+                 PRAGMA user_version = 1;
+                 INSERT INTO history VALUES ('home', 'ace', 'a', 'Synthetic', 1, 1);",
+            )
             .unwrap();
-        let rows = SqliteStore::open(&path).unwrap().list(None, 10).unwrap();
+        drop(legacy);
+
+        let setting = format!("sqlite:{}", path.display());
+        let backend = crate::persistence::from_env(Some(&setting), None, None)
+            .await
+            .unwrap();
+        let history = crate::history::History::new(backend);
+        let rows = history.list(None, 10).await.unwrap();
+        assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].name.as_deref(), Some("Synthetic"));
     }
 }
