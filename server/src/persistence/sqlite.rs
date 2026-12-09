@@ -3,17 +3,18 @@
 mod history;
 
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rusqlite::{Connection, TransactionBehavior};
+use tokio::task::JoinHandle;
 
 use super::Persistence;
 
 const SCHEMA_VERSION: i64 = 1;
 
 pub(crate) struct Sqlite {
-    conn: Mutex<Connection>,
+    conn: Arc<Mutex<Connection>>,
 }
 
 impl Sqlite {
@@ -40,12 +41,19 @@ impl Sqlite {
         conn.pragma_update(None, "synchronous", "NORMAL")
             .map_err(|err| err.to_string())?;
         Ok(Self {
-            conn: Mutex::new(conn),
+            conn: Arc::new(Mutex::new(conn)),
         })
     }
 
-    fn connection(&self) -> MutexGuard<'_, Connection> {
-        self.conn.lock().unwrap_or_else(|err| err.into_inner())
+    fn run<T: Send + 'static>(
+        &self,
+        operation: impl FnOnce(&mut Connection) -> T + Send + 'static,
+    ) -> JoinHandle<T> {
+        let conn = self.conn.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut conn = conn.lock().unwrap_or_else(|err| err.into_inner());
+            operation(&mut conn)
+        })
     }
 }
 

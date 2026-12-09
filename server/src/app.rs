@@ -402,7 +402,7 @@ pub(crate) mod tests {
     const CID: &str = "cid:0123456789abcdef0123456789abcdef01234567";
 
     /// The app over an in-memory history holding `home`'s two streams and one of `laptop`.
-    fn app_with_history() -> (Router, Arc<History>) {
+    async fn app_with_history() -> (Router, Arc<History>) {
         use crate::history::{Change, HistoryStore, Sighting};
         use crate::persistence::sqlite::Sqlite;
         let store = Sqlite::open_in_memory().unwrap();
@@ -414,11 +414,12 @@ pub(crate) mod tests {
             at_ms,
         };
         store
-            .apply(&[
+            .apply(&mut vec![
                 Change::Played(sighting("home", CID, 1)),
                 Change::Played(sighting("home", "ih:x", 2)),
                 Change::Played(sighting("laptop", CID, 3)),
             ])
+            .await
             .unwrap();
         let history = History::new(Arc::new(store));
         let mut services = services(MemoryAssets::default());
@@ -454,7 +455,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn history_delete_removes_one_entry() {
-        let (router, history) = app_with_history();
+        let (router, history) = app_with_history().await;
         // The id arrives percent-encoded, as the web's encodeURIComponent sends it.
         let (status, response) = delete_history(
             router.clone(),
@@ -492,7 +493,12 @@ pub(crate) mod tests {
             })
         };
         store
-            .apply(&[played("a b", 1), played("a+b", 2), played(&longest, 3)])
+            .apply(&mut vec![
+                played("a b", 1),
+                played("a+b", 2),
+                played(&longest, 3),
+            ])
+            .await
             .unwrap();
         let history = History::new(Arc::new(store));
         let mut services = services(MemoryAssets::default());
@@ -511,7 +517,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn history_delete_clears_one_engine() {
-        let (router, history) = app_with_history();
+        let (router, history) = app_with_history().await;
         let (status, _) = delete_history(router.clone(), "engine=home").await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert!(ids(&history, "home").await.is_empty());
@@ -523,7 +529,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn history_delete_validates_its_parameters() {
-        let (router, history) = app_with_history();
+        let (router, history) = app_with_history().await;
         for query in [
             "",
             "id=ih%3Ax",
@@ -542,7 +548,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn history_delete_must_be_same_origin() {
-        let (router, history) = app_with_history();
+        let (router, history) = app_with_history().await;
         let refused: [&[(&str, &str)]; 4] = [
             &[],
             &[("origin", "http://evil.example")],

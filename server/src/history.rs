@@ -5,8 +5,8 @@
 //!   on (independent of the browser feed), and turns `stream_started` events and snapshot stream
 //!   lists into [`Change`]s. Plays from VLC or any other client are recorded too.
 //! - **Storage.** The configured dashboard backend provides a [`HistoryStore`]. Changes go
-//!   through a bounded queue to one writer that applies batches on the blocking pool, so a
-//!   slow database never stalls an engine feed.
+//!   through a bounded queue to one writer that awaits batches, so a slow database never stalls
+//!   an engine feed.
 //! - **Bounds.** One row per engine and stream (a replay updates it), at most [`MAX_ROWS`] rows;
 //!   the oldest are pruned. A full queue drops changes instead of growing.
 //! - **Failure.** When the database cannot be opened the server still runs: nothing is recorded
@@ -18,6 +18,8 @@
 
 pub mod recorder;
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -76,16 +78,20 @@ pub struct Entry {
     pub plays: u64,
 }
 
-/// Playback history operations provided by a dashboard persistence backend. Calls run on the
-/// blocking pool and may overlap; the adapter manages its own connection or pool.
+/// A sendable operation on a configured storage backend.
+pub type StoreFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;
+
+/// Playback history operations provided by a dashboard persistence backend.
+/// Adapters manage their own async I/O or dispatch blocking work off the runtime.
 pub trait HistoryStore: Send + Sync + 'static {
-    /// Applies `changes` in order, atomically, then prunes past [`MAX_ROWS`].
-    fn apply(&self, changes: &[Change]) -> Result<(), String>;
+    /// Applies changes in order, atomically, then prunes past [`MAX_ROWS`].
+    /// The caller reuses the buffer. A blocking adapter can take it and return it after I/O.
+    fn apply<'a>(&'a self, changes: &'a mut Vec<Change>) -> StoreFuture<'a, ()>;
     /// The most recently played rows first, of one engine or all.
-    fn list(&self, engine: Option<&str>, limit: usize) -> Result<Vec<Entry>, String>;
+    fn list(&self, engine: Option<String>, limit: usize) -> StoreFuture<'_, Vec<Entry>>;
     /// Removes the rows of `engine` matching `target` (every row when `None`) and returns how
     /// many went.
-    fn delete(&self, engine: &str, target: Option<&Target>) -> Result<usize, String>;
+    fn delete(&self, engine: String, target: Option<Target>) -> StoreFuture<'_, usize>;
 }
 
 /// One stream of an engine, for a delete. Without `network` it matches the id on any network.
@@ -130,51 +136,29 @@ impl History {
 
     /// The most recently played rows first.
     pub async fn list(&self, engine: Option<String>, limit: usize) -> Result<Vec<Entry>, String> {
-        let shared = match &self.inner {
-            Ok((shared, _)) => shared.clone(),
-            Err(reason) => return Err(reason.clone()),
-        };
-        tokio::task::spawn_blocking(move || shared.list(engine.as_deref(), limit))
-            .await
-            .map_err(|_| "the history query failed".to_owned())?
+        match &self.inner {
+            Ok((store, _)) => store.list(engine, limit).await,
+            Err(reason) => Err(reason.clone()),
+        }
     }
 
     /// Removes one entry of `engine`, or all of them; returns how many rows went.
     pub async fn delete(&self, engine: String, target: Option<Target>) -> Result<usize, String> {
-        let shared = match &self.inner {
-            Ok((shared, _)) => shared.clone(),
-            Err(reason) => return Err(reason.clone()),
-        };
-        tokio::task::spawn_blocking(move || shared.delete(&engine, target.as_ref()))
-            .await
-            .map_err(|_| "the history delete failed".to_owned())?
+        match &self.inner {
+            Ok((store, _)) => store.delete(engine, target).await,
+            Err(reason) => Err(reason.clone()),
+        }
     }
 }
 
 /// Applies queued changes in batches until every sender is gone.
 async fn write_loop(store: Arc<dyn HistoryStore>, mut rx: mpsc::Receiver<Change>) {
     let mut batch = Vec::with_capacity(BATCH);
-    loop {
-        if rx.recv_many(&mut batch, BATCH).await == 0 {
-            return;
+    while rx.recv_many(&mut batch, BATCH).await != 0 {
+        if let Err(err) = store.apply(&mut batch).await {
+            eprintln!("outpace-dash: history: write failed: {err}");
         }
-        let changes = std::mem::take(&mut batch);
-        let store = store.clone();
-        let result = tokio::task::spawn_blocking(move || {
-            let result = store.apply(&changes);
-            (result, changes)
-        })
-        .await;
-        match result {
-            Ok((result, mut changes)) => {
-                if let Err(err) = result {
-                    eprintln!("outpace-dash: history: write failed: {err}");
-                }
-                changes.clear();
-                batch = changes;
-            }
-            Err(_) => eprintln!("outpace-dash: history: write failed"),
-        }
+        batch.clear();
     }
 }
 
