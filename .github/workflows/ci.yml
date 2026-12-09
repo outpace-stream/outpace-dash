@@ -26,7 +26,7 @@ jobs:
   web:
     name: Web
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: web
@@ -76,14 +76,27 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium-headless-shell
 
+      # apt mirrors occasionally hang, so each attempt is bounded and retried.
       - name: Install Playwright browser
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: pnpm exec playwright install --with-deps chromium-headless-shell
+        timeout-minutes: 13
+        run: |
+          for attempt in 1 2 3; do
+            timeout 4m pnpm exec playwright install --with-deps chromium-headless-shell && exit 0
+            echo "::warning::Playwright install attempt $attempt failed"
+          done
+          exit 1
 
       # The browser comes from the cache; only its system libraries need installing.
       - name: Install Playwright system dependencies
         if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: pnpm exec playwright install-deps chromium-headless-shell
+        timeout-minutes: 13
+        run: |
+          for attempt in 1 2 3; do
+            timeout 4m pnpm exec playwright install-deps chromium-headless-shell && exit 0
+            echo "::warning::Playwright system dependency install attempt $attempt failed"
+          done
+          exit 1
 
       - name: Layout smoke tests
         run: pnpm e2e
