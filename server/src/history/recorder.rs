@@ -444,7 +444,7 @@ mod feed_tests {
 
     use super::*;
     use crate::config::{Config, EngineUrl, Source};
-    use crate::history::sqlite::SqliteStore;
+    use crate::persistence::sqlite::Sqlite;
 
     const ID: &str = "cid:0123456789abcdef0123456789abcdef01234567";
 
@@ -477,7 +477,7 @@ mod feed_tests {
             listen: None,
             engines: vec![engine],
         });
-        let history = History::new(Box::new(SqliteStore::open_in_memory().unwrap()));
+        let history = History::new(Arc::new(Sqlite::open_in_memory().unwrap()));
         let task = spawn(config, &upstream::default_tls(), history.clone());
         let mut entries = Vec::new();
         for _ in 0..400 {

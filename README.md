@@ -60,7 +60,7 @@ only the static `outpace-dash` binary (the web app is embedded in it), and runs 
 | `--config <PATH>` | | Config file; overrides `OUTPACE_DASH_CONFIG` |
 | `OUTPACE_DASH_CONFIG` | `/config/dash.toml` | Config file. A missing file at the default path is fine; a path set with `--config` or this variable must exist at startup |
 | `OUTPACE_DASH_ENGINE` | | Single-engine shortcut: the URL of one engine, listed with id `default` and named after its host. Used only when the config file does not exist |
-| `OUTPACE_DASH_HISTORY_DB` | `$XDG_STATE_HOME/outpace-dash/history.sqlite3`, else `$HOME/.local/state/outpace-dash/history.sqlite3` | The play history database (SQLite), created with its directory on first start; `off` turns history off. The container image sets `/data/history.sqlite3`, see [Play history](#play-history) |
+| `OUTPACE_DASH_PERSISTENCE` | `sqlite:$XDG_STATE_HOME/outpace-dash/outpace-dash.sqlite3`, else `sqlite:$HOME/.local/state/outpace-dash/outpace-dash.sqlite3` | Shared dashboard persistence. Set `sqlite:<path>` to choose a SQLite file or `off` to disable persistence. The image sets `sqlite:/data/outpace-dash.sqlite3` |
 | `OUTPACE_DASH_GEOIP_DB` | | An IP-to-country database in MaxMind DB format (`.mmdb`), such as DB-IP's free IP to Country Lite, for the peer country flags; unset or `off` shows no flags. Read once at startup. The container image sets `/usr/share/outpace-dash/dbip-country-lite.mmdb`, see [Peer countries](#peer-countries) |
 | `OUTPACE_DASH_ALLOWED_HOSTS` | | Extra `Host` names the dashboard answers, comma-separated: `dash.example.com`, `*.example.com` (subdomains only), or `*` to turn the DNS-rebinding guard off. No ports. See [Security](#security) |
 | `OUTPACE_DASH_HOST_CHECK` | `default` | `strict` stops trusting single-label names and `.local`, `.internal`, `.home.arpa`, `.lan`, `.localdomain` names without an `OUTPACE_DASH_ALLOWED_HOSTS` entry |
@@ -73,6 +73,17 @@ Invalid values of the last five stop startup with an error.
 Listen address precedence: `--listen`, then `OUTPACE_DASH_LISTEN`, then the file's `listen`, then
 `127.0.0.1:8080`. The image sets `OUTPACE_DASH_LISTEN`, so inside a container the file's `listen`
 applies only if you clear that variable.
+
+### Persistence
+
+The dashboard opens one persistence backend at startup. SQLite is the supported backend, and
+play history is the first feature to use it. SQLite creates the database and its parent directory
+as needed. In a container, mount a volume or a directory at `/data` that's writable by uid 10001.
+
+To reuse an existing SQLite database, set `OUTPACE_DASH_PERSISTENCE=sqlite:<existing-path>`.
+For example, set `OUTPACE_DASH_PERSISTENCE=sqlite:/data/history.sqlite3` to reopen a database
+from an earlier container image. For a native install, point to the existing file under the
+state directory or to the path you configured previously.
 
 ### Config file
 
@@ -212,15 +223,12 @@ dashboard, VLC, a TV or any other client), and serves it on `GET /api/history` f
 - **Engine cost.** An engine does no snapshot work while nobody subscribes to its feed. With the
   recorder it builds one snapshot per second for as long as the dashboard runs, and the
   subscription takes one of its 32 feed connections.
-- **Storage.** A SQLite database at `OUTPACE_DASH_HISTORY_DB` (see
-  [Configuration](#configuration)), behind a storage adapter, so other backends can be added
-  later. One row per engine and stream: playing it again moves its time and counts the play. At
-  most 1000 rows; the least recently played are dropped. Writes are batched off the feed path, and
-  a burst of more than 256 changes at once drops the excess. In the container image the database
-  lives in the `/data` volume; mount a named volume or a directory there (writable by uid 10001)
-  to keep it when the container is re-created.
-- **When it cannot open the database** (the path is not writable, or history is `off`), the
-  dashboard still runs, records nothing, logs why, and `GET /api/history` answers `503`.
+- **Storage.** Play history uses the [configured persistence backend](#persistence). Playing a
+  stream again updates its time and play count on that engine. The database keeps the 1000 most
+  recently played entries. Writes run in batches off the feed path, and the queue holds up to
+  256 changes before dropping new ones.
+- **When persistence is unavailable**, the dashboard still runs, logs the reason, and returns
+  `503` from the history API. This also applies when persistence is `off`.
 
 `GET /api/history[?engine=<id>][&limit=<n>]` lists the most recently played streams first (all
 engines unless `engine` names one; `limit` is 1 to 1000, default 200):

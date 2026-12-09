@@ -26,7 +26,7 @@ services:
       # proxy)? List it here, or its DNS-rebinding guard answers 403.
       # OUTPACE_DASH_ALLOWED_HOSTS: dash.example.com
     volumes:
-      # Play history (SQLite), kept across container re-creation.
+      # Dashboard persistence, kept across container re-creation.
       - dash-data:/data
       # For several engines, or a public_url, use a config file instead (see
       # dash.example.toml). Mount the directory, not the file: editors save by

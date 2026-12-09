@@ -14,6 +14,7 @@ pub mod guard;
 pub mod healthcheck;
 pub mod history;
 pub mod outbound;
+pub mod persistence;
 pub mod proxy;
 pub mod serve;
 #[cfg(test)]
