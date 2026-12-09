@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { BufferBar, formatLag, StatePill } from "@/components/streams/parts";
+import { formatLag, StatePill, StreamBuffer } from "@/components/streams/parts";
 import { formatCount, formatRate, NONE } from "@/lib/format";
 import { downloadRate, type StreamStatus, stateBadge } from "@/lib/streams";
 import { cn } from "@/lib/utils";
@@ -40,8 +40,8 @@ function stats(status: StreamStatus): Stat[] {
     },
     {
       label: "Buffer",
-      value: <BufferBar ms={status.bufferMs} />,
-      hint: "Media buffered on the engine ahead of the output",
+      value: <StreamBuffer status={status} />,
+      hint: "Server-side startup prebuffer, output queue and HLS retention",
     },
     {
       label: "Reconnects",

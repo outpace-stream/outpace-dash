@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, ChevronsUpDown, Settings2 } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
 
-import { BufferBar, formatLag, StatePill, StreamActions } from "@/components/streams/parts";
+import { formatLag, StatePill, StreamActions, StreamBuffer } from "@/components/streams/parts";
 import { Button } from "@/components/ui/button";
 import { ingestLabel } from "@/lib/broadcasts";
 import { formatBitrate, formatCount, formatRate, NONE } from "@/lib/format";
@@ -316,7 +316,7 @@ export function ActivityTable({
                 <td className={cn(td, WIDE, "text-right tabular-nums")}>
                   {played ? formatBitrate(bitrate) : null}
                 </td>
-                <td className="px-2 py-2">{played ? <BufferBar ms={status?.bufferMs} /> : null}</td>
+                <td className="px-2 py-2">{played ? <StreamBuffer status={status} /> : null}</td>
                 <td className={cn(td, "text-right tabular-nums")}>
                   {played ? formatLag(status?.lag) : null}
                 </td>
