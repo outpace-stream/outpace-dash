@@ -32,6 +32,8 @@ export interface HistorySample {
   served: number | null;
   /** Server-side buffer, milliseconds. */
   buffer: number | null;
+  startupBuffer?: number | null;
+  hlsRetained?: number | null;
   /** Estimated time behind the live edge, milliseconds. */
   lag: number | null;
   /** The cumulative upload counter, to notice a session restarted under the same id. */
@@ -45,7 +47,9 @@ export function sampleFromStatus(status: StreamStatus): HistorySample {
     up: status.uploadRate === null ? null : status.uploadRate * 8,
     peers: status.peers,
     served: status.peersServed,
-    buffer: status.bufferMs,
+    buffer: status.cushion ? status.cushion.queuedMs : status.bufferMs,
+    startupBuffer: status.cushion?.startup?.reservoirMs,
+    hlsRetained: status.cushion?.hlsRetainedMs,
     lag: status.lag?.headPieces === 0 ? 0 : (status.lag?.headMs ?? null),
     uploaded: status.uploaded,
   };
@@ -144,7 +148,7 @@ export function summarize(samples: readonly HistorySample[], key: SeriesKey): Se
   let max: number | null = null;
   for (const sample of samples) {
     const value = sample[key];
-    if (value === null) continue;
+    if (value == null) continue;
     min = min === null ? value : Math.min(min, value);
     max = max === null ? value : Math.max(max, value);
   }

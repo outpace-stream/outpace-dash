@@ -58,8 +58,12 @@ export const PANELS: Panel[] = [
   {
     id: "buffer",
     title: "Buffer",
-    unit: "server-side media queued",
-    config: { buffer: { label: "Buffer", color: "var(--chart-1)" } },
+    unit: "server-side media duration",
+    config: {
+      buffer: { label: "Output queue", color: "var(--chart-1)" },
+      startupBuffer: { label: "Startup prebuffer", color: "var(--chart-2)" },
+      hlsRetained: { label: "HLS retained", color: "var(--chart-3)" },
+    },
     format: formatMs,
   },
   {

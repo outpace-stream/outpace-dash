@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 
 import { ChartsTab, PANELS, PanelSummary, updateSource } from "@/components/streams/ChartsTab";
 import type { StreamRow } from "@/lib/monitor";
-import { type HistorySample, StreamHistory, StreamHistoryContext } from "@/lib/stream-history";
+import {
+  type HistorySample,
+  StreamHistory,
+  StreamHistoryContext,
+  sampleFromStatus,
+} from "@/lib/stream-history";
 import { parseStatus, parseStreamList } from "@/lib/streams";
 
 const panel = (id: string) => {
@@ -97,4 +102,26 @@ describe("updateSource", () => {
     expect(updateSource({ ...base, statusError: new Error("x") })).toMatch(/^paused: the last/);
     expect(updateSource({ ...base, status: null })).toMatch(/ended/);
   });
+});
+
+it("charts startup, output queue and HLS retention separately", () => {
+  const status = parseStatus(
+    {
+      buffer_ms: 9000,
+      lag: { head_pieces: 4, head_ms: 3600 },
+      cushion: {
+        startup: { phase: "collecting", reservoir_ms: 9000, target_ms: 30000 },
+        reassembler: { buffer_pieces_ms: 0 },
+        hls: { retained_ms: 12000 },
+      },
+    },
+    0,
+  );
+  expect(sampleFromStatus(status)).toMatchObject({
+    buffer: 0,
+    startupBuffer: 9000,
+    hlsRetained: 12000,
+    lag: 3600,
+  });
+  expect(sampleFromStatus(parseStatus({ buffer_ms: 9000 }, 0)).buffer).toBe(9000);
 });
