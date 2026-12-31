@@ -179,7 +179,7 @@ export function castError(status: number, body: unknown): EngineRequestError {
 
 /**
  * Text for a failed play. A cold stream can take longer to start than the dashboard proxy waits
- * for an API answer (30 s). The engine runs the cast inside the request, so a dropped request may
+ * for a cast play (90 s). The engine runs the cast inside the request, so a dropped request may
  * stop it part way; the renderer's status shows whether anything began.
  */
 export function playFailure(error: Error): string {

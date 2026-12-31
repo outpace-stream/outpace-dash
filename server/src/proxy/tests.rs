@@ -240,6 +240,13 @@ async fn fake_engine() -> FakeEngine {
             }),
         )
         .route(
+            "/cast/targets/{target}/{command}",
+            any(|| async {
+                tokio::time::sleep(Duration::from_secs(40)).await;
+                "slow renderer"
+            }),
+        )
+        .route(
             "/streams/hang",
             get(|| async {
                 tokio::time::sleep(Duration::from_millis(600)).await;
@@ -1093,6 +1100,74 @@ async fn api_timeouts_are_504_but_media_may_wait() {
         collected.is_err(),
         "a truncated body is an error, not a short success"
     );
+}
+
+#[tokio::test]
+async fn cast_play_may_outlast_the_api_timeout() {
+    let engine = fake_engine().await;
+    let dash = dash(&engine).await;
+    // Open both keep-alive connections in real time: a paused clock could jump past the connect
+    // timeout while a socket is still connecting.
+    let response = dash.get("/e/home/healthz").await;
+    response.into_body().collect().await.unwrap();
+    tokio::time::pause();
+
+    let send = async |method: Method, path: &str| {
+        let request = dash
+            .request(method, path)
+            .header(header::ORIGIN, dash.origin())
+            .body(Body::empty())
+            .unwrap();
+        let started = tokio::time::Instant::now();
+        let response = dash.send(request).await;
+        (response, started.elapsed().as_secs())
+    };
+
+    // The engine answers these after 40 s.
+    let (response, waited) = send(Method::POST, "/e/home/cast/targets/tv/play").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(waited, 40);
+    response.into_body().collect().await.unwrap();
+
+    // Any other API route, the rest of the cast API included, still ends at 30 s.
+    let (response, waited) = send(Method::POST, "/e/home/cast/targets/tv/stop").await;
+    assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
+    assert_eq!(waited, 30);
+    assert_eq!(error_code(response).await, "engine_timeout");
+}
+
+#[tokio::test]
+async fn cast_play_still_times_out() {
+    let engine = fake_engine().await;
+    let settings = Settings {
+        cast_play_timeout: Duration::from_millis(300),
+        ..Settings::default()
+    };
+    let dash = dash_settings(&engine, settings).await;
+    let request = dash
+        .request(Method::POST, "/e/home/cast/targets/tv/play")
+        .header(header::ORIGIN, dash.origin())
+        .body(Body::empty())
+        .unwrap();
+    let response = dash.send(request).await;
+    assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
+    assert_eq!(error_code(response).await, "engine_timeout");
+}
+
+#[test]
+fn only_the_exact_cast_play_route_waits_longer() {
+    assert!(is_cast_play("/cast/targets/tv/play"));
+    for other in [
+        "/cast/targets",
+        "/cast/targets/play",
+        "/cast/targets//play",
+        "/cast/targets/tv/stop",
+        "/cast/targets/tv/x/play",
+        "/cast/targets/tv/play/",
+        "/search/tv/play",
+    ] {
+        assert!(!is_cast_play(other), "{other}");
+    }
 }
 
 #[tokio::test]

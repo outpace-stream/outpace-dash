@@ -56,6 +56,10 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Wait for response headers on API routes. Media and event routes have none (see
 /// [`STREAMING_PREFIXES`]).
 pub const HEADER_TIMEOUT: Duration = Duration::from_secs(30);
+/// Wait for response headers on `POST /cast/targets/{target}/play`. The engine starts the stream
+/// and then runs the whole renderer sequence inside the request: Stop (5 s), SetAVTransportURI
+/// and its retry (15 s each), Play (15 s) and a Stop after a failure (5 s).
+pub const CAST_PLAY_TIMEOUT: Duration = Duration::from_secs(90);
 /// Longest wait for the next body frame of an API response with a `Content-Length`, counted
 /// from when the browser asks for it. Media and event routes, and bodies without a length (live
 /// TS, SSE), have no limit.
@@ -83,6 +87,7 @@ pub struct Settings {
     pub max_connections_per_client: usize,
     pub connect_timeout: Duration,
     pub header_timeout: Duration,
+    pub cast_play_timeout: Duration,
     pub idle_timeout: Duration,
     pub max_request_body: usize,
 }
@@ -94,6 +99,7 @@ impl Default for Settings {
             max_connections_per_client: DEFAULT_MAX_CONNECTIONS_PER_CLIENT,
             connect_timeout: CONNECT_TIMEOUT,
             header_timeout: HEADER_TIMEOUT,
+            cast_play_timeout: CAST_PLAY_TIMEOUT,
             idle_timeout: IDLE_TIMEOUT,
             max_request_body: MAX_REQUEST_BODY,
         }
@@ -312,6 +318,11 @@ pub async fn handle(proxy: Arc<Proxy>, request: Request) -> Response {
     let head_only = parts.method == Method::HEAD;
     let first_segment = rest[1..].split('/').next().unwrap_or_default();
     let unbounded_wait = ingest || (!state_changing && STREAMING_PREFIXES.contains(&first_segment));
+    let header_timeout = if parts.method == Method::POST && is_cast_play(rest) {
+        proxy.settings.cast_play_timeout
+    } else {
+        proxy.settings.header_timeout
+    };
 
     let mut upstream = axum::http::Request::new(Limited::new(body, body_limit));
     *upstream.method_mut() = parts.method;
@@ -324,7 +335,7 @@ pub async fn handle(proxy: Arc<Proxy>, request: Request) -> Response {
     let result = if unbounded_wait {
         sent.await
     } else {
-        match tokio::time::timeout(proxy.settings.header_timeout, sent).await {
+        match tokio::time::timeout(header_timeout, sent).await {
             Ok(result) => result,
             Err(_) => return engine_timeout(),
         }
@@ -382,6 +393,13 @@ pub(crate) fn authorize(_engine: &Engine, _headers: &mut HeaderMap) {}
 fn is_ingest(rest: &str) -> bool {
     rest.strip_prefix("/broadcast/")
         .is_some_and(|name| !name.is_empty() && !name.contains('/'))
+}
+
+/// `/cast/targets/{target}/play`, which waits for the renderer (see [`CAST_PLAY_TIMEOUT`]).
+fn is_cast_play(rest: &str) -> bool {
+    rest.strip_prefix("/cast/targets/")
+        .and_then(|rest| rest.strip_suffix("/play"))
+        .is_some_and(|target| !target.is_empty() && !target.contains('/'))
 }
 
 fn content_length(headers: &HeaderMap) -> Option<u64> {
