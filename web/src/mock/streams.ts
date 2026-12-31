@@ -5,6 +5,8 @@
  */
 
 const PLACEHOLDER = "0123456789abcdef0123456789abcdef01234567";
+/** The engine wiki's synthetic TVBus address, without its scheme. */
+export const TVBUS_PLACEHOLDER = "12R813tVL89596Gs7ZZzu69PJGfA1ayFy9S9nbRBXKtr5iJpZGo";
 
 export interface MockStream {
   network: string;
@@ -94,6 +96,29 @@ const homeStreams: MockStream[] = [
       recovery: recovery(3, 2),
       normalization: { generation: 2, state: "recovering", failure: null },
       resolution: { source: "catalog", namespace: "btih", saved_age_s: 5_400 },
+      network_path: "direct",
+    },
+  },
+  {
+    // TVBus streams report no title, live position, resolution or advertised bitrate.
+    network: "tvbus",
+    id: TVBUS_PLACEHOLDER,
+    title: null,
+    advertisedBitrate: null,
+    viewers: [{ address: "192.168.1.52", sinceAgo: 330 }],
+    uploadRate: 45_000,
+    status: {
+      phase: "playing",
+      peers: 7,
+      peers_served: 2,
+      bitrate: 4_200_000,
+      buffer_ms: 5_000,
+      stalled: false,
+      idle_ms: 60,
+      lag: null,
+      recovery: recovery(0, 0),
+      normalization: null,
+      resolution: null,
       network_path: "direct",
     },
   },

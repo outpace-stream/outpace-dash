@@ -1,5 +1,6 @@
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 
+import { TvbusOff } from "@/components/play/TvbusOff";
 import { Button } from "@/components/ui/button";
 import {
   ConfirmButton,
@@ -10,7 +11,9 @@ import {
   StatusPill,
 } from "@/features/ops/components";
 import { OpsPage } from "@/features/ops/OpsPage";
-import { DEFAULT_NETWORK, isBareHex, parseSelector } from "@/lib/play/selector";
+import { useEngines } from "@/lib/engines";
+import { describeKind, isBareHex, parseSelector } from "@/lib/play/selector";
+import { useTvbusOff } from "@/lib/play/tvbus";
 
 import {
   type CastTarget,
@@ -108,11 +111,14 @@ function CastForm({ engineId, targets }: { engineId: string; targets: CastTarget
   const bare = isBareHex(text);
   const parsed = parseSelector(text, { asInfohash: bare && asInfohash });
   const chosen = targets.find((item) => item.id === targetId) ?? targets[0] ?? null;
+  const tvbusOff = useTvbusOff(engineId, parsed.ok ? parsed.network : null);
+  const engineName =
+    useEngines().data?.engines.find((item) => item.id === engineId)?.name ?? engineId;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!parsed.ok || !chosen) return;
-    play.mutate({ targetId: chosen.id, network: DEFAULT_NETWORK, id: parsed.selector });
+    if (!parsed.ok || !chosen || tvbusOff) return;
+    play.mutate({ targetId: chosen.id, network: parsed.network, id: parsed.selector });
   };
 
   return (
@@ -133,7 +139,7 @@ function CastForm({ engineId, targets }: { engineId: string; targets: CastTarget
             onChange={(event) => setText(event.target.value)}
             autoComplete="off"
             spellCheck={false}
-            placeholder="Content id, acestream:// link, magnet or infohash"
+            placeholder="Content id, acestream:// or tvbus:// link, magnet or infohash"
             className="h-9 w-full min-w-0 rounded-md border bg-background px-3 font-mono text-sm text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
           />
         </label>
@@ -159,7 +165,7 @@ function CastForm({ engineId, targets }: { engineId: string; targets: CastTarget
           type="submit"
           size="sm"
           className="h-9"
-          disabled={!parsed.ok || !chosen || play.isPending}
+          disabled={!parsed.ok || !chosen || tvbusOff || play.isPending}
         >
           {play.isPending ? "Casting…" : "Cast"}
         </Button>
@@ -180,6 +186,14 @@ function CastForm({ engineId, targets }: { engineId: string; targets: CastTarget
       ) : null}
       {text.trim() && !parsed.ok ? (
         <p className="text-xs text-destructive">{parsed.message}</p>
+      ) : null}
+      {parsed.ok && parsed.kind === "tvbus" && !tvbusOff ? (
+        <p className="text-xs text-muted-foreground">{describeKind(parsed.kind)}</p>
+      ) : null}
+      {tvbusOff ? (
+        <Notice tone="warn" role="status">
+          <TvbusOff engine={{ id: engineId, name: engineName }} />
+        </Notice>
       ) : null}
       {play.isSuccess ? (
         <Notice role="status">

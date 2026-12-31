@@ -107,7 +107,8 @@ export function mockPiecesAnswer(
   const index = streams.findIndex((s) => s.network === network && s.id === id);
   const stream = streams[index];
   if (!stream) return null;
-  const playing = stream.status.phase === "playing";
+  // TVBus streams have no piece window.
+  const playing = stream.status.phase === "playing" && network !== "tvbus";
   const shape = SHAPES[`${engineId} ${network} ${id}`] ?? DEFAULT_SHAPE;
   return {
     status: 200,

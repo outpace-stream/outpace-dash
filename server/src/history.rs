@@ -39,9 +39,9 @@ const QUEUE: usize = 256;
 /// Changes applied in one transaction.
 const BATCH: usize = 64;
 const MAX_ENGINE_ID_LEN: usize = 63;
-/// Longest stream id or network recorded or deleted; real ids are far shorter. The recorder
+/// Longest stream id or network recorded or deleted, the longest id an engine accepts. The recorder
 /// skips streams past it, so every stored row can be deleted one at a time.
-pub(crate) const MAX_STREAM_ID_LEN: usize = 256;
+pub(crate) const MAX_STREAM_ID_LEN: usize = 512;
 const NO_STORE: HeaderValue = HeaderValue::from_static("no-store");
 
 /// A stream seen on an engine.

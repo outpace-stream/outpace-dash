@@ -281,6 +281,7 @@ describe("rows", () => {
       "broadcast",
       "support",
       "cast",
+      "tvbus",
       "proxy",
       "private",
       "diagnostics",

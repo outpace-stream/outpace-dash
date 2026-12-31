@@ -6,6 +6,8 @@ import { renderApp, stubApi } from "@/test/render";
 
 const ID = "cid:0123456789abcdef0123456789abcdef01234567";
 
+const TVBUS = "12R813tVL89596Gs7ZZzu69PJGfA1ayFy9S9nbRBXKtr5iJpZGo";
+
 type Call = { method: string; url: string; body?: string };
 
 function stubCast(engine?: (method: string, url: string) => Response | undefined) {
@@ -137,6 +139,44 @@ describe("Cast devices", () => {
         body: JSON.stringify({ network: "ace", id: `ih:${ID.slice(4)}` }),
       }),
     );
+  });
+
+  it("casts a tvbus:// link on its own network, id case kept", async () => {
+    const calls = stubCast();
+    renderApp("/cast?engine=home");
+    const form = await screen.findByRole("form", { name: "Cast a stream" });
+    fireEvent.change(within(form).getByRole("textbox", { name: "Stream" }), {
+      target: { value: `TVBus://${TVBUS}` },
+    });
+    expect(within(form).queryByRole("checkbox")).toBeNull();
+    expect(within(form).getByText("TVBus channel (experimental)")).toBeInTheDocument();
+    fireEvent.click(within(form).getByRole("button", { name: "Cast" }));
+    expect(await within(form).findByRole("status")).toHaveTextContent(`Casting tvbus/${TVBUS} to`);
+    expect(calls).toContainEqual({
+      method: "POST",
+      url: "/e/home/cast/targets/a1b2c3d4e5f60718/play",
+      body: JSON.stringify({ network: "tvbus", id: TVBUS }),
+    });
+  });
+
+  it("explains TVBus off instead of casting", async () => {
+    const calls = stubCast((_method, url) =>
+      url === "/e/home/networks" ? Response.json({ networks: ["ace"] }) : undefined,
+    );
+    renderApp("/cast?engine=home");
+    const form = await screen.findByRole("form", { name: "Cast a stream" });
+    const input = within(form).getByRole("textbox", { name: "Stream" });
+    fireEvent.change(input, { target: { value: `tvbus://${TVBUS}` } });
+    expect(await within(form).findByTestId("tvbus-off")).toHaveTextContent(
+      "TVBus is off on Home server",
+    );
+    expect(within(form).getByRole("button", { name: "Cast" })).toBeDisabled();
+    fireEvent.submit(form);
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+    // An Ace id is unaffected.
+    fireEvent.change(input, { target: { value: ID } });
+    expect(within(form).queryByTestId("tvbus-off")).toBeNull();
+    expect(within(form).getByRole("button", { name: "Cast" })).toBeEnabled();
   });
 
   it("rejects input that is not a stream id", async () => {

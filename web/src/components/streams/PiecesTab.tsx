@@ -15,6 +15,7 @@ import {
   parsePieceWindow,
   readyAhead,
 } from "@/lib/pieces";
+import { TVBUS_NETWORK } from "@/lib/play/selector";
 import { backoffMs, fetchStreamRoute } from "@/lib/stream-route";
 import { cn } from "@/lib/utils";
 
@@ -278,6 +279,9 @@ export function PiecesTab({ row }: { row: StreamRow }) {
   }
   if (query.data?.state !== "window") return <Message>Loading pieces…</Message>;
   const window = query.data.window;
+  if (window === null && network === TVBUS_NETWORK) {
+    return <Message>TVBus streams have no piece window.</Message>;
+  }
   if (window === null) {
     return (
       <Message>

@@ -5,7 +5,8 @@
  *
  * - `home`: search on; a started stream walks resolving, connecting, buffering, playing over a few
  *   seconds; its manifest answers 503 (HLS not ready), so the player stays in its loading state.
- * - `nas`: search off; every stream is an external HLS origin (409 on start, 502 on the manifest).
+ *   TVBus streams start the same way.
+ * - `nas`: search and TVBus off; every stream is an external HLS origin (409 on start, 502 on the manifest).
  * - `office` (unreachable) and the rest are left to the other mocks.
  */
 
@@ -45,10 +46,10 @@ function phaseAfter(ms: number): string {
   return "playing";
 }
 
-function statusBody(id: string, startedAt: number) {
+function statusBody(network: string, id: string, startedAt: number) {
   const phase = phaseAfter(Date.now() - startedAt);
   return {
-    network: "ace",
+    network,
     id,
     phase,
     error: null,
@@ -57,7 +58,10 @@ function statusBody(id: string, startedAt: number) {
     clients: 0,
     client_list: [],
     peers: phase === "resolving" ? 0 : 4,
-    metadata: { title: "Synthetic Demo Channel", bitrate: 2_450_000, categories: ["other"] },
+    metadata:
+      network === "tvbus"
+        ? { title: null, bitrate: null, categories: [] }
+        : { title: "Synthetic Demo Channel", bitrate: 2_450_000, categories: ["other"] },
   };
 }
 
@@ -86,17 +90,20 @@ export function mockPlayAnswer(method: string, url: string): MockResponse | null
     return { status: 200, body: searchResults(query), headers: { "Cache-Control": "no-store" } };
   }
 
-  const stream = /^streams\/ace\/([^/]+?)(\.m3u8|\/status)?$/.exec(route);
+  const stream = /^streams\/(ace|tvbus)\/([^/]+?)(\.m3u8|\/status)?$/.exec(route);
   if (!stream) return null;
-  const id = decodeURIComponent(stream[1] ?? "");
-  const canonical = /^[0-9a-f]{40}$/.test(id) ? `cid:${id}` : id;
-  const key = `${engine}/${canonical}`;
-  const suffix = stream[2];
+  const network = stream[1] ?? "";
+  const id = decodeURIComponent(stream[2] ?? "");
+  const canonical = network === "ace" && /^[0-9a-f]{40}$/.test(id) ? `cid:${id}` : id;
+  const key = `${engine}/${network}/${canonical}`;
+  const suffix = stream[3];
+  // `nas` has TVBus off: an engine knows nothing under a network it does not run.
+  if (origin && network === "tvbus") return error(404, "not_found", "not found");
 
   if (suffix === "/status" && method === "GET") {
     const at = started.get(key);
     // Streams this page never started are the Overview mock's.
-    return at === undefined ? null : { status: 200, body: statusBody(canonical, at) };
+    return at === undefined ? null : { status: 200, body: statusBody(network, canonical, at) };
   }
   if (suffix === ".m3u8" && method === "GET") {
     if (origin) {
@@ -119,7 +126,7 @@ export function mockPlayAnswer(method: string, url: string): MockResponse | null
     const at = started.get(key);
     const now = Date.now();
     if (at === undefined || Date.now() - at > 60_000) started.set(key, now);
-    const body = statusBody(canonical, started.get(key) ?? now);
+    const body = statusBody(network, canonical, started.get(key) ?? now);
     return { status: body.phase === "resolving" ? 202 : 200, body };
   }
   return null;
