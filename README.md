@@ -1,14 +1,68 @@
-# outpace-dash
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="web/brand/outpace-icon-dark.svg">
+    <img alt="Outpace logo" src="web/brand/outpace-logo.svg" width="120">
+  </picture>
+</p>
 
-A phone-first web dashboard for [Outpace](https://github.com/outpace-stream/outpace-engine)
-engines.
+<h1 align="center">Outpace Dashboard</h1>
 
-**Status: early.** This release serves the app shell (navigation, engine switcher, theme), a
-health route, the configured engine list with reachability, the engine proxy the app talks to
-engines through, the Overview (traffic totals and one table of played streams and broadcasts),
-Broadcasts, Play with an in-browser player, Search, and the Support sources, Origin HLS, Engine
-(with network and peer state) and Cast devices pages, and a Settings page that lists engine
-properties and changes them on engines that accept property writes.
+<p align="center">
+  <a href="https://github.com/outpace-stream/outpace-dash/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/outpace-stream/outpace-dash?sort=semver"></a>
+  <a href="https://github.com/outpace-stream/outpace-dash/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/outpace-stream/outpace-dash/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="License: AGPL-3.0-or-later" src="https://img.shields.io/badge/license-AGPL--3.0--or--later-blue"></a>
+</p>
+
+<p align="center">
+  <b>Watch, monitor and manage your <a href="https://github.com/outpace-stream/outpace-engine">Outpace</a> engines from a browser.</b><br>
+  A phone-first web dashboard, shipped as one small container (<code>outpace-dash</code>).
+</p>
+
+<p align="center">
+  <a href="#run-with-docker-compose">Run it</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="#using-the-dashboard">Using it</a> ·
+  <a href="#security">Security</a> ·
+  <a href="https://github.com/outpace-stream/outpace-engine/wiki">Engine docs</a> ·
+  <a href="https://github.com/outpace-stream/outpace-dash/issues">Report a problem</a>
+</p>
+
+<p align="center">
+  <img alt="Overview page with traffic totals, a table of played streams and broadcasts, and the details of the selected stream" src="docs/assets/screenshot-overview.png" width="640">
+  &nbsp;&nbsp;
+  <img alt="The same page on a phone, with streams as cards and a bottom tab bar" src="docs/assets/screenshot-overview-phone.png" width="185">
+</p>
+
+<p align="center"><sub>Demo data, not real streams.</sub></p>
+
+> [!WARNING]
+> **The dashboard has no authentication yet.** Anyone who can open it can control every engine it
+> is configured for. Keep it on loopback or a network you trust, and read [Security](#security)
+> before you publish it anywhere else.
+
+## What it does
+
+- **Shows what your engine is doing.** Traffic totals and one table of played streams and
+  broadcasts, updated live. Each stream has its viewers, peers, charts, pieces and log.
+- **Plays in the browser.** Paste a content id, `acestream://` link or `tvbus://` link, search by
+  name, or pick from the history. The player can pop out and follow you around the dashboard.
+  For codecs a browser can't play, it offers Copy URL, Open in VLC and Cast instead.
+- **Casts to TVs** on the engine's network, over DLNA/UPnP.
+- **Manages the engine.** Stop streams, run broadcasts, support sources and managed HLS origins,
+  and change engine settings.
+- **Covers several engines.** Switch between a home server, a NAS and a TV box in one place.
+- **Small and self-contained.** One static binary with the web app inside, no external services,
+  and peer countries looked up in a local database.
+
+## What you need
+
+An Outpace engine that the dashboard can reach over HTTP. **Engine v1.6.0 or newer is
+recommended**: earlier ones lack the event feed, stream logs, play history and settings, so the
+dashboard falls back to polling and hides or disables what is missing. [TVBus](#tvbus) needs
+engine v1.8.0 or newer. Dashboard versions are independent of engine versions.
+
+This is an early release (0.x): settings and routes can still change between versions, so read the
+[release notes](https://github.com/outpace-stream/outpace-dash/releases) before upgrading.
 
 ## Run with Docker Compose
 
@@ -20,7 +74,15 @@ it.
 docker compose up -d
 ```
 
-Open <http://127.0.0.1:8080>. The dashboard is published on loopback by default; set
+Open <http://127.0.0.1:8080>. By default the example follows the newest releases. To pin versions,
+set `OUTPACE_DASH_IMAGE` and `OUTPACE_IMAGE`, for example in a `.env` file:
+
+```dotenv
+OUTPACE_DASH_IMAGE=ghcr.io/outpace-stream/outpace-dash:0.1.0
+OUTPACE_IMAGE=ghcr.io/outpace-stream/outpace-engine:1.8.0
+```
+
+The dashboard is published on loopback by default; set
 `OUTPACE_DASH_HOST=0.0.0.0` (and optionally `OUTPACE_DASH_PORT`) to open it to your network.
 
 The example defines its one engine with `OUTPACE_DASH_ENGINE=http://outpace:6878`. The engine's
@@ -32,20 +94,17 @@ config file (below) and uncomment the `./config:/config:ro` volume.
 ## Run the image alone
 
 ```sh
-docker run -d --name outpace-dash -p 127.0.0.1:8080:8080 ghcr.io/outpace-stream/outpace-dash:edge
+docker run -d --name outpace-dash -p 127.0.0.1:8080:8080 ghcr.io/outpace-stream/outpace-dash:0.1.0
 ```
 
 Image tags:
 
 | Tag | Source |
 | --- | --- |
+| `X.Y.Z` | a [release](https://github.com/outpace-stream/outpace-dash/releases); pin this one |
+| `X.Y`, `latest` | the newest release of that series, and the newest release |
 | `edge` | latest commit on `main` |
-| `X.Y.Z`, `X.Y`, `latest` | release tags `vX.Y.Z` |
 | `sha-<commit>` | a specific commit |
-
-While the repository is private, the package is private too: run
-`docker login ghcr.io` with a token that has `read:packages` before pulling, or make the package
-public.
 
 Images are built for `linux/amd64` and `linux/arm64`. The image is built from scratch, contains
 only the static `outpace-dash` binary (the web app is embedded in it), and runs as uid 10001. Its
@@ -796,8 +855,8 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
 
 [TVBus](https://github.com/outpace-stream/outpace-engine/wiki/TVBus) is a second peer-to-peer
 network, **experimental** in the engine and off by default. Turn on `tvbus.enabled` in Settings (or
-set `OUTPACE_ENABLE_TVBUS=1` on the engine) and restart the engine. Engine releases up to v1.7.0 do
-not have it: use an `edge` build until the next release.
+set `OUTPACE_ENABLE_TVBUS=1` on the engine) and restart the engine. It needs
+engine v1.8.0 or newer.
 
 Paste `tvbus://<id>` into Play or Cast devices. The id is case-sensitive; the scheme is not. When
 the engine's `GET /networks` says TVBus is off, the page says so, links to the setting and sends
@@ -930,6 +989,13 @@ SCREENSHOTS=1 pnpm exec playwright test -g screenshots  # PNGs in web/test-resul
 ```
 
 Contributor rules (branch names, identifier hygiene, performance) are in [AGENTS.md](AGENTS.md).
+
+## Related projects
+
+- [outpace-engine](https://github.com/outpace-stream/outpace-engine): the streaming engine this
+  dashboard controls.
+- [outpace-android](https://github.com/outpace-stream/outpace-android): the companion app for
+  phones and Android TV.
 
 ## License
 
