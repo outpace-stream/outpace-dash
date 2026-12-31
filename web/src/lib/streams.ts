@@ -57,7 +57,10 @@ export interface LivePosition {
 export interface Recovery {
   upstreamReconnects: number | null;
   staleTeardowns: number | null;
+  /** Jumps past pieces no connected peer still had. */
   skippedEvictedGaps: number | null;
+  /** Jumps after falling too far behind the live edge. Null from engines before v1.8.0. */
+  skippedBehindLive: number | null;
   signatureRejects: number | null;
   activeUpstreams: number | null;
 }
@@ -251,6 +254,7 @@ function parseRecovery(value: unknown): Recovery | null {
     upstreamReconnects: num(item.upstream_reconnects),
     staleTeardowns: num(item.stale_teardowns),
     skippedEvictedGaps: num(item.skipped_evicted_gaps),
+    skippedBehindLive: num(item.skipped_behind_live),
     signatureRejects: num(item.signature_rejects),
     activeUpstreams: num(item.active_upstreams),
   };

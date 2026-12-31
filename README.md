@@ -612,7 +612,9 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   rates and totals, pull source state, catalog registration and key name, content id) and a
   Served peers tab (the peers the engine serves it to, as in Broadcasts), with a link to
   Broadcasts, where it is managed. A played stream's detail has an Overview tab (every status
-  field, including the typed failure code), a Viewers tab (each viewer's address and when it
+  field, including the typed failure code and two counts of forward skips: Evicted gaps, past
+  pieces no peer still had, and Late skips, after falling too far behind live, which needs engine v1.8.0 and shows a dash before
+  it), a Viewers tab (each viewer's address and when it
   joined; viewers playing through the dashboard are marked "this dashboard", see
   `dashboard_address` below), and a Peers tab: every swarm peer the stream downloads from (from
   the engine's `GET /streams/{network}/{id}/peers`), with its address and port (and a country

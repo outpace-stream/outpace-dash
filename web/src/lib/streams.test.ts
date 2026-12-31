@@ -109,11 +109,21 @@ describe("parseStatus", () => {
     expect(parsed.lag?.headMs).toBe(4500);
     expect(parsed.recovery?.upstreamReconnects).toBe(1);
     expect(parsed.recovery?.staleTeardowns).toBeNull();
+    // An engine before v1.8.0 does not send this one: unknown, not zero.
+    expect(parsed.recovery?.skippedBehindLive).toBeNull();
     expect(parsed.normalization).toEqual({ state: "failed", failure: "child_exit" });
     expect(parsed.resolution?.source).toBe("catalog");
     expect(parsed.maxSessions).toBeNull();
     expect(parsed.fetchedAt).toBe(42);
     expect(parsed.uploadRate).toBeNull();
+  });
+
+  it("keeps the two kinds of skip apart", () => {
+    const { recovery } = parseStatus(
+      { phase: "playing", recovery: { skipped_evicted_gaps: 1, skipped_behind_live: 4 } },
+      42,
+    );
+    expect(recovery).toMatchObject({ skippedEvictedGaps: 1, skippedBehindLive: 4 });
   });
 
   it("leaves fields missing from a start-attempt record null, not zero", () => {

@@ -169,6 +169,36 @@ test.describe("now playing with a stream", () => {
   });
 });
 
+test.describe("skips behind live", () => {
+  for (const width of [360, 1280]) {
+    test(`${width}px: counted, explained when above zero, a dash on an older engine`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      const open = async (engine: string, channel: RegExp) => {
+        await page.goto(`/overview?engine=${engine}`);
+        const list = page.getByRole(width < 1280 ? "list" : "table", { name: "Activity" });
+        await list.getByRole("button", { name: channel }).click();
+        return page.getByRole(width < 1280 ? "dialog" : "region", { name: "Stream detail" });
+      };
+      const value = (detail: ReturnType<Page["getByRole"]>) =>
+        detail.getByText("Late skips", { exact: true }).locator("xpath=../dd");
+
+      const slow = await open("home", /^Synthetic channel B/);
+      await expect(value(slow)).toHaveText("4");
+      await expect(slow.getByText(/jumped forward/)).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+
+      const healthy = await open("home", /^Synthetic channel A/);
+      await expect(value(healthy)).toHaveText("0");
+      await expect(healthy.getByText(/jumped forward/)).toHaveCount(0);
+
+      const old = await open("nas", /^Synthetic channel C/);
+      await expect(value(old)).toHaveText("–");
+    });
+  }
+});
+
 test.describe("peers tab", () => {
   /** The table's own scroll container is a last resort: at desktop widths it must not scroll. */
   async function expectTableFits(page: Page) {
