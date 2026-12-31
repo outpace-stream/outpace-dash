@@ -21,7 +21,7 @@ const routes = ["/overview", "/settings", "/engine", "/broadcasts"];
 /** The sidebar's groups and entries, in order. */
 const order = [
   ["System", ["Overview", "Engine", "Settings"]],
-  ["Watch", ["Play", "Search", "Cast devices", "Origin HLS"]],
+  ["Watch", ["Play", "Search", "Lists", "Cast devices", "Origin HLS"]],
   ["Broadcast & seed", ["Broadcasts", "Support sources"]],
 ] as const;
 
@@ -144,6 +144,7 @@ for (const viewport of viewports) {
           await expect(more.getByRole("link")).toHaveText([
             "Engine",
             "Settings",
+            "Lists",
             "Cast devices",
             "Origin HLS",
             "Support sources",

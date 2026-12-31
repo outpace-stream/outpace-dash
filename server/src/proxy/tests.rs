@@ -1260,3 +1260,16 @@ async fn proxy_throughput_measurement() {
         }
     }
 }
+
+#[test]
+fn list_routes_admit_only_single_list_patches() {
+    assert!(super::is_patch_route("/e/home/lists/0123456789abcdef"));
+    for path in [
+        "/e/home/lists",
+        "/e/home/lists/../properties",
+        "/e/home/lists/0123456789abcdef/refresh",
+        "/e/home/channels",
+    ] {
+        assert!(!super::is_patch_route(path));
+    }
+}

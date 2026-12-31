@@ -51,6 +51,12 @@ const watchRoute = createRoute({
   component: lazyRouteComponent(() => import("@/pages/WatchPage"), "WatchPage"),
 });
 
+const listsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/lists",
+  component: lazyRouteComponent(() => import("@/pages/ListsPage"), "ListsPage"),
+});
+
 const searchRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/search",
@@ -100,6 +106,7 @@ const routeTree = rootRoute.addChildren([
   playRoute,
   watchRoute,
   searchRoute,
+  listsRoute,
   broadcastsRoute,
   supportRoute,
   castRoute,
