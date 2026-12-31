@@ -207,7 +207,7 @@ describe("App shell", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent);
     expect(group("System")).toEqual(["Overview", "Engine", "Settings"]);
-    expect(group("Watch")).toEqual(["Play", "Search", "Cast devices", "Origin HLS"]);
+    expect(group("Watch")).toEqual(["Play", "Search", "Lists", "Cast devices", "Origin HLS"]);
     expect(group("Broadcast & seed")).toEqual(["Broadcasts", "Support sources"]);
   });
 
@@ -266,7 +266,7 @@ describe("App shell", () => {
     stubApi();
     renderApp("/overview?engine=office");
     const nav = await screen.findByRole("navigation", { name: "Sections" });
-    await waitFor(() => expect(within(nav).getAllByRole("link")).toHaveLength(9));
+    await waitFor(() => expect(within(nav).getAllByRole("link")).toHaveLength(10));
     expect(nav.querySelector("[data-section-disabled]")).toBeNull();
   });
 

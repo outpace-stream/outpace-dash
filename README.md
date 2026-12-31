@@ -370,7 +370,7 @@ names on a private network.
 - **Engines:** only ids from the config file (or `default` for `OUTPACE_DASH_ENGINE`); an
   unknown id is 404 `unknown_engine`. Nothing a visitor sends can make the dashboard connect
   anywhere else.
-- **Routes:** only the engine's native prefixes: `/streams`, `/vod`, `/search`, `/support`,
+- **Routes:** only the engine's native prefixes: `/streams`, `/vod`, `/search`, `/lists`, `/channels`, `/playlist.m3u`, `/support`,
   `/broadcast`, `/broadcasts`, `/cast`, `/origin-hls`, `/networks`, `/network-policy`,
   `/engine`, `/properties`, `/events`, `/healthz` and `/metrics`. Everything else, including the AceStream
   compatibility routes (`/ace/*`, `/server/api`, `/webui/*`), is 404 `route_not_proxied`.
@@ -378,8 +378,8 @@ names on a private network.
   backslashes or `//` are 400 `invalid_path`.
 - **Paths and queries** are forwarded byte for byte, never decoded and re-encoded, so ids with
   `:` or `~` and `%2F` inside a segment arrive unchanged.
-- **Methods:** `GET`, `HEAD`, `POST`, `PUT` and `DELETE`, plus `PATCH` for `/properties` alone
-  (the engine's property writes); others are 405, including `PATCH` on any other route.
+- **Methods:** `GET`, `HEAD`, `POST`, `PUT` and `DELETE`, plus `PATCH` for `/properties`
+  and `/lists/{id}` with one 16-digit hexadecimal list ID. Other methods return 405.
   `POST`, `PUT`, `DELETE` and `PATCH` must come from the dashboard's own pages: `Origin` must name the same host and port
   as `Host` (or, without `Origin`, the browser must send `Sec-Fetch-Site: same-origin`).
   Anything else is 403 `cross_origin`, including `curl` without an `Origin` header; scripts
@@ -568,7 +568,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
 ## Using the dashboard
 
 - **Sections:** grouped as **System** (Overview, Engine, Settings), **Watch** (Play, Search,
-  Cast devices, Origin HLS) and **Broadcast & seed** (Broadcasts, Support sources), in that
+  Lists, Cast devices, Origin HLS) and **Broadcast & seed** (Broadcasts, Support sources), in that
   order. Opening the dashboard (`/`) lands on Overview. On a phone, Overview, Play, Search and
   Broadcast are in the bottom tab bar and the rest are under More, in the same groups.
 - **Collapsible sidebar:** on tablets and desktops, the **Collapse** button at the bottom of the
@@ -816,6 +816,18 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   network is invalid, is not opened: the page says why and drops the stream from the URL. With
   nothing playing, the page says so and links to Play. Old `/play?tab=...` and `/play?id=...`
   links are not redirected.
+- **Lists** (`/lists`, under More on phones) uses the selected engine’s
+  [channel list API](https://github.com/outpace-stream/outpace-engine/pull/925).
+  Set `OUTPACE_ENABLE_LISTS=1` on a compatible engine and restart it. Search services can
+  stay off. Add a public HTTP(S) subscription or upload M3U, W3U, CSV or plain text
+  (1 MiB including the JSON wrapper). The engine stores subscription URLs, including any
+  query tokens. Anyone with dashboard access can manage them. Select a list to rename,
+  refresh or remove it. Filter channels by name and exact group, then choose Watch.
+  Download M3U exports the filtered selection with playback URLs using the engine’s
+  `public_url`, or this dashboard’s proxy if unset. With `public_url`, Copy M3U URL
+  also gives IPTV clients the engine’s live export address. Keep the chosen host reachable
+  from those clients. The engine generates HTTP playback URLs, so TLS-only proxies may need
+  to rewrite the live export.
 - **Search** (`/search`): stream names from the AceStream search service, through the selected
   engine (`GET /search`). Its entry is disabled unless the engine reports search on
   (`OUTPACE_COMPAT_ACESTREAM_SERVICES=1`, reported by `GET /engine`), and the page says so when

@@ -12,6 +12,7 @@ const routes = [
   "/play",
   "/watch",
   "/search",
+  "/lists",
   "/broadcasts",
   "/support",
   "/cast",
@@ -919,4 +920,41 @@ test("broadcast screenshots", async ({ page }) => {
     await page.screenshot({ path: `${dir}/broadcasts-peers-${name}.png` });
     await page.keyboard.press("Escape");
   }
+});
+
+test("phone list import and downloaded playlist use the selected engine", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  let added = false;
+  const id = "0123456789abcdef";
+  const cid = "0123456789abcdef0123456789abcdef01234567";
+  await page.route("**/e/nas/lists", (route) => {
+    const item = { id, name: "Local", channels: 1, unsupported: 0, remote: false, failed: false };
+    if (route.request().method() === "POST") {
+      added = route.request().postDataJSON().content === cid;
+      return route.fulfill({ json: item });
+    }
+    return route.fulfill({ json: added ? [item] : [] });
+  });
+  await page.route("**/e/nas/**channels", (route) =>
+    route.fulfill({ json: [{ name: "A", network: "ace", id: cid, group: "B" }] }),
+  );
+  await page.route("**/e/nas/**playlist.m3u", (route) =>
+    route.fulfill({ body: `#EXTM3U\n#EXTINF:-1,A\nhttp://internal:6878/streams/ace/${cid}\n` }),
+  );
+  await page.goto("/lists?engine=nas");
+  await page.getByText("Add list", { exact: true }).click();
+  await expectNoHorizontalOverflow(page);
+  await page.getByLabel("List name").fill("Local");
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles({ name: "local.txt", mimeType: "text/plain", buffer: Buffer.from(cid) });
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Watch", exact: true })).toBeEnabled();
+  await expectNoHorizontalOverflow(page);
+  const event = page.waitForEvent("download");
+  await page.getByText("Download M3U").click();
+  const stream = await (await event).createReadStream();
+  let text = "";
+  for await (const chunk of stream) text += chunk;
+  expect(text).toContain(`${new URL(page.url()).origin}/e/nas/streams/ace/${cid}`);
 });

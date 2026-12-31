@@ -1,4 +1,15 @@
-import { Activity, Cast, Cpu, PlayCircle, Radio, Search, Settings, Tv, Waves } from "lucide-react";
+import {
+  Activity,
+  Cast,
+  Cpu,
+  ListVideo,
+  PlayCircle,
+  Radio,
+  Search,
+  Settings,
+  Tv,
+  Waves,
+} from "lucide-react";
 import type * as React from "react";
 
 /** Client routes. Never use the server's own prefixes (`/api`, `/e`, `/events`, `/healthz`). */
@@ -6,6 +17,7 @@ export type SectionPath =
   | "/overview"
   | "/play"
   | "/search"
+  | "/lists"
   | "/broadcasts"
   | "/support"
   | "/cast"
@@ -87,6 +99,13 @@ export const sections: Section[] = [
     icon: Search,
     description: "Find streams by name and play, start or open them.",
     phoneTab: true,
+  },
+  {
+    path: "/lists",
+    group: "watch",
+    label: "Lists",
+    icon: ListVideo,
+    description: "Browse channels, manage subscriptions and export M3U playlists.",
   },
   {
     path: "/cast",

@@ -1,7 +1,7 @@
 //! The engine proxy: `/e/{engine}/{route}` forwards to the configured engine's `{route}`.
 //!
 //! Only engines from the config file, only the native route prefixes in [`path::PREFIXES`],
-//! and only `GET`, `HEAD`, `POST`, `PUT` and `DELETE`, plus `PATCH` for [`PATCH_ROUTE`] alone.
+//! and only `GET`, `HEAD`, `POST`, `PUT` and `DELETE`, plus `PATCH` for properties and individual lists.
 //! Paths and queries are forwarded exactly as received, never decoded. Bodies stream both ways frame by frame; nothing buffers a whole body.
 //! Redirects are never followed: same-engine `Location`s are rewritten into `/e/{engine}/...`,
 //! and a redirect anywhere else becomes `502 external_redirect`.
@@ -71,7 +71,7 @@ const STREAMING_PREFIXES: &[&str] = &["streams", "vod", "origin-hls", "events", 
 /// playlist opened directly in a tab can still play.
 const PROXIED_CSP: &str = "sandbox; default-src 'none'; media-src 'self'";
 const ALLOWED_METHODS: &str = "GET, HEAD, POST, PUT, DELETE";
-/// The only route the proxy forwards `PATCH` for: the engine's property writes. Matched on the
+/// The fixed route the proxy forwards `PATCH` for: the engine's property writes. Matched on the
 /// raw path, exactly, so `/properties/{path}`, `/properties/save` and encoded spellings are 405.
 pub const PATCH_ROUTE: &str = "/properties";
 
@@ -184,9 +184,14 @@ pub async fn not_found() -> Response {
     )
 }
 
-/// Whether the raw request path is `/e/{engine}` followed by exactly [`PATCH_ROUTE`].
+/// Whether the raw request path targets properties or a single engine-generated list ID.
 fn is_patch_route(raw_path: &str) -> bool {
-    path::split(raw_path).is_some_and(|(_, rest)| rest == PATCH_ROUTE)
+    path::split(raw_path).is_some_and(|(_, rest)| {
+        rest == PATCH_ROUTE
+            || rest
+                .strip_prefix("/lists/")
+                .is_some_and(|id| id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+    })
 }
 
 /// Handles one `/e/...` request.
@@ -201,7 +206,7 @@ pub async fn handle(proxy: Arc<Proxy>, request: Request) -> Response {
             let mut response = error_response(
                 StatusCode::METHOD_NOT_ALLOWED,
                 "method_not_allowed",
-                "the proxy forwards GET, HEAD, POST, PUT and DELETE, and PATCH for /properties",
+                "the proxy forwards GET, HEAD, POST, PUT and DELETE, and PATCH for /properties or /lists/{id}",
             );
             response
                 .headers_mut()
