@@ -21,7 +21,16 @@ export interface Field {
   tone?: "warn" | "bad";
 }
 
-export function FieldGroup({ title, fields }: { title: string; fields: Field[] }) {
+export function FieldGroup({
+  title,
+  fields,
+  note,
+}: {
+  title: string;
+  fields: Field[];
+  /** Explains a value under the fields. Text rather than a tooltip, so it works on a phone. */
+  note?: string;
+}) {
   return (
     <section className="min-w-0">
       <h3 className="mb-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
@@ -45,6 +54,7 @@ export function FieldGroup({ title, fields }: { title: string; fields: Field[] }
           </div>
         ))}
       </dl>
+      {note ? <p className="mt-1.5 text-xs text-muted-foreground">{note}</p> : null}
     </section>
   );
 }
@@ -183,6 +193,11 @@ function Overview({ row }: { row: StreamRow }) {
         />
         <FieldGroup
           title="Recovery & source"
+          note={
+            recovery?.skippedBehindLive
+              ? "Late skips: playback fell too far behind live and jumped forward. If this keeps rising, pieces may be arriving too slowly: check the delivery times in Peers."
+              : undefined
+          }
           fields={[
             {
               label: "Reconnects",
@@ -192,6 +207,10 @@ function Overview({ row }: { row: StreamRow }) {
             {
               label: "Evicted gaps",
               value: formatCount(recovery?.skippedEvictedGaps ?? null),
+            },
+            {
+              label: "Late skips",
+              value: formatCount(recovery?.skippedBehindLive ?? null),
             },
             { label: "Signature rejects", value: formatCount(recovery?.signatureRejects ?? null) },
             { label: "Upstreams", value: formatCount(recovery?.activeUpstreams ?? null) },

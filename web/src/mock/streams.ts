@@ -19,10 +19,12 @@ export interface MockStream {
   uploadRate: number;
 }
 
-const recovery = (reconnects: number, upstreams: number) => ({
+/** `behindLive` is left out for engines older than v1.8.0, which do not send the field. */
+const recovery = (reconnects: number, upstreams: number, behindLive?: number) => ({
   upstream_reconnects: reconnects,
   stale_teardowns: 0,
   skipped_evicted_gaps: reconnects > 0 ? 1 : 0,
+  ...(behindLive === undefined ? {} : { skipped_behind_live: behindLive }),
   signature_rejects: 0,
   active_upstreams: upstreams,
 });
@@ -64,7 +66,7 @@ const homeStreams: MockStream[] = [
         buffer_pieces: 9,
         buffer_complete: true,
       },
-      recovery: recovery(0, 6),
+      recovery: recovery(0, 6, 0),
       normalization: null,
       resolution: { source: "catalog", namespace: "acestream", saved_age_s: null },
       network_path: "direct",
@@ -93,7 +95,7 @@ const homeStreams: MockStream[] = [
         request_pieces: 24,
         head_ms: 41_000,
       },
-      recovery: recovery(3, 2),
+      recovery: recovery(3, 2, 4),
       normalization: { generation: 2, state: "recovering", failure: null },
       resolution: { source: "catalog", namespace: "btih", saved_age_s: 5_400 },
       network_path: "direct",
@@ -116,7 +118,7 @@ const homeStreams: MockStream[] = [
       stalled: false,
       idle_ms: 60,
       lag: null,
-      recovery: recovery(0, 0),
+      recovery: recovery(0, 0, 0),
       normalization: null,
       resolution: null,
       network_path: "direct",
