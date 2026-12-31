@@ -15,7 +15,7 @@ name: outpace-dash
 
 services:
   dash:
-    image: ${OUTPACE_DASH_IMAGE:-ghcr.io/outpace-stream/outpace-dash:edge}
+    image: ${OUTPACE_DASH_IMAGE:-ghcr.io/outpace-stream/outpace-dash:latest}
     restart: unless-stopped
     environment:
       OUTPACE_DASH_LISTEN: 0.0.0.0:8080

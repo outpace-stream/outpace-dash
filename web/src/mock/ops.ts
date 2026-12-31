@@ -2,8 +2,9 @@
  * Synthetic engine responses for the Support sources, Origin HLS, Network and Engine pages,
  * served under `/e/{engine}/…` by the mock plugin (`OUTPACE_DASH_MOCK=1`). Never bundled.
  *
- * - `home` (and any other id): a current engine with every operations feature on.
- * - `nas`: an engine whose `GET /engine` summary (from the stream and broadcast mocks) carries
+ * - `home` (and any other id): a current engine with every operations feature on,
+ *   TVBus included.
+ * - `nas`: an engine without TVBus, whose `GET /engine` summary (from the stream and broadcast mocks) carries
  *   no network status, in private peer mode, relay off.
  * - `office` and `2`: unreachable, as the dashboard proxy reports it.
  *
@@ -65,7 +66,7 @@ function engineSummary(now: number) {
       retained: 16_777_216,
       mapped: 83_886_080,
     },
-    networks: ["ace"],
+    networks: ["ace", "tvbus"],
     sessions: { active_sessions: 2, viewers: 3, occupied_sessions: 3, max_sessions: 8 },
     features: {
       compat: true,
@@ -192,7 +193,7 @@ function homeEngine(method: string, route: string, now: number): MockResponse | 
       case "/origin-hls/status":
         return { status: 200, body: { enabled: true, active_sessions: 2 } };
       case "/networks":
-        return { status: 200, body: { networks: ["ace"] } };
+        return { status: 200, body: { networks: ["ace", "tvbus"] } };
       case "/network-policy":
         return {
           status: 200,

@@ -592,6 +592,14 @@ export function useNetworks(engineId: string) {
   });
 }
 
+/**
+ * `GET /networks` kept current: always asked again on mount and polled, so turning a network on
+ * and restarting the engine shows up without a reload.
+ */
+export function useLiveNetworks(engineId: string, enabled: boolean) {
+  return useEngineRoute(engineId, "/networks", parseNetworks, { enabled });
+}
+
 /** `GET /healthz` answers `ok` as plain text. */
 export function useEngineHealth(engineId: string) {
   return useEngineRoute(engineId, "/healthz", (body) =>

@@ -44,10 +44,10 @@ describe("Overview", () => {
     expect(within(table()).queryByText("Failed")).toBeNull();
 
     await waitFor(() => expect(total("download")).toHaveTextContent(/^Download\d+(\.\d)? MB\/s/));
-    expect(total("peers")).toHaveTextContent("34");
-    // 11 served by streams plus the 3 peers the ingesting broadcast serves.
-    expect(total("peers")).toHaveTextContent("14 served");
-    expect(total("sessions")).toHaveTextContent("3");
+    expect(total("peers")).toHaveTextContent("41");
+    // 13 served by streams plus the 3 peers the ingesting broadcast serves.
+    expect(total("peers")).toHaveTextContent("16 served");
+    expect(total("sessions")).toHaveTextContent("4");
     expect(total("memory")).toHaveTextContent("212 MB");
   });
 
@@ -86,7 +86,7 @@ describe("Overview", () => {
     fireEvent.click(within(peers).getByRole("button"));
     expect(peers).toHaveAttribute("aria-sort", "descending");
     await waitFor(() => expect(order()[0]).toMatch(/^Synthetic channel A/));
-    expect(order()[2]).toMatch(/^demo-broadcast/);
+    expect(order()[3]).toMatch(/^demo-broadcast/);
 
     fireEvent.click(within(peers).getByRole("button"));
     expect(peers).toHaveAttribute("aria-sort", "ascending");
@@ -198,7 +198,7 @@ describe("Overview", () => {
       ),
     );
     expect(total("upload").querySelector("[data-total-detail]")).toHaveTextContent(
-      /^relay 730 KB\/sbroadcast 810 KB\/sseeding /,
+      /^relay 775 KB\/sbroadcast 810 KB\/sseeding /,
     );
     expect(total("download")).not.toHaveTextContent("sum of rows");
   });
@@ -414,7 +414,7 @@ describe("Overview", () => {
       });
       renderApp("/overview");
       await waitFor(() => expect(within(table()).getByText("28 (9)")).toBeInTheDocument());
-      await waitFor(() => expect(total("peers")).toHaveTextContent("34"));
+      await waitFor(() => expect(total("peers")).toHaveTextContent("41"));
       const calls = (path: string) => fetchMock.mock.calls.filter(([url]) => url === path).length;
 
       homeDown = true;

@@ -133,7 +133,8 @@ export function parseStarted(body: unknown): CastStarted {
 /** Friendly text for the engine's cast error codes (`docs/native-api.md`, Casting). */
 const CAST_ERROR_TEXT: Record<string, string> = {
   invalid_request: "The engine refused the request.",
-  unknown_network: "This engine does not serve that provider network.",
+  unknown_network:
+    "This engine does not have that network on. TVBus needs tvbus.enabled and an engine restart.",
   invalid_id: "The engine cannot cast this stream id.",
   cross_origin: "The engine refused the request as cross-origin.",
   unknown_target: "The engine no longer knows this renderer. Refresh the list.",

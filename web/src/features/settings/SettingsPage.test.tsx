@@ -36,6 +36,7 @@ describe("Settings", () => {
     expect(row("engine.max_sessions").querySelector("[data-applies]")).toHaveTextContent(
       "Applies now",
     );
+    expect(row("tvbus.enabled").querySelector("[data-applies]")).toHaveTextContent("Needs restart");
     expect(row("http.bind").querySelector("[data-applies]")).toHaveAttribute(
       "data-applies",
       "restart",

@@ -642,8 +642,8 @@ test.describe("overview page fits the viewport", () => {
   test("the pane keeps its height with few rows", async ({ page }) => {
     await page.goto("/overview?engine=home");
     const pane = page.getByRole("region", { name: "Activity table" });
-    // Three played streams and three active broadcasts.
-    await expect(pane.getByRole("row")).toHaveCount(7);
+    // Four played streams and three active broadcasts.
+    await expect(pane.getByRole("row")).toHaveCount(8);
     const box = await pane.boundingBox();
     expect(Math.abs((box?.height ?? 0) - 318)).toBeLessThanOrEqual(4);
   });

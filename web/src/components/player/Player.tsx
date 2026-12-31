@@ -3,6 +3,7 @@ import type { BufferCodecsData, ErrorData, HlsConfig } from "hls.js";
 import { CircleStop, LoaderCircle, PictureInPicture2, RotateCcw, Router } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
+import { TvbusOff } from "@/components/play/TvbusOff";
 import { CopyButton } from "@/components/player/CopyButton";
 import { PlaybackFallback } from "@/components/player/PlaybackFallback";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,7 @@ import {
   type TrackCodec,
   unsupportedTracks,
 } from "@/lib/play/playback";
+import { useTvbusOff } from "@/lib/play/tvbus";
 import { cn } from "@/lib/utils";
 
 /** hls.js is a lazy chunk: the main bundle does not carry it. */
@@ -74,6 +76,10 @@ type View =
    * engine refused this origin (`blocked`), or this browser cannot reach it (`unreachable`).
    */
   | { state: "direct-blocked"; cause: "blocked" | "unreachable" };
+
+function isFailure(view: View): boolean {
+  return view.state === "error" || view.state === "fallback" || view.state === "direct-blocked";
+}
 
 const PHASE_TEXT: Partial<Record<Phase, string>> = {
   resolving: "Resolving the stream",
@@ -237,7 +243,13 @@ export function Player({
    * a fast failure reaches the player through the manifest answer instead.
    */
   const sawRunningRef = useRef(false);
-  const [view, setView] = useState<View>({ state: "loading" });
+  const [playback, setView] = useState<View>({ state: "loading" });
+  // An engine with TVBus off answers a TVBus stream with a plain "not found", and native HLS
+  // hides even that, so a failure of any kind asks whether TVBus is on.
+  const tvbusOff = useTvbusOff(engine.id, isFailure(playback) ? network : null);
+  const view: View = tvbusOff
+    ? { state: "error", message: "TVBus is off on this engine.", code: null }
+    : playback;
   const [attempt, setAttempt] = useState(0);
   /** This attempt hit a codec fallback on MSE and now tries the browser's native HLS once. */
   const [nativeRetry, setNativeRetry] = useState(false);
@@ -643,7 +655,7 @@ export function Player({
               className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 text-center text-sm text-white"
             >
               <p className="max-w-md break-words">
-                {view.message}
+                {tvbusOff ? <TvbusOff engine={engine} /> : view.message}
                 {view.code ? (
                   <span className="block text-xs text-white/70">({view.code})</span>
                 ) : null}

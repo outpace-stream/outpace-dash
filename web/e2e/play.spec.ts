@@ -3,6 +3,8 @@ import { expect, type Page, test } from "@playwright/test";
 // Synthetic placeholder id only (see AGENTS.md, identifier hygiene).
 const ID = "0123456789abcdef0123456789abcdef01234567";
 
+const TVBUS = "12R813tVL89596Gs7ZZzu69PJGfA1ayFy9S9nbRBXKtr5iJpZGo";
+
 const viewports = [
   { name: "phone", width: 360, height: 760 },
   { name: "desktop", width: 1280, height: 800 },
@@ -55,6 +57,47 @@ for (const viewport of viewports) {
       await streamInput(page).fill(ID);
       await page.getByLabel(/Treat as an infohash/).check();
       await expect(page.getByText(`Infohash: ace/ih:${ID}`)).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+    });
+
+    test("plays a tvbus:// link, and explains an engine without TVBus", async ({ page }) => {
+      await page.goto("/play?engine=nas");
+      await streamInput(page).fill(`tvbus://${TVBUS}`);
+      await expect(page.getByTestId("tvbus-off")).toContainText("TVBus is off on NAS");
+      await expect(formButton(page, "Watch in browser")).toBeDisabled();
+      await expectNoHorizontalOverflow(page);
+      if (process.env.SCREENSHOTS) {
+        await page.screenshot({ path: `test-results/tvbus-off-${viewport.name}.png` });
+      }
+      await page.goto("/play?engine=home");
+      await streamInput(page).fill(`TVBus://${TVBUS}`);
+      await expect(page.getByText(`TVBus channel (experimental): tvbus/${TVBUS}`)).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      const manifest = page.waitForRequest((request) =>
+        request.url().endsWith(`/e/home/streams/tvbus/${TVBUS}.m3u8`),
+      );
+      await formButton(page, "Watch in browser").click();
+      await manifest;
+      await expect(page.getByTestId("player").getByRole("status")).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+    });
+
+    test("a running TVBus stream's details fit", async ({ page }) => {
+      await page.goto("/overview?engine=home");
+      await page
+        .getByRole(phone ? "list" : "table", { name: "Activity" })
+        .getByRole("button", { name: /^12R8…pZGo/ })
+        .click();
+      const detail = page.getByRole(phone ? "dialog" : "region", { name: "Stream detail" });
+      await expect(detail.getByText("7 peers").or(detail.getByText("Peers served"))).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      if (process.env.SCREENSHOTS) {
+        await page.screenshot({ path: `test-results/tvbus-detail-${viewport.name}.png` });
+      }
+      await detail.getByRole("tab", { name: "Peers" }).click();
+      await expect(detail.getByText(/does not list the peers of TVBus/)).toBeVisible();
+      await detail.getByRole("tab", { name: "Pieces" }).click();
+      await expect(detail.getByText("TVBus streams have no piece window.")).toBeVisible();
       await expectNoHorizontalOverflow(page);
     });
 
