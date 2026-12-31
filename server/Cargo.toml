@@ -35,5 +35,6 @@ rcgen = { version = "0.14.11", default-features = false, features = ["ring", "pe
 tempfile = "3.27.0"
 hyper = { version = "1.13.0", default-features = false, features = ["server", "http1"] }
 hyper-util = { version = "0.1.21", default-features = false, features = ["server", "service", "http1", "tokio"] }
+tokio = { version = "1.54.1", features = ["test-util"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }

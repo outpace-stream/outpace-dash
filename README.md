@@ -409,7 +409,9 @@ names on a private network.
 - **Limits and timeouts:** at most `OUTPACE_DASH_MAX_PROXY_CONNECTIONS` proxied requests at
   once, and at most `OUTPACE_DASH_MAX_PROXY_CONNECTIONS_PER_CLIENT` from one client address
   (503 `too_many_connections` with `Retry-After: 1` beyond either). Connecting to an engine,
-  TLS handshake included, times out after 5 seconds. API routes must answer within 30 seconds;
+  TLS handshake included, times out after 5 seconds. API routes must answer within 30 seconds,
+  except `POST /cast/targets/{target}/play`, which gets 90 because the engine starts the stream
+  and talks to the renderer before it answers;
   `GET` and `HEAD` on `/streams`, `/vod`, `/origin-hls`, `/events` and `/broadcast`, and
   broadcast ingest, have no such limit, because a cold stream start waits for the engine's own
   startup deadline. On other routes, a response with a `Content-Length` whose engine sends
@@ -698,8 +700,8 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
     stops whatever the renderer is playing; it stays available when the status cannot be read.
     The form casts a pasted id or link, `tvbus://` included (a bare hash can be treated as an
     infohash), to a chosen renderer.
-    A cast play can outlast the proxy's 30-second API timeout on a cold stream; the dashboard
-    then asks you to check the renderer's status and retry if nothing plays. The dashboard sends the engine only the
+    The proxy waits up to 90 seconds for a cast play. A cold stream can outlast even that; the
+    dashboard then asks you to check the renderer's status and retry if nothing plays. The dashboard sends the engine only the
     stream's network and id; the engine gives the renderer its own stream URL, so renderers
     never fetch through the dashboard and need to reach the engine's `OUTPACE_BIND` address
     (a loopback bind fails with an explanation). Engines that report casting off, or predate it,
