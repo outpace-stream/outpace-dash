@@ -193,9 +193,13 @@ test.describe("peers tab", () => {
     const table = await openPeers(page, 1280);
     await expectNoHorizontalOverflow(page);
     await expectTableFits(page);
-    for (const name of ["Peer", "Origin", "Flags", "Has", "Down", "Up", "Downloaded"]) {
+    for (const name of ["Peer", "Origin", "Flags", "Has", "Delivery", "Down", "Up", "Downloaded"]) {
       await expect(table.getByRole("columnheader", { name, exact: true })).toBeVisible();
     }
+    await expect(table.getByText("2 timeouts")).toHaveCount(1);
+    await table.getByRole("button", { name: "Delivery" }).click();
+    await expect(table.getByRole("row").nth(1)).toContainText("2.6s");
+    await expect(table.getByRole("row").last()).not.toContainText(" ms");
     await table.getByRole("button", { name: "Peer" }).click();
     await expect(table.getByRole("columnheader", { name: "Peer" })).toHaveAttribute(
       "aria-sort",
@@ -207,10 +211,26 @@ test.describe("peers tab", () => {
     const table = await openPeers(page, 1680);
     await expectNoHorizontalOverflow(page);
     await expectTableFits(page);
-    await expect(table.getByRole("columnheader")).toHaveCount(11);
+    await expect(table.getByRole("columnheader")).toHaveCount(12);
     for (const header of await table.getByRole("columnheader").all()) {
       await expect(header).toBeVisible();
     }
+  });
+
+  test("phone 360px: a silent peer is flagged and slow peers sort first", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 760 });
+    await page.goto("/overview?engine=home");
+    await page
+      .getByRole("list", { name: "Activity" })
+      .getByRole("button", { name: /^Synthetic channel A/ })
+      .click();
+    const sheet = page.getByRole("dialog", { name: "Stream detail" });
+    await sheet.getByRole("tab", { name: /Peers/ }).click();
+    await sheet.getByLabel("Sort by").selectOption("delivery:desc");
+    const first = sheet.getByRole("list", { name: "Peers" }).getByRole("listitem").first();
+    await expect(first).toContainText("2 timeouts");
+    await expect(first).toContainText("2.6s");
+    await expectNoHorizontalOverflow(page);
   });
 
   test("phone 360px: peers are cards in the sheet", async ({ page }) => {

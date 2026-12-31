@@ -3,6 +3,8 @@
  * A missing or mistyped field reads as `null`, never as a made-up zero.
  */
 
+import { formatMs } from "@/lib/format";
+
 export type PeerDirection = "in" | "out";
 
 export interface Peer {
@@ -31,6 +33,13 @@ export interface Peer {
   downloaded: number | null;
   uploaded: number | null;
   connectedMs: number | null;
+  /**
+   * Moving average of a piece's request-to-completion time. Null before the peer completes a
+   * piece, and from engines before v1.7.0.
+   */
+  deliveryMs: number | null;
+  /** Request timeouts in a row without a new chunk. Null from engines before v1.7.0. */
+  unansweredTimeouts: number | null;
 }
 
 type Json = Record<string, unknown>;
@@ -86,6 +95,8 @@ export function parsePeer(value: unknown): Peer | null {
     downloaded: num(peer.downloaded),
     uploaded: num(peer.uploaded),
     connectedMs: num(peer.connected_ms),
+    deliveryMs: num(peer.delivery_ms),
+    unansweredTimeouts: num(peer.unanswered_timeouts),
   };
 }
 
@@ -113,6 +124,7 @@ export type SortKey =
   | "distance"
   | "window"
   | "has"
+  | "delivery"
   | "downloadRate"
   | "uploadRate"
   | "downloaded"
@@ -161,6 +173,8 @@ function sortValue(peer: Peer, key: SortKey): number | string | null {
       return peer.maxPiece;
     case "has":
       return peer.hasPercent;
+    case "delivery":
+      return peer.deliveryMs;
     case "downloadRate":
       return peer.downloadRate;
     case "uploadRate":
@@ -261,6 +275,17 @@ export function peerFlags(peer: Peer): PeerFlag[] {
 
 export function formatPercent(value: number | null): string | null {
   return value === null ? null : `${value.toFixed(value >= 99.95 || value === 0 ? 0 : 1)}%`;
+}
+
+/** Milliseconds below a second, where `formatMs` would round the difference between peers away. */
+export function formatDelivery(ms: number | null): string {
+  return ms !== null && ms < 1000 ? `${Math.round(ms)} ms` : formatMs(ms);
+}
+
+/** `2 timeouts`; null when none or unknown, so only a peer that went silent stands out. */
+export function formatTimeouts(peer: Peer): string | null {
+  const count = peer.unansweredTimeouts;
+  return count ? `${count} timeout${count === 1 ? "" : "s"}` : null;
 }
 
 export function formatClient(peer: Peer): string | null {

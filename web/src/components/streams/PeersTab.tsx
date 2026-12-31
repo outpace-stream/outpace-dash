@@ -1,14 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowUp, TriangleAlert } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
 import { CountryFlag, CountryProvider, GeoAttribution } from "@/components/CountryFlag";
-import { formatBytes, formatMs, formatRate, NONE } from "@/lib/format";
+import { formatBytes, formatCount, formatMs, formatRate, NONE } from "@/lib/format";
 import { LIST_INTERVAL_MS, peersKey, SELECTED_INTERVAL_MS, type StreamRow } from "@/lib/monitor";
 import {
   DEFAULT_SORT,
   formatClient,
+  formatDelivery,
   formatPercent,
+  formatTimeouts,
   formatWindow,
   nextSort,
   type Peer,
@@ -102,6 +104,21 @@ export function Flags({ peer, words = false }: { peer: Peer; words?: boolean }) 
   );
 }
 
+/** The warning a silent peer carries: an icon and words, so it does not rest on color. */
+function Timeouts({ peer }: { peer: Peer }) {
+  const label = formatTimeouts(peer);
+  if (label === null) return null;
+  return (
+    <span
+      className="inline-flex items-center gap-1 text-warning"
+      title="Requests in a row this peer let time out without sending anything new"
+    >
+      <TriangleAlert aria-hidden className="size-3 shrink-0" />
+      {label}
+    </span>
+  );
+}
+
 interface Column {
   key: SortKey;
   label: string;
@@ -123,14 +140,14 @@ const COLUMNS: Column[] = [
     label: "Hops",
     title: "Hops from the broadcaster",
     numeric: true,
-    show: "hidden @min-[920px]:table-cell",
+    show: "hidden @min-[1010px]:table-cell",
   },
   {
     key: "window",
     label: "Window",
     title: "Pieces the peer advertises",
     numeric: true,
-    show: "hidden @min-[1040px]:table-cell",
+    show: "hidden @min-[1130px]:table-cell",
   },
   {
     key: "has",
@@ -138,11 +155,17 @@ const COLUMNS: Column[] = [
     title: "Share of the pieces the engine is requesting that the peer has",
     numeric: true,
   },
+  {
+    key: "delivery",
+    label: "Delivery",
+    title: "Average time from requesting a piece to having it, and timeouts since the last chunk",
+    numeric: true,
+  },
   { key: "downloadRate", label: "Down", numeric: true },
   { key: "uploadRate", label: "Up", numeric: true },
   { key: "downloaded", label: "Downloaded", numeric: true },
-  { key: "uploaded", label: "Uploaded", numeric: true, show: "hidden @min-[840px]:table-cell" },
-  { key: "connected", label: "Connected", numeric: true, show: "hidden @min-[760px]:table-cell" },
+  { key: "uploaded", label: "Uploaded", numeric: true, show: "hidden @min-[930px]:table-cell" },
+  { key: "connected", label: "Connected", numeric: true, show: "hidden @min-[850px]:table-cell" },
 ];
 
 const showClass = (key: SortKey) => COLUMNS.find((column) => column.key === key)?.show;
@@ -206,6 +229,12 @@ function PeersTable({
                 {text(formatWindow(peer))}
               </td>
               <td className={cn(td, "text-right")}>{text(formatPercent(peer.hasPercent))}</td>
+              <td className={cn(td, "text-right")}>
+                <div>{formatDelivery(peer.deliveryMs)}</div>
+                <div className="text-[11px]">
+                  <Timeouts peer={peer} />
+                </div>
+              </td>
               <td className={cn(td, "text-right")}>{formatRate(peer.downloadRate)}</td>
               <td className={cn(td, "text-right")}>{formatRate(peer.uploadRate)}</td>
               <td className={cn(td, "text-right")}>{formatBytes(peer.downloaded)}</td>
@@ -280,13 +309,18 @@ function PeerCards({ peers }: { peers: Peer[] }) {
               <span className="text-muted-foreground">↑ {formatRate(peer.uploadRate)}</span>
             </span>
           </div>
-          <Flags peer={peer} words />
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+            <Flags peer={peer} words />
+            <Timeouts peer={peer} />
+          </div>
           <dl className="grid grid-cols-1 gap-x-4 gap-y-0.5 text-xs min-[400px]:grid-cols-2">
             <CardField label="Origin" value={origin(peer)} />
             <CardField label="Client" value={text(formatClient(peer))} />
             <CardField label="Hops" value={distance(peer)} />
             <CardField label="Window" value={text(formatWindow(peer))} />
             <CardField label="Has" value={text(formatPercent(peer.hasPercent))} />
+            <CardField label="Delivery" value={formatDelivery(peer.deliveryMs)} />
+            <CardField label="Timeouts" value={formatCount(peer.unansweredTimeouts)} />
             <CardField label="Connected" value={formatMs(peer.connectedMs)} />
             <CardField label="Downloaded" value={formatBytes(peer.downloaded)} />
             <CardField label="Uploaded" value={formatBytes(peer.uploaded)} />
@@ -303,6 +337,7 @@ const SORT_OPTIONS: { key: SortKey; label: string }[] = [
   { key: "downloaded", label: "Downloaded" },
   { key: "uploaded", label: "Uploaded" },
   { key: "has", label: "Has" },
+  { key: "delivery", label: "Delivery time" },
   { key: "window", label: "Window" },
   { key: "connected", label: "Connected" },
   { key: "distance", label: "Hops" },
@@ -413,9 +448,13 @@ export function PeersTab({ row }: { row: StreamRow }) {
           {hidden
             ? "Addresses are hidden: this engine runs in private peer mode. "
             : "Peer addresses are visible to anyone who can reach the engine's API. "}
-          Rates are bytes per second over the last few seconds. Flags: D downloading, d choked by
-          the peer, U uploading, u peer interested but choked by us, S the broadcaster.{" "}
-          <GeoAttribution />
+          Rates are bytes per second over the last few seconds.{" "}
+          <span className="xl:hidden">
+            Delivery is the average time from requesting a piece to having it; timeouts are requests
+            in a row without an answer.{" "}
+          </span>
+          Flags: D downloading, d choked by the peer, U uploading, u peer interested but choked by
+          us, S the broadcaster. <GeoAttribution />
         </p>
       </div>
     </CountryProvider>
