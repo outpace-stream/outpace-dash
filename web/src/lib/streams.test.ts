@@ -215,6 +215,7 @@ describe("names and badges", () => {
     if (!entry) throw new Error("no entry");
     expect(streamName(entry)).toBe("cid:0123…4567");
     expect(shortId("demo-broadcast")).toBe("demo-broadcast");
+    expect(shortId("12R813tVL89596Gs7ZZzu69PJGfA1ayFy9S9nbRBXKtr5iJpZGo")).toBe("12R8…pZGo");
     expect(streamName(entry, status({ metadata: { title: "Synthetic" } }))).toBe("Synthetic");
   });
 

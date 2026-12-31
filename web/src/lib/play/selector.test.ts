@@ -5,6 +5,7 @@ import { base32ToHex, isBareHex, parseSelector } from "@/lib/play/selector";
 // Synthetic placeholder ids only (see AGENTS.md, identifier hygiene).
 const ID = "0123456789abcdef0123456789abcdef01234567";
 const KEY = "0123456789abcdef".repeat(4);
+const TVBUS = "12R813tVL89596Gs7ZZzu69PJGfA1ayFy9S9nbRBXKtr5iJpZGo";
 
 function hexToBase32(hex: string): string {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -39,6 +40,7 @@ describe("parseSelector", () => {
   it("reads a bare 40-hex value as a content id, lowercased", () => {
     expect(selectorOf(ID)).toEqual({
       ok: true,
+      network: "ace",
       selector: `cid:${ID}`,
       kind: "content-id",
       bareHex: true,
@@ -94,6 +96,38 @@ describe("parseSelector", () => {
     expect(errorOf(`key:${KEY}/My-Channel`)).toMatch(/lowercase/);
     expect(errorOf(`key:${KEY}/a/b`)).toMatch(/at most one label/);
     expect(errorOf("key:0123")).toMatch(/64-character/);
+  });
+
+  it("reads tvbus:// links, keeping the id's case and naming the network", () => {
+    for (const scheme of ["tvbus", "TVBUS", "TvBus"]) {
+      expect(selectorOf(`  ${scheme}://${TVBUS}\n`, { asInfohash: true })).toEqual({
+        ok: true,
+        network: "tvbus",
+        selector: TVBUS,
+        kind: "tvbus",
+        bareHex: false,
+      });
+    }
+    // Hex is base58 too when it has no zero: a TVBus id never becomes a cid: or ih: selector.
+    const hexLike = "A".repeat(40);
+    expect(selectorOf(`tvbus://${hexLike}`)).toMatchObject({ network: "tvbus", selector: hexLike });
+    // The other kinds stay on the default network.
+    for (const input of [ID, `ih:${ID}`, `magnet:?xt=urn:btih:${ID}`, `key:${KEY}`]) {
+      expect(selectorOf(input).network).toBe("ace");
+    }
+  });
+
+  it("explains bad tvbus:// links", () => {
+    expect(errorOf("tvbus://")).toMatch(/no channel id/);
+    expect(errorOf(`tvbus://${TVBUS} x`)).toMatch(/without spaces/);
+    for (const bad of ["0", "O", "I", "l", "/", ".ts", "?a=1", "é"]) {
+      expect(errorOf(`tvbus://${TVBUS}${bad}`), bad).toMatch(/without 0, O, I or l/);
+    }
+    // 512 characters with the scheme, as the engine counts them.
+    expect(selectorOf(`tvbus://${"1".repeat(504)}`).selector).toHaveLength(504);
+    expect(errorOf(`tvbus://${"1".repeat(505)}`)).toMatch(/at most 512/);
+    // Without the scheme it could be anything.
+    expect(errorOf(TVBUS)).toMatch(/tvbus:\/\/ link/);
   });
 
   it("explains other inputs", () => {

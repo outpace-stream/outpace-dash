@@ -75,7 +75,8 @@ export const sections: Section[] = [
     group: "watch",
     label: "Play",
     icon: PlayCircle,
-    description: "Paste a content id, acestream:// link, magnet or infohash, or replay one.",
+    description:
+      "Paste a content id, acestream:// or tvbus:// link, magnet or infohash, or replay one.",
     phoneTab: true,
   },
   {

@@ -255,7 +255,7 @@ malformed query is `400 invalid_query`; history that is off or could not be open
 `DELETE /api/history?engine=<id>&network=<network>&id=<stream>` removes one entry (the `id` is
 percent-encoded, for example `cid%3A0123456789abcdef0123456789abcdef01234567`; a space is `%20`
 and a `+` stays a plus; without `network` the id is removed on every network). `id` and `network`
-are at most 256 bytes; the recorder skips streams whose id or network is longer or holds control
+are at most 512 bytes; the recorder skips streams whose id or network is longer or holds control
 characters, so every recorded entry can be removed. `DELETE /api/history?engine=<id>` clears
 every entry of that engine. `engine` is required, so no request clears every engine at once, and it
 may name an engine that is no longer configured. Answers:
@@ -502,7 +502,8 @@ The development mock (`OUTPACE_DASH_MOCK=1`) serves a moving feed on `/api/event
 followed live (a snapshot and the requested streams' detail every second), `nas` is polled and
 `office` is unreachable. For Settings, `home` answers `GET /properties`, takes `PATCH
 /properties` and `POST /properties/save` against an in-memory API layer (reset when the server
-restarts), and `nas` predates it (404), so it shows the configuration summary instead. With the cookie `outpace-dash-mock-feed=idle` every message repeats its
+restarts), and `nas` predates it (404), so it shows the configuration summary instead. TVBus is
+on for `home`, which also runs a synthetic TVBus stream, and off for `nas`. With the cookie `outpace-dash-mock-feed=idle` every message repeats its
 first data exactly, like an engine where nothing changes (the end-to-end tests use it).
 
 ## Using the dashboard
@@ -636,7 +637,8 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
     the renderer list does not poll, because a list request after the engine's 60-second cache
     can start a new network search: Refresh searches again. Stop asks for confirmation and
     stops whatever the renderer is playing; it stays available when the status cannot be read.
-    The form casts a pasted id (a bare hash can be treated as an infohash) to a chosen renderer.
+    The form casts a pasted id or link, `tvbus://` included (a bare hash can be treated as an
+    infohash), to a chosen renderer.
     A cast play can outlast the proxy's 30-second API timeout on a cold stream; the dashboard
     then asks you to check the renderer's status and retry if nothing plays. The dashboard sends the engine only the
     stream's network and id; the engine gives the renderer its own stream URL, so renderers
@@ -721,11 +723,11 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   or the More sheet, and is remembered in this browser.
 - **Play** (`/play`): the stream input, its actions and the history, with no tabs. Play takes a
   content id, `acestream://` link, magnet link, infohash (`ih:<hash>`, or a bare hash with "Treat as an
-  infohash") or key name, for the selected engine. Every stream, in the Play form, the history and
+  infohash"), key name or `tvbus://` link (see [TVBus](#tvbus)), for the selected engine. Every stream, in the Play form, the history and
   the search results, has three actions: **Watch in browser** plays the engine's native HLS
-  (`/streams/ace/<id>.m3u8`) through the proxy (or straight from the engine, see
+  (`/streams/<network>/<id>.m3u8`) through the proxy (or straight from the engine, see
   [Direct video](#direct-video)) on the Now playing page; **Start headless** warms the stream up
-  with no viewer (`POST /streams/ace/<id>`, kept about a minute by the engine) and follows its
+  with no viewer (`POST /streams/<network>/<id>`, kept about a minute by the engine) and follows its
   phase; **Open in VLC** is a `vlc://` link to the engine's `public_url` (disabled without one;
   VLC registers the handler on iOS and Android, desktop installs usually do not). Below the Play
   form is the **History**: every stream the dashboard's engines played (see
@@ -789,6 +791,22 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   the player explains that there is no address to hand out. Cast opens the renderer picker for
   the stream's engine. Audio normalization on the engine,
   or managed HLS for origins (`OUTPACE_MANAGED_HLS=1`), makes those streams play in the browser.
+
+### TVBus
+
+[TVBus](https://github.com/outpace-stream/outpace-engine/wiki/TVBus) is a second peer-to-peer
+network, **experimental** in the engine and off by default. Turn on `tvbus.enabled` in Settings (or
+set `OUTPACE_ENABLE_TVBUS=1` on the engine) and restart the engine. Engine releases up to v1.7.0 do
+not have it: use an `edge` build until the next release.
+
+Paste `tvbus://<id>` into Play or Cast devices. The id is case-sensitive; the scheme is not. When
+the engine's `GET /networks` says TVBus is off, the page says so, links to the setting and sends
+nothing to the engine. While that answer is loading or unavailable the page makes no such claim and
+the engine decides.
+
+A TVBus stream shows up in Overview, the history and Now playing like any other. It has no title,
+so its id stands in for the name. Its Peers and Pieces tabs say that the engine has no such
+data for TVBus, and its live position shows as a dash. Search is for Ace streams only.
 
 ### Direct video
 

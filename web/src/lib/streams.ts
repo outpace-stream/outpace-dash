@@ -468,7 +468,14 @@ export function streamName(entry: StreamEntry, status?: StreamStatus | null): st
   return status?.metadata?.title ?? entry.metadata.title ?? shortId(entry.id);
 }
 
-/** `cid:0123…4567` style: long hex runs keep their first and last four digits. */
+/** A whole id in base58, as TVBus ids are; key names and broadcast names are not. */
+const LONG_BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,}$/;
+
+/**
+ * `cid:0123…4567` style: long hex runs, and long base58 ids, keep their first and last four
+ * characters.
+ */
 export function shortId(id: string): string {
+  if (LONG_BASE58.test(id)) return `${id.slice(0, 4)}…${id.slice(-4)}`;
   return id.replace(/[0-9a-f]{16,}/gi, (hex) => `${hex.slice(0, 4)}…${hex.slice(-4)}`);
 }

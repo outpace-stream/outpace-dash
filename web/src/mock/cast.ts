@@ -127,7 +127,9 @@ export function mockCastAnswer(method: string, url: string, body?: string): Mock
       if (typeof request.network !== "string" || typeof request.id !== "string") {
         return flatError(400, "invalid_request", "expected a JSON body");
       }
-      if (request.network !== "ace") return flatError(400, "unknown_network", "unknown network");
+      if (request.network !== "ace" && request.network !== "tvbus") {
+        return flatError(400, "unknown_network", "unknown network");
+      }
       // The kitchen speaker stands in for a renderer that refuses media.
       if (target === "0f1e2d3c4b5a6978") {
         return {

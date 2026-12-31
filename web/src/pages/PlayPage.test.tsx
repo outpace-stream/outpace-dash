@@ -6,6 +6,7 @@ import { renderApp, stubApi } from "@/test/render";
 
 // Synthetic placeholder id only (see AGENTS.md, identifier hygiene).
 const ID = "0123456789abcdef0123456789abcdef01234567";
+const TVBUS = "12R813tVL89596Gs7ZZzu69PJGfA1ayFy9S9nbRBXKtr5iJpZGo";
 const STATUS = `/e/home/streams/ace/cid:${ID}/status`;
 const START = `/e/home/streams/ace/cid:${ID}`;
 
@@ -33,9 +34,9 @@ function phoneViewport(matches: boolean) {
   );
 }
 
-async function enterStream() {
+async function enterStream(value = ID) {
   const input = await screen.findByRole("textbox", { name: "Stream" });
-  fireEvent.change(input, { target: { value: ID } });
+  fireEvent.change(input, { target: { value } });
   return input;
 }
 
@@ -428,6 +429,119 @@ describe("Play page", () => {
     expect(
       await within(history).findByText(/History is off on the dashboard server/),
     ).toBeInTheDocument();
+  });
+
+  describe("TVBus", () => {
+    const LINK = `tvbus://${TVBUS}`;
+    const urls = (fetchMock: ReturnType<typeof stubApi>) =>
+      fetchMock.mock.calls.map(([input, init]) => `${init?.method ?? "GET"} ${String(input)}`);
+
+    it("starts a pasted tvbus:// link on its own network", async () => {
+      const fetchMock = stubApi();
+      renderApp("/play?engine=home");
+      await enterStream(`TVBUS://${TVBUS}`);
+      expect(
+        within(form()).getByText(`TVBus channel (experimental): tvbus/${TVBUS}`),
+      ).toBeInTheDocument();
+      expect(within(form()).queryByRole("checkbox")).toBeNull();
+      expect(within(form()).getByRole("link", { name: "Open in VLC" })).toHaveAttribute(
+        "href",
+        `vlc://http://192.168.1.10:6878/streams/tvbus/${TVBUS}`,
+      );
+      fireEvent.click(formButton("Start headless"));
+      await screen.findByRole("list", { name: "Start progress" });
+      expect(urls(fetchMock)).toContain(`POST /e/home/streams/tvbus/${TVBUS}`);
+      expect(screen.queryByTestId("tvbus-off")).toBeNull();
+    });
+
+    it("watches it through the engine's tvbus manifest", async () => {
+      stubApi();
+      const { container } = renderApp("/play?engine=home");
+      await enterStream(LINK);
+      fireEvent.click(formButton("Watch in browser"));
+      await screen.findByTestId("player");
+      expect(container.ownerDocument.querySelector("video")).toHaveAttribute(
+        "src",
+        `/e/home/streams/tvbus/${TVBUS}.m3u8`,
+      );
+    });
+
+    it("explains an engine with TVBus off, links the setting and sends nothing", async () => {
+      const fetchMock = stubApi();
+      renderApp("/play?engine=nas");
+      await enterStream(LINK);
+      const notice = await within(form()).findByTestId("tvbus-off");
+      expect(notice).toHaveTextContent("TVBus is off on NAS");
+      expect(within(notice).getByRole("link", { name: "tvbus.enabled" })).toHaveAttribute(
+        "href",
+        "/settings?engine=nas&group=tvbus",
+      );
+      expect(formButton("Watch in browser")).toBeDisabled();
+      expect(formButton("Start headless")).toBeDisabled();
+      fireEvent.submit(form());
+      expect(urls(fetchMock).some((url) => url.includes("/streams/tvbus/"))).toBe(false);
+      await enterStream();
+      expect(within(form()).queryByTestId("tvbus-off")).toBeNull();
+      expect(formButton("Watch in browser")).toBeEnabled();
+    });
+
+    it("does not claim TVBus is off while the networks load or fail", async () => {
+      let answer: (response: Response) => void = () => {};
+      const fetchMock = stubApi({
+        engine: (_method, url) =>
+          url === "/e/home/networks"
+            ? (new Promise<Response>((resolve) => {
+                answer = resolve;
+              }) as unknown as Response)
+            : undefined,
+      });
+      renderApp("/play?engine=home");
+      await enterStream(LINK);
+      await waitFor(() => expect(urls(fetchMock)).toContain("GET /e/home/networks"));
+      expect(screen.queryByTestId("tvbus-off")).toBeNull();
+      expect(formButton("Start headless")).toBeEnabled();
+      await act(async () => answer(new Response(null, { status: 500 })));
+      expect(screen.queryByTestId("tvbus-off")).toBeNull();
+      expect(formButton("Start headless")).toBeEnabled();
+    });
+
+    it("explains a refused start and a failed player, whatever opened them", async () => {
+      // The answer comes only once asked again: the form does not know yet when it starts.
+      let known = false;
+      stubApi({
+        engine: (method, url) => {
+          if (url === "/e/home/networks") {
+            return known
+              ? Response.json({ networks: ["ace"] })
+              : new Response(null, { status: 500 });
+          }
+          if (url.startsWith("/e/home/streams/tvbus/")) {
+            known = method === "POST" || known;
+            return Response.json(
+              { error: { code: "not_found", message: "not found" } },
+              { status: 404 },
+            );
+          }
+          return undefined;
+        },
+      });
+      const { router } = renderApp("/play?engine=home");
+      await enterStream(LINK);
+      fireEvent.click(formButton("Start headless"));
+      const panel = await screen.findByTestId("start-panel");
+      expect(await within(panel).findByTestId("tvbus-off")).toHaveTextContent("Home server");
+
+      await act(async () => {
+        await router.navigate({
+          to: "/watch",
+          search: { engine: "home", network: "tvbus", id: TVBUS },
+        });
+      });
+      const player = await screen.findByTestId("player");
+      fireEvent.error(player.querySelector("video") as HTMLVideoElement);
+      expect(await within(player).findByTestId("tvbus-off")).toBeInTheDocument();
+      expect(within(player).queryByTestId("playback-fallback")).toBeNull();
+    });
   });
 
   it("links Open in VLC to the engine's public URL once the stream is valid", async () => {

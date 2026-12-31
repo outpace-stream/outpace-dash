@@ -1,20 +1,26 @@
 /**
- * Turns what a viewer pastes (a content id, an `acestream://` link, a magnet link, an infohash or
- * a key name) into the engine's native stream selector for `/streams/{network}/{selector}`.
+ * Turns what a viewer pastes (a content id, an `acestream://` link, a magnet link, an infohash, a
+ * key name or a `tvbus://` link) into the engine's network and native stream selector for
+ * `/streams/{network}/{selector}`.
  *
  * Engine rules (outpace-engine `docs/native-api.md`): a bare 40-hex id is a content id, `cid:` is
  * its explicit alias, `ih:` selects a swarm by infohash, and `key:<public key>~<label>` is a key
- * name. Hex is lowercased; there is no fallback from content id to infohash.
+ * name. Hex is lowercased; there is no fallback from content id to infohash. A TVBus id is the
+ * base58 text after `tvbus://`, and its case matters.
  */
 
 /** The built-in provider network. */
 export const DEFAULT_NETWORK = "ace";
+/** The experimental TVBus network, which an engine serves only with `tvbus.enabled` on. */
+export const TVBUS_NETWORK = "tvbus";
 
-export type SelectorKind = "content-id" | "infohash" | "key";
+export type SelectorKind = "content-id" | "infohash" | "key" | "tvbus";
 
 export interface ParsedSelector {
   ok: true;
-  /** Native selector, for example `cid:<hex>`, `ih:<hex>` or `key:<hex>~label`. */
+  /** The provider network the selector belongs to. */
+  network: string;
+  /** Native selector, for example `cid:<hex>`, `ih:<hex>`, `key:<hex>~label` or a TVBus id. */
   selector: string;
   kind: SelectorKind;
   /** The input was a bare 40-hex value, which the engine reads as a content id. */
@@ -33,6 +39,10 @@ const HEX64 = /^[0-9a-fA-F]{64}$/;
 const BASE32_32 = /^[A-Za-z2-7]{32}$/;
 /** Key name labels: lowercase, as the engine refuses rather than folds uppercase. */
 const KEY_LABEL = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const TVBUS_SCHEME = "tvbus://";
+const BASE58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
+/** Longest TVBus address the engine reads, scheme included. */
+const MAX_TVBUS_ADDRESS = 512;
 
 function fail(message: string): SelectorError {
   return { ok: false, message };
@@ -48,6 +58,7 @@ function hexSelector(prefix: "cid" | "ih", hex: string, bareHex = false): Select
   }
   return {
     ok: true,
+    network: DEFAULT_NETWORK,
     selector: `${prefix}:${hex.toLowerCase()}`,
     kind: prefix === "cid" ? "content-id" : "infohash",
     bareHex,
@@ -91,6 +102,7 @@ function parseKey(rest: string): SelectorResult {
   const key = publicKey.toLowerCase();
   return {
     ok: true,
+    network: DEFAULT_NETWORK,
     selector: label === undefined ? `key:${key}` : `key:${key}~${label}`,
     kind: "key",
     bareHex: false,
@@ -133,6 +145,18 @@ function parseAcestream(input: string): SelectorResult {
   return HEX40.test(id) ? hexSelector("cid", id) : parseSelector(id);
 }
 
+function parseTvbus(input: string): SelectorResult {
+  const id = input.slice(TVBUS_SCHEME.length);
+  if (id === "") return fail("The tvbus:// link has no channel id.");
+  if (input.length > MAX_TVBUS_ADDRESS) {
+    return fail(`A tvbus:// link has at most ${MAX_TVBUS_ADDRESS} characters.`);
+  }
+  if (!BASE58.test(id)) {
+    return fail("A TVBus id has only letters and digits, without 0, O, I or l.");
+  }
+  return { ok: true, network: TVBUS_NETWORK, selector: id, kind: "tvbus", bareHex: false };
+}
+
 /**
  * Parses one pasted value. `asInfohash` reads a bare 40-hex value as an infohash instead of a
  * content id (the engine itself always reads bare hex as a content id).
@@ -140,11 +164,12 @@ function parseAcestream(input: string): SelectorResult {
 export function parseSelector(raw: string, options: { asInfohash?: boolean } = {}): SelectorResult {
   const input = raw.trim();
   if (input === "") {
-    return fail("Enter a content id, acestream:// link, magnet link or infohash.");
+    return fail("Enter a content id, acestream:// or tvbus:// link, magnet link or infohash.");
   }
   if (/\s/.test(input)) return fail("Paste a single id or link, without spaces.");
   const lower = input.toLowerCase();
   if (lower.startsWith("acestream:")) return parseAcestream(input);
+  if (lower.startsWith(TVBUS_SCHEME)) return parseTvbus(input);
   if (lower.startsWith("magnet:")) return parseMagnet(input);
   if (lower.startsWith("cid:")) return hexSelector("cid", input.slice(4));
   if (lower.startsWith("ih:")) return hexSelector("ih", input.slice(3));
@@ -155,7 +180,9 @@ export function parseSelector(raw: string, options: { asInfohash?: boolean } = {
   if (/^[0-9a-fA-F]+$/.test(input)) {
     return fail(`Ids are 40 hexadecimal characters; this one has ${input.length}.`);
   }
-  return fail("Not a content id, acestream:// link, magnet link, infohash or key name.");
+  return fail(
+    "Not a content id, acestream:// or tvbus:// link, magnet link, infohash or key name.",
+  );
 }
 
 /** Whether the raw input is a bare 40-hex value (content id or infohash, ambiguous). */
@@ -171,5 +198,7 @@ export function describeKind(kind: SelectorKind): string {
       return "Infohash";
     case "key":
       return "Key name";
+    case "tvbus":
+      return "TVBus channel (experimental)";
   }
 }

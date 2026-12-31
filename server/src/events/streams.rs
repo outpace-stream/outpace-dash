@@ -329,6 +329,8 @@ mod tests {
             );
         }
         assert_eq!(normalize("other", &upper).as_deref(), Some(upper.as_str()));
+        let tvbus = "12R813tVL89596Gs7ZZzu69PJGfA1ayFy9S9nbRBXKtr5iJpZGo";
+        assert_eq!(normalize("tvbus", tvbus).as_deref(), Some(tvbus));
         assert_eq!(normalize("ace", "cid:12"), None);
         assert_eq!(normalize("ace", &format!("key:{key}/Up")), None);
     }

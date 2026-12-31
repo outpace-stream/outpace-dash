@@ -558,6 +558,7 @@ const GROUP_LABELS: Record<string, string> = {
   broadcast: "Broadcasting",
   support: "Support sources",
   cast: "Casting",
+  tvbus: "TVBus (experimental)",
   proxy: "Proxy",
   private: "Private mode",
   diagnostics: "Diagnostics",

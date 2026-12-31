@@ -1,6 +1,7 @@
 import { Check, CircleX, LoaderCircle, MonitorPlay, RotateCcw } from "lucide-react";
 import { useEffect } from "react";
 
+import { TvbusOff } from "@/components/play/TvbusOff";
 import { PlaybackFallback } from "@/components/player/PlaybackFallback";
 import { Button } from "@/components/ui/button";
 import type { Engine } from "@/lib/engines";
@@ -11,6 +12,7 @@ import {
   useEngineFeatures,
   usePlayStatus,
 } from "@/lib/play/api";
+import { useTvbusOff } from "@/lib/play/tvbus";
 import { cn } from "@/lib/utils";
 
 const STEPS: { phase: Phase; label: string }[] = [
@@ -87,6 +89,8 @@ export function StartPanel({
   const origin = outcome?.kind === "origin_hls";
   const features = useEngineFeatures(origin ? engine.id : null);
   const managedHls = features.data?.managedHls === true;
+  // An engine with TVBus off answers a TVBus start with a plain "not found".
+  const tvbusOff = useTvbusOff(engine.id, outcome?.kind === "error" ? network : null);
   const { refetch } = status;
   // Each new start answer (Start again included) refreshes the polled status.
   useEffect(() => {
@@ -141,8 +145,11 @@ export function StartPanel({
         <p role="alert" className="flex items-start gap-2 text-sm text-destructive">
           <CircleX aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span className="min-w-0 break-words">
-            {outcome.error.message}
-            {outcome.error.code ? ` (${outcome.error.code})` : ""}
+            {tvbusOff ? (
+              <TvbusOff engine={engine} />
+            ) : (
+              `${outcome.error.message}${outcome.error.code ? ` (${outcome.error.code})` : ""}`
+            )}
           </span>
         </p>
       ) : null}

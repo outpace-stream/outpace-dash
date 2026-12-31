@@ -19,6 +19,7 @@ import {
   sortPeers,
   sourceLabel,
 } from "@/lib/peers";
+import { TVBUS_NETWORK } from "@/lib/play/selector";
 import { fetchStreamRoute } from "@/lib/stream-route";
 import { cn } from "@/lib/utils";
 
@@ -384,6 +385,9 @@ export function PeersTab({ row }: { row: StreamRow }) {
   if (query.data?.state !== "peers") return <Message>Loading peers…</Message>;
 
   const peers = sortPeers(query.data.peers, sort);
+  if (peers.length === 0 && network === TVBUS_NETWORK) {
+    return <Message>The engine does not list the peers of TVBus streams.</Message>;
+  }
   if (peers.length === 0) {
     return <Message>No peers connected{row.status?.phase === "playing" ? "" : " yet"}.</Message>;
   }
