@@ -22,6 +22,10 @@ interface MockPeer {
   /** Average bytes per second; the answer wobbles around it. */
   down: number;
   up: number;
+  /** Average piece delivery time; null before the first completed piece. */
+  delivery: number | null;
+  /** Request timeouts in a row. */
+  timeouts: number;
   /** Seconds connected when the mock started; ages grow from there. */
   age: number;
 }
@@ -38,18 +42,21 @@ const peer = (overrides: Partial<MockPeer> & Pick<MockPeer, "address">): MockPee
   has: 100,
   down: 0,
   up: 0,
+  delivery: 210,
+  timeouts: 0,
   age: 600,
   ...overrides,
 });
 
 const channelA: MockPeer[] = [
-  peer({ address: "192.0.2.14:8621", source: "pex", down: 410_000, age: 2_400, has: 100 }),
+  peer({ address: "192.0.2.14:8621", source: "pex", down: 410_000, delivery: 340, age: 2_400 }),
   peer({ address: "198.51.100.7:8621", distance: 1, down: 820_000, age: 3_100 }),
   peer({
     address: "203.0.113.200:9910",
     distance: 0,
     source: "source_announce",
     down: 1_150_000,
+    delivery: 95,
     age: 3_300,
   }),
   peer({
@@ -59,6 +66,8 @@ const channelA: MockPeer[] = [
     peerInterested: true,
     amChoking: false,
     down: 95_000,
+    delivery: 2_600,
+    timeouts: 2,
     up: 320_000,
     has: 62.5,
     age: 480,
@@ -68,12 +77,20 @@ const channelA: MockPeer[] = [
     source: "warm_cache",
     peerChoking: true,
     down: 0,
+    delivery: null,
     has: 12.5,
     age: 75,
     version: null,
     platform: null,
   }),
-  peer({ address: "203.0.113.9:8621", source: null, down: 0, has: null, age: 1, distance: null }),
+  peer({
+    address: "203.0.113.9:8621",
+    source: null,
+    delivery: null,
+    has: null,
+    age: 1,
+    distance: null,
+  }),
 ];
 
 const channelB: MockPeer[] = [
@@ -123,6 +140,8 @@ function peerJson(p: MockPeer, redact: boolean, nowMs: number, index: number) {
     downloaded: Math.round(p.down * connected),
     uploaded: Math.round(p.up * connected),
     connected_ms: Math.round(connected * 1000),
+    // `nas` plays an engine older than v1.7.0, which sends neither field.
+    ...(redact ? {} : { delivery_ms: p.delivery, unanswered_timeouts: p.timeouts }),
   };
 }
 

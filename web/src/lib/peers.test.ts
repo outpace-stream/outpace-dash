@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import { NONE } from "@/lib/format";
 import {
   DEFAULT_SORT,
   formatClient,
+  formatDelivery,
   formatPercent,
+  formatTimeouts,
   formatWindow,
   nextSort,
   type Peer,
@@ -31,6 +34,8 @@ const engineRow = {
   downloaded: 4194304,
   uploaded: 0,
   connected_ms: 52000,
+  delivery_ms: 210,
+  unanswered_timeouts: 0,
 };
 
 function peer(overrides: Partial<Peer>): Peer {
@@ -62,6 +67,8 @@ describe("parsePeers", () => {
         downloaded: 4194304,
         uploaded: 0,
         connectedMs: 52000,
+        deliveryMs: 210,
+        unansweredTimeouts: 0,
       },
     ]);
   });
@@ -91,6 +98,8 @@ describe("parsePeers", () => {
       downloadRate: null,
       minPiece: null,
       connectedMs: null,
+      deliveryMs: null,
+      unansweredTimeouts: null,
     });
   });
 
@@ -136,6 +145,19 @@ describe("sortPeers", () => {
     expect(
       sortPeers([c, a, b], { key: "downloadRate", direction: "asc" }).map((p) => p.address),
     ).toEqual([a.address, b.address, c.address]);
+  });
+
+  it("sorts by delivery time, slowest first, with unknown times last both ways", () => {
+    const fast = peer({ address: "192.0.2.1:1", deliveryMs: 95 });
+    const slow = peer({ address: "192.0.2.2:1", deliveryMs: 2600 });
+    const unknown = peer({ address: "192.0.2.3:1", deliveryMs: null });
+    const first = nextSort(DEFAULT_SORT, "delivery");
+    expect(sortPeers([unknown, fast, slow], first)).toEqual([slow, fast, unknown]);
+    expect(sortPeers([unknown, slow, fast], nextSort(first, "delivery"))).toEqual([
+      fast,
+      slow,
+      unknown,
+    ]);
   });
 
   it("sorts IPv4 addresses numerically, hidden addresses last", () => {
@@ -214,6 +236,16 @@ describe("peer display", () => {
     expect(peerFlags(peer({ amInterested: false, peerInterested: false }))).toEqual([]);
     // Unknown peer choke state: neither D nor d.
     expect(peerFlags(peer({ peerChoking: null })).map((f) => f.code)).toEqual(["u"]);
+  });
+
+  it("formats delivery times and flags only peers with unanswered timeouts", () => {
+    expect(formatDelivery(210)).toBe("210 ms");
+    expect(formatDelivery(2600)).toBe("2.6s");
+    expect(formatDelivery(null)).toBe(NONE);
+    expect(formatTimeouts(peer({ unansweredTimeouts: 1 }))).toBe("1 timeout");
+    expect(formatTimeouts(peer({ unansweredTimeouts: 2 }))).toBe("2 timeouts");
+    expect(formatTimeouts(peer({ unansweredTimeouts: 0 }))).toBeNull();
+    expect(formatTimeouts(peer({ unansweredTimeouts: null }))).toBeNull();
   });
 
   it("formats percentages, windows, clients and sources", () => {

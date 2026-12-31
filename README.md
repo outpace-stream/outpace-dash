@@ -618,12 +618,15 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   out), how it was found (discovery, PEX, source announce, warm cache, incoming), client version
   and platform codes, hops from the broadcaster, choke and interest flags both ways (D
   downloading, d choked by the peer, U uploading, u interested but choked by us, S the
-  broadcaster), advertised piece window, share of the requested pieces it has, download and
+  broadcaster), advertised piece window, share of the requested pieces it has, average piece
+  delivery time (from requesting a piece to having it), a warning with the number of requests in a
+  row it let time out, download and
   upload rates (bytes per second), bytes downloaded and uploaded, and how long it has been
   connected. On a desktop the peers are a table sorted by download rate (click a column header to
   sort); when the window is too narrow for every column, the piece window, hops, uploaded and
   connected columns drop out in that order (the cards and the wider table keep them). On a
-  phone and tablet the peers are stacked cards with a sort menu. In private peer mode the engine
+  phone and tablet the peers are stacked cards with a sort menu. Delivery time and timeouts need
+  engine v1.7.0; with an older one, and before a peer has delivered a piece, the time is a dash. In private peer mode the engine
   hides peer addresses and the tab shows them as hidden. An engine older than the peers route
   shows a "not supported by this engine" notice; a stream that stops while the tab is open shows
   as ended. The tab is loaded and polled (every 2 seconds)
