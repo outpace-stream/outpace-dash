@@ -1,4 +1,3 @@
-import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { Page } from "@/components/layout/Page";
@@ -59,7 +58,6 @@ export function SearchPage() {
   const { engine } = useEngineScope();
   const { started, outcome, pending, start, abandon } = useHeadlessStart();
   const { play: playShared } = usePlayer();
-  const navigate = useNavigate();
   // Fetch the shared player's chunk while the viewer searches, so Watch does not wait for it.
   useEffect(() => {
     void import("@/components/player/PlayerHost");
@@ -69,7 +67,6 @@ export function SearchPage() {
   }, []);
 
   const watch = (target: StreamTarget) => {
-    abandon();
     playShared(
       {
         engine: target.engine,
@@ -79,9 +76,8 @@ export function SearchPage() {
       },
       // Closing the player (from the pop-up on Play, or on the Now playing page, which then
       // goes to Play) hands focus to the Play page's stream input.
-      { returnFocus: () => document.getElementById(PLAY_INPUT_ID) },
+      { returnFocus: () => document.getElementById(PLAY_INPUT_ID), onOpen: abandon },
     );
-    void navigate({ to: "/watch" });
   };
 
   const act = (target: StreamTarget, action: StreamAction) => {

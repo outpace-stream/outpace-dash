@@ -15,6 +15,7 @@ export class FakeHls {
   readonly config: Record<string, unknown>;
   source: string | null = null;
   destroyed = false;
+  media: HTMLMediaElement | null = null;
   private handlers = new Map<string, Handler>();
 
   constructor(config: Record<string, unknown>) {
@@ -24,7 +25,9 @@ export class FakeHls {
   on(event: string, handler: Handler) {
     this.handlers.set(event, handler);
   }
-  attachMedia() {}
+  attachMedia(media: HTMLMediaElement) {
+    this.media = media;
+  }
   loadSource(url: string) {
     this.source = url;
   }

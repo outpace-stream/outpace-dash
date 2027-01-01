@@ -1,5 +1,4 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { Download, MoreHorizontal, Play, Plus, RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AddressMenu } from "@/components/AddressMenu";
@@ -237,7 +236,6 @@ const PAGE = 48;
 function Library({ engine }: { engine: Engine }) {
   const client = useQueryClient();
   const player = usePlayer();
-  const navigate = useNavigate();
   const [id, select] = useState("");
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
@@ -652,7 +650,6 @@ function Library({ engine }: { engine: Engine }) {
                                 selector: target.selector,
                                 title: c.name,
                               });
-                              void navigate({ to: "/watch" });
                             }
                           }}
                         >

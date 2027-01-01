@@ -1,17 +1,27 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  ANCHOR_KEY,
+  anchorOf,
+  anchorPoint,
+  clampPoint,
+  DEFAULT_ANCHOR,
   DEFAULT_POPUP_WIDTH,
   DEFAULT_RATIO,
   dragWidth,
   fitWidth,
+  fixedEdges,
+  freePoint,
   MIN_POPUP_WIDTH,
+  MOVE_STEP,
+  moveForKey,
   popupArea,
   popupHeight,
   RESIZE_STEP,
+  readAnchor,
   readWidth,
-  resizeDirection,
-  resizeKeyDelta,
+  resizeForKey,
+  saveAnchor,
   saveWidth,
   videoRatio,
   WIDTH_KEY,
@@ -87,30 +97,97 @@ describe("widthBounds and fitWidth", () => {
   });
 });
 
-describe("resizing from the handle", () => {
-  it("puts the handle away from the docked corner", () => {
-    expect(resizeDirection("bottom-right")).toEqual({ side: "left", x: -1, y: -1 });
-    expect(resizeDirection("bottom-left")).toEqual({ side: "right", x: 1, y: -1 });
-    expect(resizeDirection("top-right")).toEqual({ side: "left", x: -1, y: 1 });
-    expect(resizeDirection("top-left")).toEqual({ side: "right", x: 1, y: 1 });
+describe("placement", () => {
+  const size = { width: 300, height: 200 };
+  const phone = popupArea({ width: 360, height: 760 }, { topBarBottom: 52, tabBarTop: 688 });
+
+  afterEach(() => window.sessionStorage.clear());
+
+  it("keeps clear of the phone bars", () => {
+    expect(phone).toEqual({ left: 12, top: 64, right: 348, bottom: 676 });
+    expect(anchorPoint(DEFAULT_ANCHOR, size, phone)).toEqual({ left: 48, top: 476 });
   });
 
-  it("grows when dragged away from the docked corner", () => {
-    expect(dragWidth(320, -80, 0, "bottom-right", 16 / 9)).toBe(400);
-    expect(dragWidth(320, 80, 0, "bottom-right", 16 / 9)).toBe(240);
-    expect(dragWidth(320, 80, 0, "top-left", 16 / 9)).toBe(400);
+  it("clamps a drag to the free area", () => {
+    expect(clampPoint({ left: -50, top: 900 }, size, phone)).toEqual({ left: 12, top: 476 });
+    expect(clampPoint({ left: 5000, top: -10 }, size, desktop)).toEqual({ left: 968, top: 12 });
+    // Too tall for the free area: the tab bar stays uncovered, the top bar may be overlapped.
+    expect(clampPoint({ left: 40, top: 40 }, { width: 300, height: 640 }, phone)).toEqual({
+      left: 40,
+      top: 36,
+    });
+    // Taller than the viewport: the top edge stays on screen.
+    expect(clampPoint({ left: 40, top: 40 }, { width: 400, height: 900 }, phone)).toEqual({
+      left: 12,
+      top: 0,
+    });
+  });
+
+  it("stays anywhere, measured from the nearer edges", () => {
+    const point = { left: 700, top: 130 };
+    const anchor = anchorOf(point, size, desktop);
+    expect(anchor).toEqual({ side: "right", edge: "top", x: 268, y: 118 });
+    expect(anchorPoint(anchor, size, desktop)).toEqual(point);
+    // A wider window keeps the distance to the right edge, a small one keeps it inside.
+    const wide = popupArea({ width: 1600, height: 800 }, { topBarBottom: null, tabBarTop: null });
+    expect(anchorPoint(anchor, size, wide)).toEqual({ left: 1020, top: 130 });
+    expect(anchorPoint(anchor, size, phone)).toEqual({ left: 12, top: 182 });
+  });
+
+  it("puts a new pop-up beside the others while there is room, then shifts it", () => {
+    const at = (left: number, top: number) => ({ left, top, right: left + 300, bottom: top + 200 });
+    const preferred = { left: 968, top: 588 };
+    expect(freePoint(preferred, size, desktop, [])).toEqual(preferred);
+    expect(freePoint(preferred, size, desktop, [at(968, 588)])).toEqual({ left: 656, top: 588 });
+    const taken: ReturnType<typeof at>[] = [];
+    for (let count = 0; count < 60; count += 1) {
+      const point = freePoint(preferred, size, desktop, taken);
+      expect(clampPoint(point, size, desktop)).toEqual(point);
+      // Never exactly on top of another one: its title bar stays in reach.
+      expect(taken.some((box) => box.left === point.left && box.top === point.top)).toBe(false);
+      taken.push(at(point.left, point.top));
+    }
+  });
+
+  it("moves with arrow keys", () => {
+    expect(moveForKey("ArrowUp")).toEqual({ left: 0, top: -MOVE_STEP });
+    expect(moveForKey("ArrowRight")).toEqual({ left: MOVE_STEP, top: 0 });
+    expect(moveForKey("Enter")).toBeNull();
+  });
+
+  it("remembers the place for the session and ignores junk", () => {
+    expect(readAnchor()).toEqual(DEFAULT_ANCHOR);
+    const anchor = { side: "left", edge: "top", x: 40, y: 8 } as const;
+    saveAnchor(anchor);
+    expect(readAnchor()).toEqual(anchor);
+    for (const junk of ["{", '"x"', '{"side":"left"}', '{"side":"up","edge":"top","x":1,"y":1}']) {
+      window.sessionStorage.setItem(ANCHOR_KEY, junk);
+      expect(readAnchor()).toEqual(DEFAULT_ANCHOR);
+    }
+  });
+});
+
+describe("resizing", () => {
+  it("keeps the edges opposite the pulled one still", () => {
+    expect(fixedEdges({ x: 1, y: 1 })).toEqual({ side: "left", edge: "top" });
+    expect(fixedEdges({ x: -1, y: -1 })).toEqual({ side: "right", edge: "bottom" });
+    expect(fixedEdges({ x: 0, y: -1 })).toEqual({ side: "left", edge: "bottom" });
+  });
+
+  it("grows when pulled outward", () => {
+    expect(dragWidth(320, -80, 0, { x: -1, y: -1 }, 16 / 9)).toBe(400);
+    expect(dragWidth(320, 80, 0, { x: -1, y: -1 }, 16 / 9)).toBe(240);
     // Vertical movement counts through the ratio when it is the bigger change.
-    expect(dragWidth(320, -10, -90, "bottom-right", 16 / 9)).toBeCloseTo(480);
+    expect(dragWidth(320, 10, 90, { x: 1, y: 1 }, 16 / 9)).toBeCloseTo(480);
+    // A side ignores movement along it.
+    expect(dragWidth(320, 10, 90, { x: 1, y: 0 }, 16 / 9)).toBe(330);
   });
 
   it("maps arrow keys to steps", () => {
-    expect(resizeKeyDelta("bottom-right", "ArrowLeft", false)).toBe(RESIZE_STEP);
-    expect(resizeKeyDelta("bottom-right", "ArrowUp", false)).toBe(RESIZE_STEP);
-    expect(resizeKeyDelta("bottom-right", "ArrowRight", false)).toBe(-RESIZE_STEP);
-    expect(resizeKeyDelta("bottom-right", "ArrowDown", true)).toBe(-RESIZE_STEP * 4);
-    expect(resizeKeyDelta("top-left", "ArrowRight", false)).toBe(RESIZE_STEP);
-    expect(resizeKeyDelta("top-left", "ArrowDown", false)).toBe(RESIZE_STEP);
-    expect(resizeKeyDelta("top-left", "Enter", false)).toBeNull();
+    expect(resizeForKey("ArrowRight")).toBe(RESIZE_STEP);
+    expect(resizeForKey("ArrowDown")).toBe(RESIZE_STEP);
+    expect(resizeForKey("ArrowLeft")).toBe(-RESIZE_STEP);
+    expect(resizeForKey("Enter")).toBeNull();
   });
 });
 

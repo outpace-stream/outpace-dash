@@ -595,7 +595,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   While a stream plays in the browser, a **Now playing** entry with its name (truncated; the full
   name and id on hover) sits at the bottom of the sidebar, above the server status, and at the
   top of the More sheet on a phone. It opens the stream's own page, `/watch`, and goes away when
-  the player closes.
+  the player closes. With several streams open, each has its entry, which docks that one.
   An entry is disabled, with the setting that turns it on, when the selected engine's
   `GET /engine` summary reports its feature off: Search (`search`,
   `OUTPACE_COMPAT_ACESTREAM_SERVICES=1`), Broadcasts (`broadcasts`), Support sources
@@ -670,7 +670,8 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   browser tab is visible, and back off (up to 30 seconds) while the engine fails to answer. An
   engine older than either route shows "Not available on this engine version". Kill force-stops a stream on its engine after a confirmation. Play
   opens the Now playing page with the player on that stream and engine (a link,
-  `/watch?engine=<id>&network=<network>&id=<stream id>`). Cast opens a picker with the renderers
+  `/watch?engine=<id>&network=<network>&id=<stream id>`, so a middle click opens it in a new
+  tab), or asks where it opens when another stream is playing (see Several streams). Cast opens a picker with the renderers
   of the stream's engine (see Cast devices); it is left out for engines that report casting off.
   The Charts tab draws the selected stream's last 10 minutes: download and upload (bits per
   second), peers connected and served, the server-side buffer, and how far it is behind live, one
@@ -823,7 +824,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   updates at once and refetches afterwards; a removal the server refuses comes back with the
   reason shown above the list.
 - **Now playing** (`/watch`): the stream playing in the browser. One line names the stream and
-  its engine and holds **Pop out** and **Stop**; the video under it takes the rest of the page at
+  its engine and holds **Pop out**, **Open in new tab** and **Stop**; the video under it takes the rest of the page at
   its own aspect ratio (full screen on a phone). Under the video a strip shows live stats for this
   stream: state, peers, download and upload rate, how far it trails the live edge, the piece it
   plays against the live head, the engine's buffer, upstream reconnects and viewers. On engines
@@ -833,10 +834,12 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   and the browser player manages its own buffer. The stats come
   from the event feed when the dashboard server follows the engine, else from the stream's status
   every 2 seconds, and stop while the browser tab is hidden or the player is popped out. Every
-  Watch in browser (Play, its history, Search, the Overview's Play) opens the page. Leaving it
+  Watch in browser (Play, its history, Search, Lists, the Overview's Play) opens the page while
+  nothing else is playing. Leaving it
   moves the player into the pop-up; coming back (the Now playing entry, or **Expand**) docks it
   again. **Stop** stops playing in this browser only (the engine keeps the stream for its other
-  viewers) and goes back to Play with focus on its stream input. A `/watch?id=...` link opens that stream; one whose engine is not configured, or whose
+  viewers) and goes back to Play with focus on its stream input. When every stream is in a
+  pop-up, the page lists them, each with **Show it here**. A `/watch?id=...` link opens that stream; one whose engine is not configured, or whose
   network is invalid, is not opened: the page says why and drops the stream from the URL. With
   nothing playing, the page says so and links to Play. Old `/play?tab=...` and `/play?id=...`
   links are not redirected.
@@ -859,23 +862,29 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   stream on the Now playing page (on the same engine), **Start headless** follows the start
   on the Search page, and **Open in VLC**. The results appear with the
   first search and, like the Play history, flow with the page.
-- **Pop-up player:** playback belongs to the dashboard, not to a page, and one stream plays
-  at a time. Leaving the Now playing page while a stream plays (sidebar, phone tab bar, More sheet, or
-  **Pop out** in the player's header, the way out of the full-screen player on a phone) moves the
-  player into a floating pop-up that keeps playing without reloading. Drag it by its title bar
-  (or focus the title bar and use the arrow keys): it stays inside the window, never covers the
-  phone tab bar, snaps to the nearest corner and remembers that corner for the browser tab
-  session. Resize it with the grip at its header's far end, on the side away from its corner
-  (drag it, or focus it and use the arrow keys, Shift for bigger steps): the video keeps its own
-  aspect ratio (16:9 until the stream reports its size) with the header on top, the pop-up is at
-  least 240 px wide (less only on a narrower window) and at most what fits the window, and a
-  smaller window shrinks it to fit until there is room again. The size is remembered in this
-  browser. Coming back to the Now playing page (its navigation entry, **Expand**, a Play link from
-  the Overview or a new Watch in browser) docks it again. On touch screens its buttons sit on
-  one row below the title, 44 px tall, sharing the row's width. Its buttons: **Expand** (back to the Now playing page, docked), mute, fullscreen, **Stop
-  stream** (asks first, then force-stops the stream on its engine like the Overview's Kill action)
-  and **Close** (stops playing here only; the engine keeps the stream). Escape moves focus from
-  the pop-up back to the page.
+- **Several streams:** watching another stream while one is open asks where it goes: **Open
+  another pop-up**, **Open in a new tab** (the stream's own `/watch` address, a full dashboard
+  where it can be popped out, sent to full screen and so on), or **Replace** one of the open
+  streams, in that stream's place. There is no limit on how many play at once. Each one is a
+  separate viewer of its engine, with its own sound. Watching a stream that is open already shows
+  that player instead of starting a second one.
+- **Pop-up player:** playback belongs to the dashboard, not to a page. Leaving the Now playing
+  page while a stream plays (sidebar, phone tab bar, More sheet, or **Pop out** in the player's
+  header, the way out of the full-screen player on a phone) moves the player into a floating
+  pop-up that keeps playing without reloading. Drag it by its title bar (or focus the title bar
+  and use the arrow keys) to anywhere inside the window; it never covers the phone tab bar. Using
+  a pop-up brings it in front of the others. Resize it from any edge or corner, with Shift and the
+  arrow keys on the title bar, or with the last header button on a touch screen: the video keeps
+  its own aspect ratio (16:9 until the stream reports its size), the pop-up is at least 280 px
+  wide (less only on a narrower window) and at most what fits the window, and a smaller window
+  shrinks it to fit until there is room again. The size is remembered in this browser and the
+  place for the browser tab session. A new pop-up opens there, or in free space beside the others
+  while there is any. On touch screens the buttons sit on one row below the title, 44 px tall,
+  sharing the row's width. The buttons: **Expand** (docks it on the Now playing page; a player
+  docked there goes to its pop-up), **Open in new tab** (moves the stream to a tab of its own),
+  mute, fullscreen, **Stop stream** (asks first, then force-stops the stream on its engine like
+  the Overview's Kill action) and **Close** (stops playing here only; the engine keeps the
+  stream). Escape moves focus from the pop-up back to the page.
 - **Browser playback limits:** the engine's HLS keeps the source codecs, and most browsers cannot
   play AC-3, E-AC-3 or MPEG Layer II audio, or HEVC video. When the player detects that (from the
   codecs in the stream and the browser's answers, or a decode error), or the stream is an

@@ -1,16 +1,10 @@
 /**
- * Pop-up placement for the shared player (its own module, so the shell's main chunk carries only
+ * Pop-up placement for the shared players (its own module, so the shell's main chunk carries only
  * the controller state).
  */
 
-// Pop-up placement. The pop-up rests in a corner of the free area (the viewport minus the phone
-// bars and a margin) and snaps to the nearest corner after a drag.
-
-export type Corner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
-
-export const CORNERS: readonly Corner[] = ["top-left", "top-right", "bottom-left", "bottom-right"];
-
-export const DEFAULT_CORNER: Corner = "bottom-right";
+// Pop-up placement. A pop-up rests where the viewer puts it in the free area (the viewport minus
+// the phone bars and a margin).
 
 export interface Box {
   left: number;
@@ -58,53 +52,137 @@ export function clampPoint(point: Point, size: Size, area: Box): Point {
   return { left, top };
 }
 
-export function cornerPoint(corner: Corner, size: Size, area: Box): Point {
-  const left = corner.endsWith("left") ? area.left : area.right - size.width;
-  const top = corner.startsWith("top") ? area.top : area.bottom - size.height;
-  return clampPoint({ left, top }, size, area);
+/**
+ * A pop-up's place, measured from the area's nearer edges: a pop-up at the right or bottom stays
+ * there when the window or its own size changes.
+ */
+export interface Anchor {
+  side: "left" | "right";
+  edge: "top" | "bottom";
+  /** Distance from `side` and from `edge`. */
+  x: number;
+  y: number;
 }
 
-/** The corner nearest to the centre of a box at `point`. */
-export function nearestCorner(point: Point, size: Size, area: Box): Corner {
-  const x = point.left + size.width / 2;
-  const y = point.top + size.height / 2;
-  const vertical = y < (area.top + area.bottom) / 2 ? "top" : "bottom";
-  const horizontal = x < (area.left + area.right) / 2 ? "left" : "right";
-  return `${vertical}-${horizontal}`;
+export const DEFAULT_ANCHOR: Anchor = { side: "right", edge: "bottom", x: 0, y: 0 };
+
+/** The anchor of a box at `point`, from the nearer edges unless `from` names them. */
+export function anchorOf(
+  point: Point,
+  size: Size,
+  area: Box,
+  from?: Pick<Anchor, "side" | "edge">,
+): Anchor {
+  const x = { left: point.left - area.left, right: area.right - point.left - size.width };
+  const y = { top: point.top - area.top, bottom: area.bottom - point.top - size.height };
+  const side = from?.side ?? (x.left < x.right ? "left" : "right");
+  const edge = from?.edge ?? (y.top < y.bottom ? "top" : "bottom");
+  return { side, edge, x: x[side], y: y[edge] };
 }
 
-/** The corner an arrow key moves to, or null for any other key. */
-export function cornerForKey(corner: Corner, key: string): Corner | null {
-  const [vertical, horizontal] = corner.split("-") as ["top" | "bottom", "left" | "right"];
+/** Where a box of `size` goes for `anchor`, kept inside `area`. */
+export function anchorPoint(anchor: Anchor, size: Size, area: Box): Point {
+  return clampPoint(
+    {
+      left: anchor.side === "left" ? area.left + anchor.x : area.right - anchor.x - size.width,
+      top: anchor.edge === "top" ? area.top + anchor.y : area.bottom - anchor.y - size.height,
+    },
+    size,
+    area,
+  );
+}
+
+/** How far a new pop-up shifts from one it has to overlap. */
+export const CASCADE_STEP = 32;
+
+/**
+ * A place for a new pop-up: `preferred` when it covers none of the `taken` boxes, else the first
+ * free place in `area` from the bottom right, row by row, else shifted from `preferred` so that every title
+ * bar below it stays in reach.
+ */
+export function freePoint(preferred: Point, size: Size, area: Box, taken: Box[]): Point {
+  const covers = (point: Point) =>
+    taken.some(
+      (box) =>
+        point.left < box.right &&
+        point.left + size.width > box.left &&
+        point.top < box.bottom &&
+        point.top + size.height > box.top,
+    );
+  if (!covers(preferred)) return preferred;
+  for (
+    let { bottom } = area;
+    bottom - size.height >= area.top;
+    bottom -= size.height + POPUP_MARGIN
+  ) {
+    for (
+      let { right } = area;
+      right - size.width >= area.left;
+      right -= size.width + POPUP_MARGIN
+    ) {
+      const point = { left: right - size.width, top: bottom - size.height };
+      if (!covers(point)) return point;
+    }
+  }
+  const rows = Math.max(1, Math.floor((area.bottom - area.top - size.height) / CASCADE_STEP) + 1);
+  const columns = Math.max(1, Math.floor((area.right - area.left - size.width) / CASCADE_STEP) + 1);
+  for (let step = 0; step < rows * columns; step += 1) {
+    // Down and to the right from the top left, one column over for every full run of rows.
+    const row = step % rows;
+    const column = (row + Math.floor(step / rows)) % columns;
+    const point = {
+      left: area.left + column * CASCADE_STEP,
+      top: area.top + row * CASCADE_STEP,
+    };
+    const hidden = taken.some(
+      (box) =>
+        Math.abs(box.left - point.left) < CASCADE_STEP / 2 &&
+        Math.abs(box.top - point.top) < CASCADE_STEP / 2,
+    );
+    if (!hidden) return point;
+  }
+  return preferred;
+}
+
+/** Pixels per arrow key press on the move handle (Shift resizes instead, by the same step). */
+export const MOVE_STEP = 32;
+
+/** The move for an arrow key, or null for any other key. */
+export function moveForKey(key: string): { left: number; top: number } | null {
   switch (key) {
     case "ArrowUp":
-      return `top-${horizontal}`;
+      return { left: 0, top: -MOVE_STEP };
     case "ArrowDown":
-      return `bottom-${horizontal}`;
+      return { left: 0, top: MOVE_STEP };
     case "ArrowLeft":
-      return `${vertical}-left`;
+      return { left: -MOVE_STEP, top: 0 };
     case "ArrowRight":
-      return `${vertical}-right`;
+      return { left: MOVE_STEP, top: 0 };
     default:
       return null;
   }
 }
 
-export const CORNER_KEY = "outpace-dash:player-corner";
+export const ANCHOR_KEY = "outpace-dash:player-place";
 
-/** The pop-up's corner for this session; sessionStorage may be missing or throw. */
-export function readCorner(): Corner {
+/** Where the viewer last left a pop-up this session; sessionStorage may be missing or throw. */
+export function readAnchor(): Anchor {
   try {
-    const saved = window.sessionStorage.getItem(CORNER_KEY);
-    return CORNERS.includes(saved as Corner) ? (saved as Corner) : DEFAULT_CORNER;
+    const saved = JSON.parse(window.sessionStorage.getItem(ANCHOR_KEY) ?? "null");
+    return (saved?.side === "left" || saved?.side === "right") &&
+      (saved.edge === "top" || saved.edge === "bottom") &&
+      Number.isFinite(saved.x) &&
+      Number.isFinite(saved.y)
+      ? { side: saved.side, edge: saved.edge, x: saved.x, y: saved.y }
+      : DEFAULT_ANCHOR;
   } catch {
-    return DEFAULT_CORNER;
+    return DEFAULT_ANCHOR;
   }
 }
 
-export function saveCorner(corner: Corner): void {
+export function saveAnchor(anchor: Anchor): void {
   try {
-    window.sessionStorage.setItem(CORNER_KEY, corner);
+    window.sessionStorage.setItem(ANCHOR_KEY, JSON.stringify(anchor));
   } catch {
     // Remembered for this page load only.
   }
@@ -113,11 +191,11 @@ export function saveCorner(corner: Corner): void {
 // Pop-up size. The user picks a width; the height follows from the video's aspect ratio plus the
 // chrome (the header and any rows around the video), so the video area always keeps its ratio.
 
-export const MIN_POPUP_WIDTH = 240;
+export const MIN_POPUP_WIDTH = 280;
 export const DEFAULT_POPUP_WIDTH = 352;
 export const DEFAULT_RATIO = 16 / 9;
-/** Pixels per arrow key press on the resize handle (Shift: `RESIZE_STEP * 4`). */
-export const RESIZE_STEP = 16;
+/** Pixels per arrow key press when resizing. */
+export const RESIZE_STEP = 32;
 
 /** `videoWidth / videoHeight` once the stream reports them, else 16:9. */
 export function videoRatio(width: number, height: number): number {
@@ -159,54 +237,43 @@ export function popupHeight(width: number, ratio: number, chrome: number): numbe
 }
 
 /**
- * The handle's side of the pop-up: the corner away from the docked one, so it grows toward the
- * middle of the window. `x` and `y` are +1 when moving the pointer right or down grows it.
+ * The part of the frame a resize pulls: `x` -1 for the left edge, 1 for the right one, 0 for
+ * neither, and `y` the same for top and bottom. The opposite edge or corner stays where it is.
  */
-export function resizeDirection(corner: Corner): { side: "left" | "right"; x: 1 | -1; y: 1 | -1 } {
-  const right = corner.endsWith("right");
+export interface ResizeDirection {
+  x: -1 | 0 | 1;
+  y: -1 | 0 | 1;
+}
+
+/** The edges that stay put while resizing toward `direction`. */
+export function fixedEdges(direction: ResizeDirection): Pick<Anchor, "side" | "edge"> {
   return {
-    side: right ? "left" : "right",
-    x: right ? -1 : 1,
-    y: corner.startsWith("bottom") ? -1 : 1,
+    side: direction.x < 0 ? "right" : "left",
+    edge: direction.y < 0 ? "bottom" : "top",
   };
 }
 
 /**
- * The width after dragging the handle by (`dx`, `dy`) from `start`: whichever axis asks for the
- * bigger change wins, the vertical one converted to width through the ratio.
+ * The width after dragging by (`dx`, `dy`) from `start`: whichever axis asks for the bigger
+ * change wins, the vertical one converted to width through the ratio.
  */
 export function dragWidth(
   start: number,
   dx: number,
   dy: number,
-  corner: Corner,
+  direction: ResizeDirection,
   ratio: number,
 ): number {
-  const direction = resizeDirection(corner);
   const byX = dx * direction.x;
   const byY = dy * direction.y * ratio;
   return start + (Math.abs(byX) >= Math.abs(byY) ? byX : byY);
 }
 
-/**
- * The width change for a key on the focused handle, or null for other keys. An arrow pointing
- * away from the docked corner grows the pop-up, toward it shrinks it.
- */
-export function resizeKeyDelta(corner: Corner, key: string, shift: boolean): number | null {
-  const direction = resizeDirection(corner);
-  const step = shift ? RESIZE_STEP * 4 : RESIZE_STEP;
-  switch (key) {
-    case "ArrowLeft":
-      return -direction.x * step;
-    case "ArrowRight":
-      return direction.x * step;
-    case "ArrowUp":
-      return -direction.y * step;
-    case "ArrowDown":
-      return direction.y * step;
-    default:
-      return null;
-  }
+/** The width change for a key: right and down grow, left and up shrink; null for other keys. */
+export function resizeForKey(key: string): number | null {
+  if (key === "ArrowRight" || key === "ArrowDown") return RESIZE_STEP;
+  if (key === "ArrowLeft" || key === "ArrowUp") return -RESIZE_STEP;
+  return null;
 }
 
 export const WIDTH_KEY = "outpace-dash:player-width";
