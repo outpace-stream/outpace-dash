@@ -122,6 +122,28 @@ describe("Cast devices", () => {
     });
   });
 
+  it("hands the renderer the address the viewer picked", async () => {
+    const calls = stubCast();
+    renderApp("/cast?engine=home");
+    const form = await screen.findByRole("form", { name: "Cast a stream" });
+    const address = await within(form).findByRole("combobox", { name: "Address for the TV" });
+    expect(address).toHaveValue("");
+    // Useless to a TV: the engine's own loopback and its public IP.
+    expect(within(address).queryByRole("option", { name: /Localhost|Public IP/ })).toBeNull();
+    fireEvent.change(address, { target: { value: "http://192.168.100.10:6878" } });
+    fireEvent.change(within(form).getByRole("textbox", { name: "Stream" }), {
+      target: { value: ID },
+    });
+    fireEvent.click(within(form).getByRole("button", { name: "Cast" }));
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: "POST",
+        url: "/e/home/cast/targets/a1b2c3d4e5f60718/play",
+        body: JSON.stringify({ network: "ace", id: ID, base_url: "http://192.168.100.10:6878" }),
+      }),
+    );
+  });
+
   it("casts a bare id as an infohash when asked", async () => {
     const calls = stubCast();
     renderApp("/cast?engine=home");

@@ -1,5 +1,6 @@
 import type { Plugin } from "vite";
 
+import { mockAddresses, mockAddressSession } from "./addresses.ts";
 import { type MockResponse as MockAnswer, mockAnswer } from "./answer.ts";
 import { mockEngines } from "./engines.ts";
 import { mockFeedSession } from "./events.ts";
@@ -31,7 +32,8 @@ function send(res: MockResponse, answer: MockAnswer) {
 
 /**
  * Serves the synthetic engine list on `/api/engines`, `/healthz`, a moving merged event feed on
- * `/api/events` (see `events.ts`), the play history on `/api/history` (see `history.ts`), and
+ * `/api/events` (see `events.ts`), the play history on `/api/history` (see `history.ts`),
+ * saved link addresses on `/api/addresses` (see `addresses.ts`), and
  * engine answers behind the
  * proxy prefix `/e/{engine}/...` from the Vite dev and preview servers, so the app can be
  * developed and screenshotted without a dashboard server or engines. Enabled by
@@ -58,17 +60,19 @@ export function mockApi(): Plugin {
       return;
     }
     const method = req.method ?? "GET";
-    // Property and list writes read their JSON body; nothing else here needs one.
+    const addresses = (body?: string) =>
+      mockAddresses(mockAddressSession(String(req.headers?.cookie ?? "")), method, url, body);
+    // Property, list and address writes read their JSON body; nothing else here needs one.
     if (
       (method === "PATCH" || method === "POST") &&
-      /^\/e\/[^/]+\/(?:properties|lists)/.test(path)
+      /^(?:\/e\/[^/]+\/(?:properties|lists)|\/api\/addresses$)/.test(path)
     ) {
       let body = "";
       req.on("data", (chunk) => {
         body += String(chunk);
       });
       req.on("end", () => {
-        const answer = mockAnswer(method, url, body);
+        const answer = path === "/api/addresses" ? addresses(body) : mockAnswer(method, url, body);
         if (!answer) return next();
         send(res, answer);
       });
@@ -80,15 +84,17 @@ export function mockApi(): Plugin {
       engine ??
       (path === "/api/engines"
         ? { status: 200, body: mockEngines }
-        : path === "/api/history"
-          ? method === "DELETE"
-            ? mockHistoryDelete(historySession(), url)
-            : { status: 200, body: mockHistoryFor(historySession(), url) }
-          : path === "/api/geoip"
-            ? { status: 200, body: mockGeoip(url) }
-            : path === "/healthz"
-              ? { status: 200, body: { status: "ok", version: "mock" } }
-              : null);
+        : path === "/api/addresses"
+          ? addresses()
+          : path === "/api/history"
+            ? method === "DELETE"
+              ? mockHistoryDelete(historySession(), url)
+              : { status: 200, body: mockHistoryFor(historySession(), url) }
+            : path === "/api/geoip"
+              ? { status: 200, body: mockGeoip(url) }
+              : path === "/healthz"
+                ? { status: 200, body: { status: "ok", version: "mock" } }
+                : null);
     if (answer === null) return next();
     send(res, answer);
   };

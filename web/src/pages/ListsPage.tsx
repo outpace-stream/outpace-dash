@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronDown, Download, MoreHorizontal, Play, Plus, RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AddressMenu } from "@/components/AddressMenu";
 import { Page, rowClass, Section, SectionText } from "@/components/layout/Page";
 import { SideList } from "@/components/layout/SideList";
 import { CopyButton } from "@/components/player/CopyButton";
@@ -34,6 +35,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useAddresses } from "@/lib/addresses";
 import type { Engine } from "@/lib/engines";
 import { proxyUrl, publicUrl } from "@/lib/play/api";
 import { parseSelector } from "@/lib/play/selector";
@@ -380,15 +382,20 @@ function Library({ engine }: { engine: Engine }) {
   const exported = new URLSearchParams(params);
   if (text.trim()) exported.set("q", text.trim());
   else exported.delete("q");
-  const playlist = `${prefix}playlist.m3u${exported.size ? `?${exported}` : ""}`;
-  const link = publicUrl(engine.publicUrl, playlist);
+  const addresses = useAddresses(engine);
+  // The engine writes the links: tell it the address, which through the dashboard (or any proxy)
+  // is not the one the request reaches it at.
+  const base = addresses?.selected.base ?? "";
+  exported.set("base_url", base);
+  const playlist = `${prefix}playlist.m3u?${exported}`;
+  const link = publicUrl(base || null, playlist);
   async function download() {
-    const text = await (await request(engine.id, playlist)).text();
-    // A private engine may use a Docker-only host. Give the player the dashboard's stream routes.
-    const base =
-      engine.publicUrl?.replace(/\/+$/, "") ??
-      location.origin + proxyUrl(engine.id, "").slice(0, -1);
-    const output = text.replace(/^http:\/\/[^/\r\n]+\/streams\//gm, () => `${base}/streams/`);
+    let output = await (await request(engine.id, playlist)).text();
+    // An engine that ignores `base_url` wrote the address the dashboard reaches it at, which can
+    // be a Docker-only host.
+    if (!addresses?.baseUrl) {
+      output = output.replace(/^http:\/\/[^/\r\n]+\/streams\//gm, () => `${base}/streams/`);
+    }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([output], { type: "audio/x-mpegurl" }));
     a.download = "channels.m3u";
@@ -558,7 +565,11 @@ function Library({ engine }: { engine: Engine }) {
                         <Download />
                         Download M3U
                       </Button>
-                      {link && <CopyButton text={link} label="Copy M3U URL" size="default" />}
+                      {link && addresses && (
+                        <AddressMenu addresses={addresses}>
+                          <CopyButton text={link} label="Copy M3U URL" size="default" />
+                        </AddressMenu>
+                      )}
                     </PopoverContent>
                   </Popover>
                   {current && (

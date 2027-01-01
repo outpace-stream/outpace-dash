@@ -309,8 +309,9 @@ async fn dash_with(config: &str, tls: &crate::upstream::Tls, settings: Settings)
         assets: Arc::new(MemoryAssets::default().with("index.html", "text/html", b"app")),
         engines: Arc::new(EnginesApi::new(config.clone(), tls)),
         proxy: Proxy::new(config.clone(), tls, settings),
-        events: crate::events::Hub::new(config, tls, crate::events::Settings::default()),
+        events: crate::events::Hub::new(config.clone(), tls, crate::events::Settings::default()),
         history: crate::history::History::unavailable("test".to_owned()),
+        addresses: crate::addresses::Addresses::new(config, Err("test".to_owned())),
         geoip: crate::geoip::GeoIp::unavailable("test".to_owned()),
         host_guard: HostGuard::from_env(None, None).unwrap(),
     });

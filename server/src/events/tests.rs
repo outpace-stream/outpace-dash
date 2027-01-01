@@ -240,9 +240,10 @@ async fn dash(config: ConfigHandle, settings: Settings) -> Dash {
     let router = app::router(Services {
         assets: Arc::new(MemoryAssets::default()),
         engines: Arc::new(EnginesApi::new(config.clone(), &tls)),
-        proxy: Proxy::new(config, &tls, proxy::Settings::default()),
+        proxy: Proxy::new(config.clone(), &tls, proxy::Settings::default()),
         events: hub.clone(),
         history: crate::history::History::unavailable("test".to_owned()),
+        addresses: crate::addresses::Addresses::new(config, Err("test".to_owned())),
         geoip: crate::geoip::GeoIp::unavailable("test".to_owned()),
         host_guard: HostGuard::from_env(None, None).unwrap(),
     });
@@ -1042,9 +1043,10 @@ async fn shutdown_does_not_wait_for_a_browser_that_stopped_reading() {
     let router = app::router(Services {
         assets: Arc::new(MemoryAssets::default()),
         engines: Arc::new(EnginesApi::new(config.clone(), &tls)),
-        proxy: Proxy::new(config, &tls, proxy::Settings::default()),
+        proxy: Proxy::new(config.clone(), &tls, proxy::Settings::default()),
         events: hub.clone(),
         history: crate::history::History::unavailable("test".to_owned()),
+        addresses: crate::addresses::Addresses::new(config, Err("test".to_owned())),
         geoip: crate::geoip::GeoIp::unavailable("test".to_owned()),
         host_guard: HostGuard::from_env(None, None).unwrap(),
     });

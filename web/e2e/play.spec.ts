@@ -161,14 +161,50 @@ for (const viewport of viewports) {
       await expectNoHorizontalOverflow(page);
     });
 
-    test("origin on start, without a public URL, explains", async ({ page }) => {
+    test("origin on start, without a public URL, needs another address", async ({ page }) => {
       await page.goto("/play?engine=nas");
       await streamInput(page).fill(`ih:${ID}`);
       await formButton(page, "Start headless").click();
       const fallback = page.getByTestId("playback-fallback");
       await expect(fallback.getByText("External HLS source")).toBeVisible();
-      await expect(fallback.getByText(/has no public URL/)).toBeVisible();
+      await expect(fallback.getByText(/does not relay external sources/)).toBeVisible();
       await expect(fallback.getByRole("button", { name: "Copy URL" })).toBeDisabled();
+      await expectNoHorizontalOverflow(page);
+    });
+
+    test("the address menu changes the links and fits the screen", async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      await context.addCookies([
+        { name: "outpace-dash-mock-addresses", value: crypto.randomUUID(), url: baseURL },
+      ]);
+      await page.goto("/play?engine=home");
+      await streamInput(page).fill(ID);
+      const choose = formButton(page, "Choose address");
+      await choose.click();
+      await expect(page.getByRole("menuitemradio", { name: /^Localhost/ })).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      await page.getByRole("menuitemradio", { name: /priv0/ }).click();
+      const vlc = page.getByRole("link", { name: "Open in VLC" }).first();
+      await expect(vlc).toHaveAttribute("href", /^vlc:\/\/http:\/\/192\.168\.100\.10:6878\//);
+      await choose.click();
+      await page.getByRole("menuitem", { name: /Add or remove addresses/ }).click();
+      const dialog = page.getByRole("dialog", { name: "Saved addresses" });
+      await dialog.getByLabel("Name").fill("Reverse proxy at the office with a long name");
+      await dialog.getByLabel("Address", { exact: true }).fill("https://tv.example.com/outpace/");
+      await expectNoHorizontalOverflow(page);
+      await dialog.getByRole("button", { name: "Save and use" }).click();
+      await expect(dialog).toBeHidden();
+      await expect(vlc).toHaveAttribute("href", /^vlc:\/\/https:\/\/tv\.example\.com\/outpace\//);
+      await page.reload();
+      await streamInput(page).fill(ID);
+      await expect(vlc).toHaveAttribute("href", /tv\.example\.com/);
+      await choose.click();
+      await expect(page.getByRole("menuitemradio", { name: /^Reverse proxy/ })).toContainText(
+        "https://tv.example.com/outpace",
+      );
       await expectNoHorizontalOverflow(page);
     });
 

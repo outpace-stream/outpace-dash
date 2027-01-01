@@ -1034,9 +1034,11 @@ test("phone list import and downloaded playlist use the selected engine", async 
   await page.route("**/e/nas/**channels", (route) =>
     route.fulfill({ json: [{ name: "A", network: "ace", id: cid, group: "B" }] }),
   );
-  await page.route("**/e/nas/**playlist.m3u", (route) =>
-    route.fulfill({ body: `#EXTM3U\n#EXTINF:-1,A\nhttp://internal:6878/streams/ace/${cid}\n` }),
-  );
+  // As the engine does: links start with the address the dashboard asks for.
+  await page.route("**/e/nas/**playlist.m3u*", (route) => {
+    const base = new URL(route.request().url()).searchParams.get("base_url");
+    return route.fulfill({ body: `#EXTM3U\n#EXTINF:-1,A\n${base}/streams/ace/${cid}\n` });
+  });
   await page.goto("/lists?engine=nas");
   await page.getByText("Add list", { exact: true }).click();
   await expectNoHorizontalOverflow(page);
@@ -1054,4 +1056,29 @@ test("phone list import and downloaded playlist use the selected engine", async 
   let text = "";
   for await (const chunk of stream) text += chunk;
   expect(text).toContain(`${new URL(page.url()).origin}/e/nas/streams/ace/${cid}`);
+});
+
+test("the address dialog opens from the export menu and leaves it open", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await context.addCookies([
+    { name: "outpace-dash-mock-addresses", value: crypto.randomUUID(), url: baseURL },
+  ]);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/lists?engine=home");
+  await page.getByRole("button", { name: "Export M3U" }).click();
+  await page.getByRole("button", { name: "Choose address" }).click();
+  await expectNoHorizontalOverflow(page);
+  await page.getByRole("menuitem", { name: /Add or remove addresses/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Saved addresses" });
+  await dialog.getByLabel("Name").fill("Office");
+  await dialog.getByLabel("Address", { exact: true }).fill("https://tv.example.com/outpace/");
+  await dialog.getByRole("button", { name: "Save and use" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("button", { name: "Copy M3U URL" })).toHaveAttribute(
+    "title",
+    /^https:\/\/tv\.example\.com\/outpace\/playlist\.m3u/,
+  );
 });

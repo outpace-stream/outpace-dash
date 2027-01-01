@@ -342,6 +342,29 @@ export function httpIngestUrl(
   return `${base}/broadcast/${name}`;
 }
 
+/**
+ * The command that publishes to `url`. The address can be one somebody else saved in the
+ * dashboard, so every character a shell could act on is percent-encoded, which means the same in
+ * a URL. That holds in any shell, unlike quoting: Windows' `cmd` does not know single quotes.
+ * What is left to quote (IPv6 brackets, the host placeholder) is safe in double quotes.
+ */
+export function curlPutCommand(url: string): string {
+  // `%` too, or `cmd` would expand `%NAME%`: valid escapes are decoded first, then all redone.
+  const plain = url.replace(/(?:%[0-9a-f]{2})+/gi, (escapes) => {
+    try {
+      return decodeURIComponent(escapes);
+    } catch {
+      return escapes;
+    }
+  });
+  const encoded = plain.replace(/[^\w.:/[\]<>-]/gu, (char) =>
+    /[!'()*~]/.test(char)
+      ? `%${char.charCodeAt(0).toString(16).toUpperCase()}`
+      : encodeURIComponent(char),
+  );
+  return `curl -T - ${/[[\]<>]/.test(encoded) ? `"${encoded}"` : encoded}`;
+}
+
 export interface KeyNameStatus {
   name: string;
   keyName: string;

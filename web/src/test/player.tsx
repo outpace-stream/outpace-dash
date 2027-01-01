@@ -12,6 +12,7 @@ export function engine(overrides: Partial<Engine> = {}): Engine {
     id: "far",
     name: "Far engine",
     publicUrl: "https://engine.example.com",
+    addresses: [],
     directVideo: true,
     reachable: true,
     version: "1.6.0",

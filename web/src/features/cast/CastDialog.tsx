@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Notice } from "@/features/ops/components";
 
+import { AddressSelect } from "./AddressSelect";
 import { playFailure, useCastPlay } from "./api";
 import {
   CastOffNotice,
@@ -40,6 +41,7 @@ function Picker({
 }) {
   const gate = useCastGate(subject.engineId);
   const play = useCastPlay(subject.engineId);
+  const [baseUrl, setBaseUrl] = useState<string | null>(null);
   const data = gate.targets.data;
   const playPending = play.isPending;
   useEffect(() => {
@@ -76,7 +78,12 @@ function Picker({
                 aria-busy={pending || undefined}
                 aria-label={pending ? `Casting to ${target.name}…` : `Cast to ${target.name}`}
                 onClick={() =>
-                  play.mutate({ targetId: target.id, network: subject.network, id: subject.id })
+                  play.mutate({
+                    targetId: target.id,
+                    network: subject.network,
+                    id: subject.id,
+                    baseUrl,
+                  })
                 }
               >
                 <Cast aria-hidden />
@@ -107,6 +114,12 @@ function Picker({
         <RefreshTargets engineId={subject.engineId} />
       </div>
       {list}
+      <AddressSelect
+        engineId={subject.engineId}
+        value={baseUrl}
+        onChange={setBaseUrl}
+        disabled={play.isPending}
+      />
       {play.isPending ? (
         <Notice role="status">
           Waiting for the engine to start the stream on the renderer. This can take a while for a
@@ -135,7 +148,7 @@ function Picker({
 
 /**
  * Picks a renderer on the stream's own engine and casts the stream to it. The engine hands the
- * renderer its own stream URL; nothing from the dashboard's proxy reaches the renderer.
+ * renderer its own stream URL, on the address the viewer picked if any.
  */
 export function CastDialog({
   subject,

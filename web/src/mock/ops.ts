@@ -131,6 +131,10 @@ function engineSummary(now: number) {
       broadcast_profile_count: 0,
       private_descriptors_set: false,
     },
+    http_addresses: [
+      { interface: "eth0", address: "192.168.1.10", prefix_length: 24, port: 6878 },
+      { interface: "priv0", address: "192.168.100.10", prefix_length: 24, port: 6878 },
+    ],
     network: {
       mode: "public",
       inbound: {

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { CopyValue } from "@/components/broadcasts/parts";
 import {
   type BroadcastEngineInfo,
+  curlPutCommand,
   httpIngestUrl,
   ingestEndpoint,
   isLoopbackListen,
@@ -49,7 +50,7 @@ function Labelled({
 
 /**
  * Where publishers send media for one broadcast name (or the `<name>` pattern). Hosts come from
- * the engine's public URL, ports from its listen addresses in `GET /engine`.
+ * the address the viewer picked, ports from its listen addresses in `GET /engine`.
  */
 export function IngestUrls({
   name,
@@ -127,7 +128,9 @@ export function IngestUrls({
       <Block title="HTTP PUT">
         <Labelled
           label="curl"
-          value={`curl -T - ${httpIngestUrl(engine.publicUrl, known ? info.listen.http : null, name)}`}
+          value={curlPutCommand(
+            httpIngestUrl(engine.publicUrl, known ? info.listen.http : null, name),
+          )}
           copyLabel="Copy curl command"
         />
         <Note>Pipe MPEG-TS into it, for example from ffmpeg -f mpegts -.</Note>
@@ -142,8 +145,8 @@ export function IngestUrls({
 
       {hostUnknown ? (
         <Note>
-          Set public_url for this engine in the dashboard config to show its real host instead of
-          &lt;engine-host&gt;.
+          Pick an address of the engine, or set public_url in the dashboard config, to show its real
+          host instead of &lt;engine-host&gt;. Publishers can't go through the dashboard.
         </Note>
       ) : null}
     </div>

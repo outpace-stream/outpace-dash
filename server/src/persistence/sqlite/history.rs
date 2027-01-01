@@ -336,6 +336,8 @@ mod tests {
         let backend = crate::persistence::from_env(Some(&setting), None, None)
             .await
             .unwrap();
+        // The older schema gained the address table.
+        assert!(backend.addresses().await.unwrap().is_empty());
         let history = crate::history::History::new(backend);
         let rows = history.list(None, 10).await.unwrap();
         assert_eq!(rows.len(), 1);
