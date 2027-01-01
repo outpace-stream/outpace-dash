@@ -44,7 +44,7 @@ describe("Overview", () => {
     expect(within(table()).queryByText("Failed")).toBeNull();
 
     await waitFor(() => expect(total("download")).toHaveTextContent(/^Download\d+(\.\d)? MB\/s/));
-    expect(total("peers")).toHaveTextContent("41");
+    expect(total("peers")).toHaveTextContent("37");
     // 13 served by streams plus the 3 peers the ingesting broadcast serves.
     expect(total("peers")).toHaveTextContent("16 served");
     expect(total("sessions")).toHaveTextContent("4");
@@ -414,7 +414,7 @@ describe("Overview", () => {
       });
       renderApp("/overview");
       await waitFor(() => expect(within(table()).getByText("28 (9)")).toBeInTheDocument());
-      await waitFor(() => expect(total("peers")).toHaveTextContent("41"));
+      await waitFor(() => expect(total("peers")).toHaveTextContent("37"));
       const calls = (path: string) => fetchMock.mock.calls.filter(([url]) => url === path).length;
 
       homeDown = true;

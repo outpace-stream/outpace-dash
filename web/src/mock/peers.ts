@@ -6,7 +6,7 @@
  */
 
 import type { MockAnswer } from "./streams.ts";
-import { mockStreamsByEngine } from "./streams.ts";
+import { mockStreamsByEngine, TVBUS_PLACEHOLDER } from "./streams.ts";
 
 interface MockPeer {
   address: string;
@@ -19,6 +19,8 @@ interface MockPeer {
   peerInterested: boolean;
   amChoking: boolean;
   has: number | null;
+  /** The peer advertises no pieces, so its window is null. */
+  offersNothing?: boolean;
   /** Average bytes per second; the answer wobbles around it. */
   down: number;
   up: number;
@@ -104,9 +106,38 @@ const channelC: MockPeer[] = [
   peer({ address: "192.0.2.7:8621", source: "warm_cache", peerChoking: true, has: 25, age: 30 }),
 ];
 
+/** TVBus peers send a player version and no distance, and one that just joined offers nothing. */
+const tvbusPeer = (overrides: Partial<MockPeer> & Pick<MockPeer, "address">): MockPeer =>
+  peer({ version: "651", platform: null, distance: null, amChoking: false, ...overrides });
+
+const tvbusChannel: MockPeer[] = [
+  tvbusPeer({ address: "192.0.2.30:4100", down: 340_000, delivery: 180, age: 320 }),
+  tvbusPeer({
+    address: "198.51.100.61:4177",
+    source: "pex",
+    down: 185_000,
+    up: 20_000,
+    peerInterested: true,
+    has: 87.5,
+    age: 210,
+  }),
+  tvbusPeer({
+    address: "203.0.113.84:50112",
+    direction: "in",
+    source: "incoming",
+    up: 25_000,
+    peerInterested: true,
+    delivery: null,
+    has: 0,
+    offersNothing: true,
+    age: 12,
+  }),
+];
+
 const PEERS: Record<string, MockPeer[]> = {
   "home ace cid:0123456789abcdef0123456789abcdef01234567": channelA,
   "home ace ih:0123456789abcdef0123456789abcdef01234567": channelB,
+  [`home tvbus ${TVBUS_PLACEHOLDER}`]: tvbusChannel,
   "nas ace ih:0123456789abcdef0123456789abcdef01234567": channelC,
 };
 
@@ -133,7 +164,9 @@ function peerJson(p: MockPeer, redact: boolean, nowMs: number, index: number) {
     am_interested: true,
     peer_choking: p.peerChoking,
     peer_interested: p.peerInterested,
-    window: { min_piece: head - 100, max_piece: head - (p.has === null ? 40 : 0) },
+    window: p.offersNothing
+      ? null
+      : { min_piece: head - 100, max_piece: head - (p.has === null ? 40 : 0) },
     has_percent: p.has,
     download_rate: Math.round(p.down * wobble),
     upload_rate: Math.round(p.up * wobble),

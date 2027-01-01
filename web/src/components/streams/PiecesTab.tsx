@@ -280,7 +280,11 @@ export function PiecesTab({ row }: { row: StreamRow }) {
   if (query.data?.state !== "window") return <Message>Loading pieces…</Message>;
   const window = query.data.window;
   if (window === null && network === TVBUS_NETWORK) {
-    return <Message>TVBus streams have no piece window.</Message>;
+    return (
+      <Message>
+        No piece window yet. Engines before v1.9.0 do not report one for TVBus streams.
+      </Message>
+    );
   }
   if (window === null) {
     return (

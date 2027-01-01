@@ -421,7 +421,11 @@ export function PeersTab({ row }: { row: StreamRow }) {
 
   const peers = sortPeers(query.data.peers, sort);
   if (peers.length === 0 && network === TVBUS_NETWORK) {
-    return <Message>The engine does not list the peers of TVBus streams.</Message>;
+    return (
+      <Message>
+        No peers listed. Engines before v1.9.0 do not list the peers of TVBus streams.
+      </Message>
+    );
   }
   if (peers.length === 0) {
     return <Message>No peers connected{row.status?.phase === "playing" ? "" : " yet"}.</Message>;

@@ -6,7 +6,7 @@
  */
 
 import type { MockAnswer } from "./streams.ts";
-import { mockStreamsByEngine } from "./streams.ts";
+import { mockStreamsByEngine, TVBUS_PLACEHOLDER } from "./streams.ts";
 
 const MOCK_START_MS = Date.now();
 
@@ -37,6 +37,8 @@ const SHAPES: Record<string, Shape> = {
     held: 4,
     evicted: 3,
   },
+  // TVBus requests at most 16 blocks ahead.
+  [`home tvbus ${TVBUS_PLACEHOLDER}`]: { played: 16, ahead: 16, held: 10, evicted: 0 },
 };
 
 const DEFAULT_SHAPE: Shape = { played: 16, ahead: 64, held: 10, evicted: 0 };
@@ -107,8 +109,7 @@ export function mockPiecesAnswer(
   const index = streams.findIndex((s) => s.network === network && s.id === id);
   const stream = streams[index];
   if (!stream) return null;
-  // TVBus streams have no piece window.
-  const playing = stream.status.phase === "playing" && network !== "tvbus";
+  const playing = stream.status.phase === "playing";
   const shape = SHAPES[`${engineId} ${network} ${id}`] ?? DEFAULT_SHAPE;
   return {
     status: 200,

@@ -89,15 +89,19 @@ for (const viewport of viewports) {
         .getByRole("button", { name: /^12R8…pZGo/ })
         .click();
       const detail = page.getByRole(phone ? "dialog" : "region", { name: "Stream detail" });
-      await expect(detail.getByText("7 peers").or(detail.getByText("Peers served"))).toBeVisible();
+      await expect(detail.getByText("3 peers").or(detail.getByText("Peers served"))).toBeVisible();
       await expectNoHorizontalOverflow(page);
       if (process.env.SCREENSHOTS) {
         await page.screenshot({ path: `test-results/tvbus-detail-${viewport.name}.png` });
       }
       await detail.getByRole("tab", { name: "Peers" }).click();
-      await expect(detail.getByText(/does not list the peers of TVBus/)).toBeVisible();
+      await expect(detail.getByText("192.0.2.30:4100").filter({ visible: true })).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      if (process.env.SCREENSHOTS) {
+        await page.screenshot({ path: `test-results/tvbus-peers-${viewport.name}.png` });
+      }
       await detail.getByRole("tab", { name: "Pieces" }).click();
-      await expect(detail.getByText("TVBus streams have no piece window.")).toBeVisible();
+      await expect(detail.getByTestId("piece-strip")).toBeVisible();
       await expectNoHorizontalOverflow(page);
     });
 
