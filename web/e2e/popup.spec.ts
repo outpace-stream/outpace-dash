@@ -724,6 +724,10 @@ test.describe("several streams", () => {
     await expect(tab.getByTestId("player-slot").getByTestId("player")).toBeVisible();
     await expect(dialog).toBeHidden();
     await expect(page.locator("video")).toHaveCount(1);
+    // Reloading it plays the stream again.
+    await expect(tab).not.toHaveURL(/id=/);
+    await tab.reload();
+    await expect(tab.getByTestId("player-slot").getByTestId("player")).toBeVisible();
     // It pops out there like anywhere else.
     await tab.getByRole("button", { name: "Pop out player" }).click();
     await expect(tab.getByRole("region", { name: "Pop-up player" })).toBeVisible();
