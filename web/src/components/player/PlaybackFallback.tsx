@@ -1,9 +1,10 @@
 import { Cast, ExternalLink, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-
+import { AddressMenu } from "@/components/AddressMenu";
 import { CopyButton } from "@/components/player/CopyButton";
 import { Button } from "@/components/ui/button";
 import { CastDialog } from "@/features/cast/CastDialog";
+import { useAddresses } from "@/lib/addresses";
 import type { Engine } from "@/lib/engines";
 import {
   type EngineFeatures,
@@ -71,8 +72,17 @@ export function PlaybackFallback({
   const castOff = features?.cast === false;
   const [casting, setCasting] = useState(false);
   const { title, body } = headline(reason, features);
-  const url = publicUrl(engine.publicUrl, streamPath(network, selector, outsideSuffix(reason)));
-  const noUrl = `${engine.name} has no public URL in the dashboard config, so there is no address an outside player can open. Add public_url to its [[engine]] entry.`;
+  const addresses = useAddresses(engine);
+  // The dashboard refuses redirects to outside hosts, so it can't relay an external origin.
+  const relayed = reason.kind === "origin" && addresses?.selected.kind === "dashboard";
+  const url = relayed
+    ? null
+    : publicUrl(
+        addresses?.selected.base ?? null,
+        streamPath(network, selector, outsideSuffix(reason)),
+      );
+  const noUrl =
+    "The dashboard does not relay external sources. Pick another address of the engine.";
 
   return (
     <div data-testid="playback-fallback" className="flex min-w-0 flex-col gap-3 p-4">
@@ -98,19 +108,23 @@ export function PlaybackFallback({
       )}
       <div className="flex flex-wrap gap-2">
         <CopyButton text={url} disabledReason={noUrl} />
-        {url ? (
-          <Button asChild size="sm" variant="outline">
-            <a href={vlcLink(url)}>
-              <ExternalLink aria-hidden />
-              Open in VLC
-            </a>
-          </Button>
-        ) : (
-          <Button size="sm" variant="outline" disabled title={noUrl}>
-            <ExternalLink aria-hidden />
-            Open in VLC
-          </Button>
-        )}
+        {addresses ? (
+          <AddressMenu addresses={addresses} size="sm">
+            {url ? (
+              <Button asChild size="sm" variant="outline">
+                <a href={vlcLink(url)}>
+                  <ExternalLink aria-hidden />
+                  Open in VLC
+                </a>
+              </Button>
+            ) : (
+              <Button size="sm" variant="outline" disabled title={noUrl}>
+                <ExternalLink aria-hidden />
+                Open in VLC
+              </Button>
+            )}
+          </AddressMenu>
+        ) : null}
         {castOff ? (
           <Button size="sm" variant="outline" disabled title="Casting is off on this engine">
             <Cast aria-hidden />

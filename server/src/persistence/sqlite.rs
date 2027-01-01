@@ -1,5 +1,6 @@
 //! SQLite persistence backend with one shared connection and a database-wide schema version.
 
+mod addresses;
 mod history;
 
 use std::path::Path;
@@ -11,7 +12,7 @@ use tokio::task::JoinHandle;
 
 use super::Persistence;
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 pub(crate) struct Sqlite {
     conn: Arc<Mutex<Connection>>,
@@ -87,7 +88,21 @@ fn migrate(conn: &mut Connection) -> Result<(), String> {
              CREATE INDEX IF NOT EXISTS history_last_played ON history (last_played DESC);",
         )
         .map_err(fail)?;
-        tx.pragma_update(None, "user_version", 1).map_err(fail)?;
+    }
+    if version < 2 {
+        tx.execute_batch(
+            "CREATE TABLE link_addresses (
+                 engine TEXT NOT NULL,
+                 url TEXT NOT NULL,
+                 name TEXT NOT NULL,
+                 PRIMARY KEY (engine, url)
+             ) WITHOUT ROWID;",
+        )
+        .map_err(fail)?;
+    }
+    if version < SCHEMA_VERSION {
+        tx.pragma_update(None, "user_version", SCHEMA_VERSION)
+            .map_err(fail)?;
     }
     tx.commit().map_err(fail)
 }

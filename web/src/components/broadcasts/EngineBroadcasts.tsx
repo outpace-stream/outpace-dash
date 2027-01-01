@@ -1,6 +1,6 @@
 import { PlusIcon, RadioIcon } from "lucide-react";
 import { useState } from "react";
-
+import { AddressMenu } from "@/components/AddressMenu";
 import {
   type BroadcastAction,
   BroadcastCards,
@@ -32,6 +32,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useAddresses } from "@/lib/addresses";
 import { sortBroadcasts, useBroadcastSort } from "@/lib/broadcast-sort";
 import { type Broadcast, describeError } from "@/lib/broadcasts";
 import type { Engine } from "@/lib/engines";
@@ -63,6 +64,12 @@ export function Notice({
 export function EngineBroadcasts({ engine }: { engine: Engine }) {
   const list = useBroadcasts(engine.id, engine.reachable);
   const info = useBroadcastEngineInfo(engine.id, engine.reachable);
+  const addresses = useAddresses(engine);
+  // The dashboard proxies no RTMP or SRT, and refuses a PUT from outside its own pages.
+  const ingestBase =
+    addresses && addresses.selected.kind !== "dashboard"
+      ? addresses.selected.base
+      : engine.publicUrl;
   const actions = useBroadcastActions(engine.id);
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);
@@ -177,7 +184,22 @@ export function EngineBroadcasts({ engine }: { engine: Engine }) {
                   : "Publish to this broadcast with one producer at a time."}
               </DialogDescription>
             </DialogHeader>
-            <IngestUrls name={open.name} engine={engine} info={info.data} />
+            {addresses ? (
+              <div className="flex min-w-0 items-center gap-2 text-sm">
+                <span className="min-w-0 break-all">
+                  Address: <span className="font-mono text-xs">{ingestBase ?? "not set"}</span>
+                </span>
+                <AddressMenu addresses={addresses} size="sm" />
+              </div>
+            ) : null}
+            {addresses?.selected.kind === "dashboard" ? (
+              <p className="text-xs text-muted-foreground">
+                {ingestBase
+                  ? "Publishers can't go through the dashboard, so these use the engine's public_url."
+                  : "Publishers can't go through the dashboard. Pick an address of the engine, or set public_url in the dashboard config."}
+              </p>
+            ) : null}
+            <IngestUrls name={open.name} engine={{ publicUrl: ingestBase }} info={info.data} />
             <DialogFooter>
               <DialogClose asChild>
                 <Button>Close</Button>

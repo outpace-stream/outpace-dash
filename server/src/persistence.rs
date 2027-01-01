@@ -5,6 +5,7 @@ pub(crate) mod sqlite;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::addresses::AddressStore;
 use crate::history::HistoryStore;
 
 pub const ENV: &str = "OUTPACE_DASH_PERSISTENCE";
@@ -12,7 +13,7 @@ const DEFAULT_FILE: &str = "outpace-dash/outpace-dash.sqlite3";
 
 /// A configured backend provides the feature-specific storage ports using shared database
 /// resources. Implementations own connection management and schema migrations.
-pub trait Persistence: HistoryStore {}
+pub trait Persistence: HistoryStore + AddressStore {}
 
 #[derive(Debug, PartialEq, Eq)]
 enum Config {

@@ -2,6 +2,7 @@ import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { TvbusOff } from "@/components/play/TvbusOff";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
+import { AddressSelect } from "@/features/cast/AddressSelect";
 import {
   ConfirmButton,
   EngineGroups,
@@ -108,6 +109,7 @@ function CastForm({ engineId, targets }: { engineId: string; targets: CastTarget
   const [asInfohash, setAsInfohash] = useState(false);
   const [targetId, setTargetId] = useState(targets[0]?.id ?? "");
   const play = useCastPlay(engineId);
+  const [baseUrl, setBaseUrl] = useState<string | null>(null);
   const bare = isBareHex(text);
   const parsed = parseSelector(text, { asInfohash: bare && asInfohash });
   const chosen = targets.find((item) => item.id === targetId) ?? targets[0] ?? null;
@@ -118,7 +120,12 @@ function CastForm({ engineId, targets }: { engineId: string; targets: CastTarget
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!parsed.ok || !chosen || tvbusOff) return;
-    play.mutate({ targetId: chosen.id, network: parsed.network, id: parsed.selector });
+    play.mutate({
+      targetId: chosen.id,
+      network: parsed.network,
+      id: parsed.selector,
+      baseUrl,
+    });
   };
 
   return (
@@ -170,6 +177,12 @@ function CastForm({ engineId, targets }: { engineId: string; targets: CastTarget
           {play.isPending ? "Casting…" : "Cast"}
         </Button>
       </div>
+      <AddressSelect
+        engineId={engineId}
+        value={baseUrl}
+        onChange={setBaseUrl}
+        disabled={play.isPending}
+      />
       {bare ? (
         <label className="flex items-start gap-2 text-xs text-muted-foreground">
           <input
