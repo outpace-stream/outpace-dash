@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Download, Link, Play, Plus, RefreshCw, Search } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePlayer } from "@/components/player/PlayerProvider";
 import {
   AlertDialog,
@@ -46,6 +46,8 @@ async function request(engine: string, path: string, init: RequestInit = {}) {
     signal: init.signal ?? AbortSignal.timeout(30000),
   });
   if (!response.ok) {
+    if (response.status === 404 && path.startsWith("lists/"))
+      throw new Error("This list is no longer on the engine.");
     if (response.status === 404)
       throw new Error(
         "Lists unavailable. Enable lists.enabled on a compatible engine and restart it.",
@@ -65,6 +67,8 @@ interface ListDialogProps {
   name: string;
   busy: boolean;
   error: string;
+  /** The buttons that open these dialogs are not Radix triggers, so the page returns focus. */
+  onCloseAutoFocus: (event: Event) => void;
 }
 
 function DialogError({ error }: { error: string }) {
@@ -75,18 +79,19 @@ function DialogError({ error }: { error: string }) {
   ) : null;
 }
 
-/** Stays open until the engine accepts the name, so a failure keeps what was typed. */
+/** Stays open until the engine answers, so a failure keeps what was typed. */
 function RenameDialog({
   open,
   onClose,
   name,
   busy,
   error,
+  onCloseAutoFocus,
   onRename,
 }: ListDialogProps & { onRename: (name: string) => void }) {
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent>
+    <Dialog open={open} onOpenChange={(next) => !next && !busy && onClose()}>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <form
           className="grid min-w-0 gap-4"
           onSubmit={(e) => {
@@ -111,7 +116,7 @@ function RenameDialog({
           />
           <DialogError error={error} />
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
               Cancel
             </Button>
             <Button disabled={busy}>{busy ? "Renaming…" : "Rename"}</Button>
@@ -128,11 +133,12 @@ function RemoveDialog({
   name,
   busy,
   error,
+  onCloseAutoFocus,
   onRemove,
 }: ListDialogProps & { onRemove: () => void }) {
   return (
-    <AlertDialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <AlertDialogContent>
+    <AlertDialog open={open} onOpenChange={(next) => !next && !busy && onClose()}>
+      <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>Remove {name}?</AlertDialogTitle>
           <AlertDialogDescription>
@@ -141,7 +147,7 @@ function RemoveDialog({
         </AlertDialogHeader>
         <DialogError error={error} />
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
           <AlertDialogAction
             className={buttonVariants({ variant: "destructive" })}
             disabled={busy}
@@ -185,26 +191,40 @@ function Library({ engine }: { engine: Engine }) {
   if (q) params.set("q", q);
   if (group !== null) params.set("group", group);
   const suffix = params.size ? `?${params}` : "";
-  const channels = (search: string) => ({
-    queryKey: [...key, prefix, search],
+  const result = useQuery<Channel[]>({
+    queryKey: [...key, prefix, suffix],
     enabled: !!lists.data?.length,
-    queryFn: async ({ signal }: { signal: AbortSignal }): Promise<Channel[]> =>
-      (await request(engine.id, `${prefix}channels${search}`, { signal })).json(),
+    queryFn: async ({ signal }) =>
+      (await request(engine.id, `${prefix}channels${suffix}`, { signal })).json(),
     retry: false,
     gcTime: 0,
-  });
-  const result = useQuery({
-    ...channels(suffix),
     // Keep the rows on screen while a new filter loads, but never another list's rows.
     placeholderData: (previous, query) => (query?.queryKey[2] === prefix ? previous : undefined),
   });
-  // The unfiltered channels name the groups. Without a filter this is the same request.
-  const all = useQuery(channels(""));
+  const stale = result.isPlaceholderData;
+  // Asked per list (the engine keeps at most 20): the merged channels drop duplicates, and with
+  // them any group only a duplicate is in. A list that fails only leaves its groups out.
+  const sources = current ? [current.id] : (lists.data?.map((l) => l.id) ?? []);
+  const named = useQuery<string[]>({
+    queryKey: [...key, "groups", ...sources],
+    enabled: sources.length > 0,
+    queryFn: async ({ signal }) =>
+      (
+        await Promise.all(
+          sources.map((list) =>
+            request(engine.id, `lists/${encodeURIComponent(list)}/groups`, { signal })
+              .then((response) => response.json() as Promise<string[]>)
+              .catch(() => []),
+          ),
+        )
+      ).flat(),
+    retry: false,
+  });
   const groups = useMemo(() => {
-    const names = new Set(all.data?.map((c) => c.group));
+    const names = new Set(named.data);
     if (group !== null) names.add(group);
     return [...names].sort((a, b) => (a && b ? a.localeCompare(b) : a ? -1 : b ? 1 : 0));
-  }, [all.data, group]);
+  }, [named.data, group]);
   const applyText = useCallback(() => {
     const next = text.trim();
     if (next === q) return;
@@ -225,17 +245,41 @@ function Library({ engine }: { engine: Engine }) {
     setAdding(false);
     setDialog(null);
   }
+  function closeDialog() {
+    setError("");
+    setDialog(null);
+  }
   function open(next: "rename" | "remove") {
     setError("");
     setDialog(next);
   }
+  // The opener is gone once its list is, and everything is disabled while busy: then the list
+  // selector takes the focus, as soon as it can.
+  const selectorRef = useRef<HTMLSelectElement>(null);
+  const renameRef = useRef<HTMLButtonElement>(null);
+  const removeRef = useRef<HTMLButtonElement>(null);
+  const focusSelector = useRef(false);
+  function returnFocus(event: Event, opener: HTMLButtonElement | null) {
+    event.preventDefault();
+    if (opener) return opener.focus();
+    if (selectorRef.current?.disabled) focusSelector.current = true;
+    else selectorRef.current?.focus();
+  }
+  useEffect(() => {
+    if (busy || !focusSelector.current) return;
+    focusSelector.current = false;
+    selectorRef.current?.focus();
+  }, [busy]);
+  /** Resolves to whether the action succeeded, once the page is no longer busy. */
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError("");
     try {
       await action();
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Request failed.");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -256,7 +300,11 @@ function Library({ engine }: { engine: Engine }) {
       await client.invalidateQueries({ queryKey: key });
     }
   }
-  const playlist = `${prefix}playlist.m3u${suffix}`;
+  // From the box, not the debounced filter: an export right after typing must match it.
+  const exported = new URLSearchParams(params);
+  if (text.trim()) exported.set("q", text.trim());
+  else exported.delete("q");
+  const playlist = `${prefix}playlist.m3u${exported.size ? `?${exported}` : ""}`;
   const link = publicUrl(engine.publicUrl, playlist);
   async function download() {
     const text = await (await request(engine.id, playlist)).text();
@@ -271,12 +319,14 @@ function Library({ engine }: { engine: Engine }) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
-  // An open dialog shows its own error.
-  const message = (!dialog && error) || lists.error?.message || result.error?.message;
+  // An open dialog shows its own error. Without its list (removed elsewhere) none is open.
+  const openDialog = current ? dialog : null;
+  const message = (!openDialog && error) || lists.error?.message || result.error?.message;
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <NativeSelect
+          ref={selectorRef}
           className="w-64 flex-1 sm:max-w-sm"
           aria-label="Channel list"
           value={current?.id ?? ""}
@@ -380,31 +430,33 @@ function Library({ engine }: { engine: Engine }) {
               Refresh
             </Button>
           )}
-          <Button disabled={busy} variant="outline" onClick={() => open("rename")}>
+          <Button ref={renameRef} disabled={busy} variant="outline" onClick={() => open("rename")}>
             Rename
           </Button>
-          <Button disabled={busy} variant="outline" onClick={() => open("remove")}>
+          <Button ref={removeRef} disabled={busy} variant="outline" onClick={() => open("remove")}>
             Remove
           </Button>
           <RenameDialog
-            open={dialog === "rename"}
-            onClose={() => setDialog(null)}
+            open={openDialog === "rename"}
+            onClose={closeDialog}
             name={current.name}
             busy={busy}
             error={error}
+            onCloseAutoFocus={(event) => returnFocus(event, renameRef.current)}
             onRename={(name) =>
-              void run(async () => {
-                await change("PATCH", prefix.slice(0, -1), { name });
-                setDialog(null);
-              })
+              // Closed after the page is idle again, when the Rename button can take the focus.
+              void run(() => change("PATCH", prefix.slice(0, -1), { name })).then(
+                (renamed) => renamed && closeDialog(),
+              )
             }
           />
           <RemoveDialog
-            open={dialog === "remove"}
-            onClose={() => setDialog(null)}
+            open={openDialog === "remove"}
+            onClose={closeDialog}
             name={current.name}
             busy={busy}
             error={error}
+            onCloseAutoFocus={(event) => returnFocus(event, removeRef.current)}
             onRemove={() => void run(() => change("DELETE", prefix.slice(0, -1)))}
           />
         </div>
@@ -459,6 +511,7 @@ function Library({ engine }: { engine: Engine }) {
           <div className="flex flex-wrap items-center gap-2">
             <p role="status" className="w-full text-sm text-muted-foreground sm:mr-auto sm:w-auto">
               {result.data &&
+                !stale &&
                 `${result.data.length} ${result.data.length === 1 ? "channel" : "channels"}`}
             </p>
             <Button variant="outline" disabled={busy} onClick={() => void run(download)}>
@@ -477,10 +530,13 @@ function Library({ engine }: { engine: Engine }) {
           </div>
           {result.isPending ? (
             <p>Loading channels…</p>
-          ) : result.data?.length === 0 ? (
+          ) : result.data?.length === 0 && !stale ? (
             <p>No matching channels.</p>
           ) : null}
-          <div className="divide-y rounded-xl border bg-card empty:hidden">
+          <div
+            aria-busy={stale}
+            className="divide-y rounded-xl border bg-card transition-opacity empty:hidden aria-busy:opacity-60"
+          >
             {result.data?.slice(0, limit).map((c, i) => {
               const target = parseSelector(
                 c.network === "tvbus" ? `tvbus://${c.id}` : `cid:${c.id}`,

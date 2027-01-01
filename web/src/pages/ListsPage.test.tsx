@@ -44,6 +44,7 @@ it("adds a subscription and scopes filtered results to that list", async () => {
         }
         return Response.json(saved ? [item] : []);
       }
+      if (url.endsWith("/groups")) return Response.json(["B"]);
       if (url.includes("/channels"))
         return Response.json([
           { network: "ace", name: "A", group: "B", id: "0123456789abcdef0123456789abcdef01234567" },
@@ -59,7 +60,7 @@ it("adds a subscription and scopes filtered results to that list", async () => {
   });
   fireEvent.click(screen.getByText("Import"));
   expect(await screen.findByRole("button", { name: "Watch" })).toBeEnabled();
-  fireEvent.change(screen.getByLabelText("Group"), { target: { value: "=B" } });
+  fireEvent.change(await screen.findByLabelText("Group"), { target: { value: "=B" } });
   await waitFor(() =>
     expect(fetch.mock.calls.some(([url]) => url === `/e/home/lists/${id}/channels?group=B`)).toBe(
       true,
@@ -122,4 +123,101 @@ it("renames and removes a list in dialogs, and keeps a failed rename open", asyn
   fireEvent.click(await screen.findByRole("button", { name: "Remove list" }));
   await screen.findByText(/Add a list to browse/);
   expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+/** Two lists sharing one channel: the merged view only carries the first list's group for it. */
+function stubTwoLists(
+  extra: (method: string, url: string) => Response | undefined = () => undefined,
+) {
+  const first = "0123456789abcdef";
+  const second = "fedcba9876543210";
+  const fetch = stubApi({
+    engine: (method, url) => {
+      const answer = extra(method, url);
+      if (answer) return answer;
+      if (url === "/e/home/lists")
+        return Response.json(
+          [first, second].map((id) => ({
+            id,
+            name: id === first ? "First" : "Second",
+            channels: 1,
+            unsupported: 0,
+            remote: false,
+            failed: false,
+          })),
+        );
+      if (url === `/e/home/lists/${first}/groups`) return Response.json(["News"]);
+      if (url === `/e/home/lists/${second}/groups`) return Response.json(["Regional", ""]);
+      if (url.includes("/channels"))
+        return Response.json([
+          {
+            network: "ace",
+            name: "A",
+            group: "News",
+            id: "0123456789abcdef0123456789abcdef01234567",
+          },
+        ]);
+    },
+  });
+  const requested = (url: string) => fetch.mock.calls.some(([called]) => called === url);
+  return { first, second, requested };
+}
+
+it("offers every list's groups in the merged view, and filters ungrouped channels", async () => {
+  const { requested } = stubTwoLists();
+  renderApp("/lists?engine=home");
+  const group = await screen.findByLabelText("Group");
+  const options = within(group).getAllByRole("option");
+  expect(options.map((option) => option.textContent)).toEqual([
+    "All groups",
+    "News",
+    "Regional",
+    "Ungrouped",
+  ]);
+  fireEvent.change(group, { target: { value: "=" } });
+  await waitFor(() => expect(requested("/e/home/channels?group=")).toBe(true));
+});
+
+it("exports what the search box shows, even before the filter applies", async () => {
+  const { requested } = stubTwoLists((_, url) =>
+    url.includes("playlist.m3u") ? new Response(null, { status: 500 }) : undefined,
+  );
+  renderApp("/lists?engine=home");
+  const download = await screen.findByRole("button", { name: "Download M3U" });
+  fireEvent.change(screen.getByLabelText("Find channels"), { target: { value: " abc " } });
+  fireEvent.click(download);
+  expect(requested("/e/home/playlist.m3u?q=abc")).toBe(true);
+  expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 500");
+});
+
+it("drops a pending search when the list changes", async () => {
+  const { first, requested } = stubTwoLists();
+  renderApp("/lists?engine=home");
+  await screen.findByRole("option", { name: "First (1)" });
+  fireEvent.change(screen.getByLabelText("Find channels"), { target: { value: "abc" } });
+  fireEvent.change(screen.getByLabelText("Channel list"), { target: { value: first } });
+  await waitFor(() => expect(requested(`/e/home/lists/${first}/channels`)).toBe(true));
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  expect(requested(`/e/home/lists/${first}/channels?q=abc`)).toBe(false);
+  expect(screen.getByLabelText("Find channels")).toHaveValue("");
+});
+
+it("says so on the page when the list was already removed elsewhere", async () => {
+  const id = "0123456789abcdef";
+  let gone = false;
+  stubTwoLists((method, url) => {
+    if (method === "DELETE") {
+      gone = true;
+      return new Response(null, { status: 404 });
+    }
+    if (gone && url === "/e/home/lists") return Response.json([]);
+  });
+  renderApp("/lists?engine=home");
+  await screen.findByRole("option", { name: "First (1)" });
+  fireEvent.change(screen.getByLabelText("Channel list"), { target: { value: id } });
+  fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Remove list" }));
+  await screen.findByText(/Add a list to browse/);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.getByRole("alert")).toHaveTextContent("no longer on the engine");
 });

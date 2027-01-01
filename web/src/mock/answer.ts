@@ -42,7 +42,7 @@ export function mockAnswer(method: string, url: string, body?: string): MockResp
   const detail =
     mockPeersAnswer(method, url) ?? mockPiecesAnswer(method, url) ?? mockLogAnswer(method, url);
   if (detail) return detail;
-  const lists = mockListsAnswer(method, url);
+  const lists = mockListsAnswer(method, url, body);
   if (lists) return lists;
   const broadcast = mockBroadcastAnswer(method, url, body);
   const ops = opsMockResponse(method, engineId, route);
