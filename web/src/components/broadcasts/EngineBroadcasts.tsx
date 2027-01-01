@@ -22,7 +22,7 @@ import {
   useBroadcastEngineInfo,
   useBroadcasts,
 } from "@/components/broadcasts/queries";
-import { Section, SectionText } from "@/components/layout/Page";
+import { MessageSection, Section, SectionText } from "@/components/layout/Page";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -46,22 +46,6 @@ type Open =
   | { kind: Exclude<BroadcastAction, "ingest">; broadcast: Broadcast }
   | null;
 
-export function Notice({
-  title,
-  children,
-  testId,
-}: {
-  title: string;
-  children?: React.ReactNode;
-  testId?: string;
-}) {
-  return (
-    <Section title={title} testId={testId}>
-      {children ? <SectionText>{children}</SectionText> : null}
-    </Section>
-  );
-}
-
 /** Broadcasts of one engine: list, actions and dialogs. */
 export function EngineBroadcasts({ engine }: { engine: Engine }) {
   const list = useBroadcasts(engine.id, engine.reachable);
@@ -79,25 +63,28 @@ export function EngineBroadcasts({ engine }: { engine: Engine }) {
 
   if (!engine.reachable) {
     return (
-      <Notice title="Engine unreachable" testId="broadcasts-unreachable">
+      <MessageSection title="Engine unreachable" testId="broadcasts-unreachable">
         The dashboard can't reach {engine.name}, so its broadcasts are unknown.
-      </Notice>
+      </MessageSection>
     );
   }
   if (info.data?.broadcasts === false || list.data?.kind === "disabled") {
     return (
-      <Notice title="Broadcasting is turned off on this engine" testId="broadcasts-disabled">
+      <MessageSection
+        title="Broadcasting is turned off on this engine"
+        testId="broadcasts-disabled"
+      >
         {engine.name} runs without broadcasting, so there is nothing to show or create here.
-      </Notice>
+      </MessageSection>
     );
   }
   if (list.data?.kind === "unsupported") {
     return (
-      <Notice title="This engine can't list broadcasts" testId="broadcasts-unsupported">
+      <MessageSection title="This engine can't list broadcasts" testId="broadcasts-unsupported">
         {engine.name}
         {engine.version ? ` (${engine.version})` : ""} predates GET /broadcasts. Update the engine
         to manage its broadcasts here.
-      </Notice>
+      </MessageSection>
     );
   }
   if (list.isPending) {

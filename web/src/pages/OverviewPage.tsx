@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { useBroadcasts } from "@/components/broadcasts/queries";
-import { PageHeader, panelClass, Section, SectionText } from "@/components/layout/Page";
+import { MessageSection, PageHeader, panelClass } from "@/components/layout/Page";
 import { ActivityCards } from "@/components/overview/ActivityCards";
 import { ActivityTable } from "@/components/overview/ActivityTable";
 import { BroadcastDetail } from "@/components/overview/BroadcastDetail";
@@ -139,14 +139,6 @@ function EngineBanners({ engines }: { engines: EngineState[] }) {
         </div>
       ))}
     </div>
-  );
-}
-
-function Notice({ title, description }: { title: string; description: string }) {
-  return (
-    <Section title={title}>
-      <SectionText>{description}</SectionText>
-    </Section>
   );
 }
 
@@ -377,10 +369,10 @@ function Monitor({
   } else if (activity.length === 0) {
     const allFailed = monitor.engines.every((item) => item.error);
     body = allFailed ? null : (
-      <Notice
-        title="Nothing active"
-        description="Streams appear here as soon as a viewer starts one on this engine, and broadcasts while a producer pushes or peers fetch them."
-      />
+      <MessageSection title="Nothing active">
+        Streams appear here as soon as a viewer starts one on this engine, and broadcasts while a
+        producer pushes or peers fetch them.
+      </MessageSection>
     );
   } else {
     const empty =
@@ -515,20 +507,18 @@ export function OverviewPage() {
     content = (
       <>
         <TotalsStrip />
-        <Notice
-          title="Engine list unavailable"
-          description="The dashboard server did not answer. Activity appears once it is back."
-        />
+        <MessageSection title="Engine list unavailable">
+          The dashboard server did not answer. Activity appears once it is back.
+        </MessageSection>
       </>
     );
   } else if (!engine) {
     content = (
       <>
         <TotalsStrip />
-        <Notice
-          title="No engines configured"
-          description="Add an engine to the dashboard's config file to monitor its activity."
-        />
+        <MessageSection title="No engines configured">
+          Add an engine to the dashboard's config file to monitor its activity.
+        </MessageSection>
       </>
     );
   } else {

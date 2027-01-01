@@ -2,9 +2,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, MoreHorizontal, Play, Plus, RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AddressMenu } from "@/components/AddressMenu";
+import { CopyButton } from "@/components/CopyButton";
 import { Page, rowClass, Section, SectionText } from "@/components/layout/Page";
 import { SideList } from "@/components/layout/SideList";
-import { CopyButton } from "@/components/player/CopyButton";
 import { usePlayer } from "@/components/player/PlayerProvider";
 import {
   AlertDialog,

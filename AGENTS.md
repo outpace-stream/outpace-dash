@@ -81,6 +81,9 @@ Performance and resource efficiency are core goals, as in the engine.
   of its own except controls, warnings, errors and video, and a panel never holds a panel. Rows
   get a fill only while hovered or selected. `pnpm e2e` asserts it on the
   routes in `surfaceRoutes` (`web/e2e/layout.spec.ts`); add a route there when it is converted.
+- Reuse the shared parts before writing a new one: `Pill`, `SortHeader` and `CopyButton` /
+  `CopyIconButton` in `web/src/components/`, and `Section`, `MessageSection` (a panel that only
+  says something) and `Notice` (a warning or error inside a page) in `web/src/components/layout/`.
 - At most one primary (orange) button in a page header or form. In rows, the main action is
   outlined and last, the others are `ghost`.
 - Client routes never reuse the server's prefixes (`/api`, `/e`, `/events`, `/healthz`) and

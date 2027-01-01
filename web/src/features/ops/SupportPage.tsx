@@ -1,10 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Play } from "lucide-react";
-
+import { Notice } from "@/components/layout/Notice";
 import { Page, rowClass, Section, SectionText } from "@/components/layout/Page";
+import type { Tone } from "@/components/layout/Status";
 import { Status } from "@/components/layout/Status";
 import { Button } from "@/components/ui/button";
-
 import {
   engineRequest,
   featureState,
@@ -16,7 +16,7 @@ import {
   useEngineSummary,
   useSupportSources,
 } from "./api";
-import { ConfirmButton, EngineGroups, Notice, RequestError, type Tone } from "./components";
+import { ConfirmButton, EngineGroups, RequestError } from "./components";
 import { formatBytes, formatDuration } from "./format";
 
 export const SUPPORT_TONE: Record<SupportState, Tone> = {

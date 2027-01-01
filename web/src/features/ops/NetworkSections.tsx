@@ -1,9 +1,10 @@
 /** Network and peer sections of the Engine page: policy, listeners, inbound, port mapping, DHT. */
 import { CountryFlag, CountryProvider, GeoAttribution } from "@/components/CountryFlag";
 import { Fact, Facts } from "@/components/layout/Facts";
+import { Notice } from "@/components/layout/Notice";
 import { Section, SectionText } from "@/components/layout/Page";
+import type { Tone } from "@/components/layout/Status";
 import { Status } from "@/components/layout/Status";
-
 import {
   type DhtState,
   type EngineSummary,
@@ -12,7 +13,7 @@ import {
   useNetworkPolicy,
   useNetworks,
 } from "./api";
-import { Address, flagText, Notice, RelativeTime, RequestError, type Tone } from "./components";
+import { Address, flagText, RelativeTime, RequestError } from "./components";
 import { formatDuration, humanizeKey } from "./format";
 
 const PORT_MAPPING_TONE: Record<string, Tone> = {

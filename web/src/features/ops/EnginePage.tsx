@@ -1,13 +1,13 @@
 import { Link } from "@tanstack/react-router";
 
 import { Fact, Facts } from "@/components/layout/Facts";
+import { Notice } from "@/components/layout/Notice";
 import { Page, Section, SectionText } from "@/components/layout/Page";
 import { type Stat, StatStrip } from "@/components/layout/StatStrip";
 import { Status } from "@/components/layout/Status";
 import { useEngines } from "@/lib/engines";
 import { isMixedContent } from "@/lib/play/mixed";
 import { cn } from "@/lib/utils";
-
 import {
   type ConfigValue,
   type EngineRequestError,
@@ -16,7 +16,7 @@ import {
   useEngineHealth,
   useEngineSummary,
 } from "./api";
-import { EngineGroups, Notice, RequestError } from "./components";
+import { EngineGroups, RequestError } from "./components";
 import { formatBytes, formatDuration, humanizeKey } from "./format";
 import {
   DhtSection,

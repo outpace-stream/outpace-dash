@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Cast, Play, X } from "lucide-react";
 import type { CSSProperties, MouseEvent } from "react";
 
+import { Pill } from "@/components/Pill";
 import { usePlayer } from "@/components/player/PlayerProvider";
 import { Button } from "@/components/ui/button";
 import { useEngines } from "@/lib/engines";
@@ -12,19 +13,9 @@ import { cn } from "@/lib/utils";
 
 export function StatePill({ badge, className }: { badge: StateBadge; className?: string }) {
   return (
-    <span
-      data-tone={badge.tone}
-      className={cn(
-        "inline-flex max-w-full items-center truncate rounded-full px-2 py-0.5 text-[11px] font-medium",
-        badge.tone === "ok" && "bg-success/15 text-success",
-        badge.tone === "warn" && "bg-warning/15 text-warning",
-        badge.tone === "bad" && "bg-destructive/15 text-destructive",
-        badge.tone === "muted" && "bg-muted text-muted-foreground",
-        className,
-      )}
-    >
+    <Pill tone={badge.tone} className={className}>
       {badge.label}
-    </span>
+    </Pill>
   );
 }
 

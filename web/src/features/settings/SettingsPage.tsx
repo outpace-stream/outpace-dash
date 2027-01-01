@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Search } from "lucide-react";
 import { useContext, useId, useMemo, useState } from "react";
+import { Notice } from "@/components/layout/Notice";
 import { Page, rowClass, Section, SectionText } from "@/components/layout/Page";
 import { SideItemContent, sideItemClass } from "@/components/layout/SideList";
 import { Status } from "@/components/layout/Status";
@@ -13,7 +14,7 @@ import {
   opsKeys,
   useNavEngineSummary,
 } from "@/features/ops/api";
-import { Notice, RequestError } from "@/features/ops/components";
+import { RequestError } from "@/features/ops/components";
 import { useEngines } from "@/lib/engines";
 import { useEngineScope } from "@/lib/scope";
 import type { SettingsSearch } from "@/lib/settings-search";

@@ -103,6 +103,23 @@ export function SectionText({ children }: { children: ReactNode }) {
   );
 }
 
+/** A panel that only says something: nothing here yet, a feature off, no answer. */
+export function MessageSection({
+  title,
+  testId,
+  children,
+}: {
+  title: string;
+  testId?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Section title={title} testId={testId}>
+      <SectionText>{children}</SectionText>
+    </Section>
+  );
+}
+
 /** Classes for a row in a `divide-y` list: stacked on a phone, one line from `sm`. */
 export const rowClass =
   "relative isolate flex min-w-0 flex-col gap-2 py-3 before:absolute before:-inset-x-2 before:inset-y-0 before:-z-10 before:rounded-sm hover:before:bg-muted/50 sm:flex-row sm:items-center sm:gap-4";

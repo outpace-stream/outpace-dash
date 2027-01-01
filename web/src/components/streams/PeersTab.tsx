@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, TriangleAlert } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { CountryFlag, CountryProvider, GeoAttribution } from "@/components/CountryFlag";
+import { Pill } from "@/components/Pill";
+import { Message } from "@/components/streams/detail-parts";
 import { NativeSelect } from "@/components/ui/native-select";
 import { formatBytes, formatCount, formatMs, formatRate, NONE } from "@/lib/format";
 import { LIST_INTERVAL_MS, peersKey, SELECTED_INTERVAL_MS, type StreamRow } from "@/lib/monitor";
@@ -87,19 +89,29 @@ export function Flags({ peer, words = false }: { peer: Peer; words?: boolean }) 
       className={cn("inline-flex flex-wrap gap-1", !words && "font-mono")}
       title={flags.map((flag) => flag.label).join(", ")}
     >
-      {flags.map((flag) => (
-        <span
-          key={flag.code}
-          data-flag={flag.code}
-          className={cn(
-            words && "rounded-full bg-muted px-1.5 py-0.5 text-[11px]",
-            flag.tone === "ok" && "text-success",
-            flag.tone === "muted" && "text-muted-foreground",
-          )}
-        >
-          {words ? flag.label : flag.code}
-        </span>
-      ))}
+      {flags.map((flag) =>
+        words ? (
+          <Pill
+            key={flag.code}
+            data-flag={flag.code}
+            tone={flag.tone ?? "muted"}
+            className="px-1.5"
+          >
+            {flag.label}
+          </Pill>
+        ) : (
+          <span
+            key={flag.code}
+            data-flag={flag.code}
+            className={cn(
+              flag.tone === "ok" && "text-success",
+              flag.tone === "muted" && "text-muted-foreground",
+            )}
+          >
+            {flag.code}
+          </span>
+        ),
+      )}
     </span>
   );
 }
@@ -192,13 +204,13 @@ function PeersTable({
         <thead className="sticky top-0 z-10 bg-card shadow-[inset_0_-1px_0_var(--color-border)]">
           <tr>
             {COLUMNS.slice(0, 2).map((column) => (
-              <SortHeader key={column.key} column={column} sort={sort} onSort={onSort} />
+              <PeerSortHeader key={column.key} column={column} sort={sort} onSort={onSort} />
             ))}
             <th scope="col" className={cn(th, "text-left")} title="Choke and interest flags">
               Flags
             </th>
             {COLUMNS.slice(2).map((column) => (
-              <SortHeader key={column.key} column={column} sort={sort} onSort={onSort} />
+              <PeerSortHeader key={column.key} column={column} sort={sort} onSort={onSort} />
             ))}
           </tr>
         </thead>
@@ -252,12 +264,13 @@ function PeersTable({
   );
 }
 
-function SortHeader({
+/** A peer table's sortable column header. */
+export function PeerSortHeader({
   column,
   sort,
   onSort,
 }: {
-  column: Column;
+  column: { key: SortKey; label: string; numeric?: boolean; show?: string; title?: string };
   sort: PeerSort;
   onSort: (key: SortKey) => void;
 }) {
@@ -286,7 +299,8 @@ function SortHeader({
   );
 }
 
-function CardField({ label, value }: { label: string; value: ReactNode }) {
+/** A label and its value in a peer's card. */
+export function CardField({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="flex min-w-0 justify-between gap-2">
       <dt className="shrink-0 text-muted-foreground">{label}</dt>
@@ -372,10 +386,6 @@ function SortSelect({ sort, onChange }: { sort: PeerSort; onChange: (sort: PeerS
       </NativeSelect>
     </div>
   );
-}
-
-function Message({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-muted-foreground">{children}</p>;
 }
 
 /**

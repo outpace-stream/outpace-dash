@@ -2,9 +2,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useId, useState } from "react";
 
 import { Fact } from "@/components/layout/Facts";
+import { Notice } from "@/components/layout/Notice";
 import { Section, SectionText } from "@/components/layout/Page";
 import { Button } from "@/components/ui/button";
-
 import {
   EngineRequestError,
   engineRequest,
@@ -12,7 +12,7 @@ import {
   parseOriginToken,
   useOriginHlsStatus,
 } from "./api";
-import { Notice, RequestError, useConfirmFocus } from "./components";
+import { RequestError, useConfirmFocus } from "./components";
 
 type StopOutcome = { kind: "stopped" } | { kind: "missing" } | { kind: "failed"; message: string };
 
