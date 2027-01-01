@@ -816,7 +816,9 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   from its arrow (VLC registers the handler on iOS and Android, desktop installs usually do not).
   Below the Play form is the **History**: every stream the dashboard's engines played (see
   [Play history](#play-history)), newest first, with its name, engine, when it was last played and
-  how often, refreshed every 10 seconds (40 rows at first, more with **Show more**). A row of an
+  how often, refreshed every 10 seconds (40 rows at first, more with **Show more**).
+  **Search history** finds entries by name, id or engine, in any case and without minding accents,
+  among all the entries the server keeps and not only the recent ones on screen. A row of an
   engine no longer configured keeps its place but has no actions. Each row has a remove button
   (its accessible name is "Remove <stream> from history"), and **Clear history** beside the list header (shown whenever an engine is selected)
   clears that engine's entries after a confirmation that names the engine and how many entries

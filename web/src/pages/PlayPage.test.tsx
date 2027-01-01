@@ -261,6 +261,43 @@ describe("Play page", () => {
     ).toHaveAttribute("aria-current", "page");
   });
 
+  it("searches the whole history", async () => {
+    const urls: string[] = [];
+    const old = {
+      engine: "home",
+      network: "ace",
+      id: `ih:${ID}`,
+      name: "Canción sintética",
+      last_played: 1,
+      plays: 1,
+    };
+    stubApi({
+      history: (_method, url) => {
+        urls.push(url);
+        const { entries } = mockHistory();
+        // The old entry is past the recent list's limit.
+        return Response.json({
+          entries: url.includes("limit=1000") ? [...entries.slice(0, 1), old] : entries,
+        });
+      },
+    });
+    renderApp("/play?engine=home");
+    const history = await screen.findByRole("region", { name: "Play history" });
+    const rows = () => within(history).queryAllByTestId("history-row");
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(urls).toEqual(["/api/history"]);
+
+    const input = within(history).getByRole("searchbox", { name: "Search history" });
+    fireEvent.change(input, { target: { value: "sintetica CANCION" } });
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(rows()[0]).toHaveTextContent("Canción sintética");
+    expect(within(history).getByRole("status")).toHaveTextContent("1 entry found");
+    fireEvent.change(input, { target: { value: "nowhere" } });
+    expect(within(history).getByText("No stream in the history matches.")).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "" } });
+    await waitFor(() => expect(rows()).toHaveLength(3));
+  });
+
   it("removes one history entry at once and asks the server to", async () => {
     const deletes: string[] = [];
     let answer: ((response: Response) => void) | undefined;

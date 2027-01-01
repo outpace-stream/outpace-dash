@@ -6,6 +6,7 @@ import {
   HistoryError,
   historyDeleteUrl,
   parseHistory,
+  searchHistory,
   withoutRemoved,
 } from "@/lib/play-history";
 
@@ -104,5 +105,31 @@ describe("removing history", () => {
     expect(error).toBeInstanceOf(HistoryError);
     expect((error as HistoryError).message).toBe("history is unavailable: disabled");
     expect((error as HistoryError).unavailable).toBe(true);
+  });
+});
+
+describe("searchHistory", () => {
+  const entry = (name: string | null, engine = "home") => ({
+    engine,
+    network: "ace",
+    id: "cid:0123456789abcdef0123456789abcdef01234567",
+    name,
+    lastPlayed: 1,
+    plays: 1,
+  });
+  const rows = [entry("Canal Única 1"), entry("Canal 2", "nas"), entry(null)];
+  const find = (query: string) => searchHistory(rows, query, (id) => `${id} server`);
+
+  it("needs every word, in any order, case and accents", () => {
+    expect(find("UNICA canal")).toEqual([rows[0]]);
+    expect(find("canal nas")).toEqual([rows[1]]);
+    expect(find("  ")).toEqual(rows);
+    expect(find("nowhere")).toEqual([]);
+  });
+
+  it("looks in ids only for words long enough to mean one", () => {
+    expect(find("canal 2")).toEqual([rows[1]]);
+    expect(find("01234567")).toEqual(rows);
+    expect(find("ace/cid:0123")).toEqual(rows);
   });
 });
