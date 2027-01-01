@@ -1,13 +1,21 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { LoaderCircle, Search } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
 import { ListPane, ListRow } from "@/components/play/ListPane";
+import { SourcePicker } from "@/components/play/SourcePicker";
 import { type StreamAction, StreamActions } from "@/components/play/StreamActions";
 import { Button } from "@/components/ui/button";
 import type { Engine } from "@/lib/engines";
-import { SearchError, searchStreams } from "@/lib/play/api";
-import { DEFAULT_NETWORK } from "@/lib/play/selector";
+import type { StreamTarget } from "@/lib/play/start";
+import {
+  type SearchSources,
+  type SourceStatus,
+  savedSkippedSources,
+  saveSkippedSources,
+  searchStreams,
+  selectedSources,
+} from "@/lib/play/stream-search";
 
 function formatBitrate(bits: number | null): string | null {
   if (bits === null || bits <= 0) return null;
@@ -16,58 +24,94 @@ function formatBitrate(bits: number | null): string | null {
     : `${Math.round(bits / 1000)} kbit/s`;
 }
 
+interface Submitted {
+  query: string;
+  sources: string[];
+  /** Counts searches, so submitting the same text again starts from its first page. */
+  run: number;
+}
+
 /**
- * Stream-name search on one engine (`GET /search`). Searches only on submit: the engine allows two
- * searches at a time, one start per second, and cools down for 30 s after a failure.
+ * Stream-name search on one engine, over the chosen sources. Searches only on submit and on Load
+ * more: a source may limit how often it is asked and cool down after a failure.
  */
 export function SearchPanel({
   engine,
+  available,
   onPick,
   startPending,
 }: {
   engine: Engine;
-  onPick: (selector: string, action: StreamAction, title: string) => void;
+  available: SearchSources;
+  onPick: (target: StreamTarget, action: StreamAction) => void;
   startPending: boolean;
 }) {
+  const { sources, legacy } = available;
   const [text, setText] = useState("");
-  const [query, setQuery] = useState<string | null>(null);
-  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [skipped, setSkipped] = useState(() => savedSkippedSources(engine.id));
+  const [submitted, setSubmitted] = useState<Submitted | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const selected = selectedSources(sources, skipped);
 
-  const results = useQuery({
-    queryKey: ["play", "search", engine.id, query],
-    queryFn: ({ signal }) => searchStreams(engine.id, query ?? "", { signal }),
-    enabled: query !== null,
-    staleTime: 30_000,
+  const choose = (next: string[]) => {
+    const skip = sources.filter((s) => s.enabled && !next.includes(s.id)).map((s) => s.id);
+    setSkipped(skip);
+    saveSkippedSources(engine.id, skip);
+  };
+
+  const search = useInfiniteQuery({
+    queryKey: ["play", "search", engine.id, submitted],
+    queryFn: ({ pageParam, signal }) =>
+      searchStreams(
+        engine.id,
+        {
+          query: submitted?.query ?? "",
+          sources: submitted?.sources ?? [],
+          cursor: pageParam,
+          legacy,
+        },
+        signal,
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next,
+    enabled: submitted !== null,
+    // Only the viewer asks again: a refetch would repeat every loaded page.
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     retry: false,
   });
 
-  const error = results.error instanceof SearchError ? results.error : null;
-  const retryAfter = error?.retryAfter ?? null;
+  // A source's latest answer; one that is finished is missing from later pages.
+  const statuses = new Map<string, SourceStatus>();
+  for (const page of search.data?.pages ?? []) {
+    for (const source of page.sources) statuses.set(source.id, source);
+  }
+  const waits = [...statuses.values()].map((status) => status.retryAt ?? 0);
+  const waiting = Math.max(0, ...waits) > now;
+  // A page can arrive between two ticks; start from its time, not from the last tick.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each new page restarts the clock
+  useEffect(() => setNow(Date.now()), [search.dataUpdatedAt]);
   useEffect(() => {
-    // Every refused search (even with the same Retry-After) starts a new cooldown.
-    if (retryAfter && results.errorUpdatedAt) {
-      setCooldownUntil(results.errorUpdatedAt + retryAfter * 1000);
-      setNow(Date.now());
-    }
-  }, [retryAfter, results.errorUpdatedAt]);
-
-  const cooling = cooldownUntil > now;
-  useEffect(() => {
-    if (!cooling) return;
+    if (!waiting) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [cooling]);
+  }, [waiting]);
 
-  const busy = results.isFetching;
+  const cooling = (id: string) => (statuses.get(id)?.retryAt ?? 0) > now;
+  const busy = search.isFetching;
+  const blocked = selected.every(cooling);
+  const continuing = [...statuses.values()].filter((status) => status.more || status.error);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    setNow(Date.now());
-    if (busy || cooling) return;
-    const next = text.trim();
-    if (next === query) void results.refetch();
-    else setQuery(next);
+    if (busy || blocked) return;
+    setSubmitted({ query: text.trim(), sources: selected, run: (submitted?.run ?? 0) + 1 });
   };
+
+  const results = search.data?.pages.flatMap((page) => page.results) ?? [];
+  const failed = [...statuses.values()].filter((status) => status.error);
+  const sourceName = (id: string) =>
+    statuses.get(id)?.name ?? sources.find((source) => source.id === id)?.name ?? id;
 
   return (
     <>
@@ -76,63 +120,77 @@ export function SearchPanel({
         className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4"
       >
         <p className="text-xs text-muted-foreground">
-          Stream names from the AceStream search service, through {engine.name}. Results are
-          discovery data, not proof a stream plays.
+          Finds streams by name through {engine.name}. Results are discovery data, not proof a
+          stream plays.
         </p>
         <search>
-          <form onSubmit={submit} className="flex min-w-0 gap-2">
-            <input
-              type="search"
-              aria-label="Search stream names"
-              placeholder="Stream name"
-              maxLength={256}
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              className="min-w-0 flex-1 rounded-md border bg-background px-3 py-2 text-sm"
-            />
-            <Button type="submit" disabled={busy || cooling}>
-              {busy ? (
-                <LoaderCircle aria-hidden className="animate-spin" />
-              ) : (
-                <Search aria-hidden />
-              )}
-              Search
-            </Button>
+          <form onSubmit={submit} className="flex min-w-0 flex-col gap-3">
+            <div className="flex min-w-0 gap-2">
+              <input
+                type="search"
+                aria-label="Search stream names"
+                placeholder="Stream name"
+                maxLength={256}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                className="min-w-0 flex-1 rounded-md border bg-background px-3 py-2 text-sm"
+              />
+              <Button type="submit" disabled={busy || blocked}>
+                {busy ? (
+                  <LoaderCircle aria-hidden className="animate-spin" />
+                ) : (
+                  <Search aria-hidden />
+                )}
+                Search
+              </Button>
+            </div>
+            <SourcePicker sources={sources} selected={selected} onChange={choose} />
           </form>
         </search>
-        {error ? (
+        {search.error ? (
           <p role="alert" className="text-sm text-destructive">
-            {error.message}
-            {cooling ? ` Try again in ${Math.ceil((cooldownUntil - now) / 1000)} s.` : ""}
+            {search.error.message}
           </p>
-        ) : results.error ? (
-          <p role="alert" className="text-sm text-destructive">
-            Search failed.
-          </p>
+        ) : null}
+        {failed.length ? (
+          <ul role="alert" className="flex flex-col gap-1 text-sm text-destructive">
+            {failed.map((status) => (
+              <li key={status.id}>
+                {status.name}: {status.error}
+                {(status.retryAt ?? 0) > now
+                  ? ` Try again in ${Math.ceil(((status.retryAt ?? 0) - now) / 1000)} s.`
+                  : ""}
+              </li>
+            ))}
+          </ul>
         ) : null}
       </section>
 
       <ListPane title="Results" label="Search results" testId="search-results">
-        {!results.data ? (
+        {results.length === 0 ? (
           <p className="p-2 text-sm text-muted-foreground">
-            {busy ? "Searching" : "Search for a stream name to list matches here."}
+            {busy
+              ? "Searching"
+              : !search.data
+                ? "Search for a stream name to list matches here."
+                : failed.length === statuses.size
+                  ? "No source answered."
+                  : "No streams found."}
           </p>
-        ) : results.data.groups.length === 0 ? (
-          <p className="p-2 text-sm text-muted-foreground">No streams found.</p>
         ) : (
-          <ul aria-label="Matching streams" className="flex min-w-0 flex-col">
-            {results.data.groups.flatMap((group, groupIndex) =>
-              group.items.map((item, itemIndex) => {
-                const selector = `ih:${item.infohash}`;
-                const name = item.name || group.name || "Unnamed stream";
+          <>
+            <ul aria-label="Matching streams" className="flex min-w-0 flex-col">
+              {results.map((item, index) => {
+                const name = item.name || "Unnamed stream";
                 const facts = [item.categories.join(", "), formatBitrate(item.bitrate)].filter(
                   Boolean,
                 );
+                const id = `${item.network}/${item.selector}`;
                 return (
                   <ListRow
-                    // Results can repeat infohashes; index keys keep the list stable.
+                    // Results can repeat streams and are only ever appended.
                     // biome-ignore lint/suspicious/noArrayIndexKey: see above
-                    key={`${groupIndex}/${itemIndex}`}
+                    key={index}
                     testId="search-result"
                   >
                     <div className="min-w-0 flex-1">
@@ -144,32 +202,55 @@ export function SearchPanel({
                           </span>
                         ) : null}
                       </p>
-                      <p
-                        className="truncate font-mono text-xs text-muted-foreground"
-                        title={selector}
-                      >
-                        {DEFAULT_NETWORK}/{selector}
+                      <p className="truncate font-mono text-xs text-muted-foreground" title={id}>
+                        {id}
                       </p>
                     </div>
-                    <div className="truncate text-xs text-muted-foreground sm:w-56">
-                      {facts.length ? facts.join(" · ") : null}
+                    <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground sm:w-64">
+                      <span
+                        data-testid="result-source"
+                        title={`Found in ${sourceName(item.source)}`}
+                        className="max-w-32 shrink-0 truncate rounded-full border px-2 py-0.5"
+                      >
+                        {sourceName(item.source)}
+                      </span>
+                      <span className="truncate">{facts.join(" · ")}</span>
                     </div>
                     <StreamActions
                       compact
                       label={name}
                       engine={engine}
-                      network={DEFAULT_NETWORK}
-                      selector={selector}
+                      network={item.network}
+                      selector={item.selector}
                       disabled={item.disabled}
                       startDisabled={startPending}
                       className="shrink-0"
-                      onAction={(action) => onPick(selector, action, name)}
+                      onAction={(action) =>
+                        onPick(
+                          { engine, network: item.network, selector: item.selector, title: name },
+                          action,
+                        )
+                      }
                     />
                   </ListRow>
                 );
-              }),
-            )}
-          </ul>
+              })}
+            </ul>
+            {search.hasNextPage ? (
+              <div className="p-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  disabled={busy || continuing.every((status) => cooling(status.id))}
+                  onClick={() => void search.fetchNextPage()}
+                >
+                  {busy ? <LoaderCircle aria-hidden className="animate-spin" /> : null}
+                  Load more
+                </Button>
+              </div>
+            ) : null}
+          </>
         )}
       </ListPane>
     </>

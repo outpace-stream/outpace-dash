@@ -177,9 +177,11 @@ for (const viewport of viewports) {
       await page.getByRole("searchbox", { name: "Search stream names" }).fill("synthetic");
       await page.getByRole("button", { name: "Search", exact: true }).click();
       const results = page.getByTestId("search-result");
-      await expect(results).toHaveCount(3);
+      await expect(results).toHaveCount(4);
+      await expect(results.first().getByTestId("result-source")).toHaveText("AceStream");
+      await expect(page.getByRole("checkbox", { name: "AceStream" })).toBeChecked();
       await expect(
-        results.nth(2).getByRole("button", { name: /^Watch in browser/ }),
+        results.nth(3).getByRole("button", { name: /^Watch in browser/ }),
       ).toBeDisabled();
       await expect(results.first().getByRole("link", { name: /^Open in VLC/ })).toHaveAttribute(
         "href",
@@ -366,7 +368,7 @@ test("play screenshots", async ({ page }) => {
     await page.goto("/search?engine=home");
     await page.getByRole("searchbox", { name: "Search stream names" }).fill("synthetic");
     await page.getByRole("button", { name: "Search", exact: true }).click();
-    await expect(page.getByTestId("search-result")).toHaveCount(3);
+    await expect(page.getByTestId("search-result")).toHaveCount(4);
     await page.screenshot({ path: `${dir}/play-search-${viewport.name}.png`, fullPage: true });
     await page.goto("/play?engine=home");
     await streamInput(page).fill(ID);

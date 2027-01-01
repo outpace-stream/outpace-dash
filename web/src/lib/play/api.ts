@@ -1,8 +1,8 @@
 /**
  * Engine routes the Play page uses, reached through the dashboard proxy at
  * `/e/{engine}/<native route>`: start a stream with no viewer, its status, the HLS manifest, the
- * engine summary's feature flags and stream search. Parsers ignore unknown fields and read a
- * missing or mistyped field as `null`.
+ * engine summary's feature flags. Parsers ignore unknown fields and read a missing or mistyped
+ * field as `null`.
  */
 import { useQuery } from "@tanstack/react-query";
 
@@ -282,121 +282,4 @@ export function useEngineFeatures(engineId: string | null) {
     staleTime: 60_000,
     retry: false,
   });
-}
-
-export interface SearchItem {
-  infohash: string;
-  name: string;
-  categories: string[];
-  bitrate: number | null;
-  status: number | null;
-  availability: number | null;
-  disabled: boolean;
-}
-
-export interface SearchGroup {
-  name: string;
-  items: SearchItem[];
-}
-
-export interface SearchPage {
-  total: number;
-  groups: SearchGroup[];
-}
-
-export class SearchError extends Error {
-  readonly code: string | null;
-  /** Seconds the engine asks to wait before searching again. */
-  readonly retryAfter: number | null;
-
-  constructor(message: string, code: string | null, retryAfter: number | null) {
-    super(message);
-    this.name = "SearchError";
-    this.code = code;
-    this.retryAfter = retryAfter;
-  }
-}
-
-const SEARCH_MESSAGES: Record<string, string> = {
-  search_invalid_query: "The search text is not valid.",
-  search_rate_limited: "Search is cooling down after a burst or a failure.",
-  search_busy: "Two searches are already running on this engine.",
-  search_unavailable: "The search service is unavailable.",
-  search_timeout: "The search service did not answer in time.",
-  search_upstream_unavailable: "The search service could not be reached.",
-  search_invalid_upstream_response: "The search service sent an invalid answer.",
-  search_response_too_large: "The search answer was too large; try a narrower query.",
-};
-
-export function searchErrorMessage(code: string | null): string {
-  return (code && SEARCH_MESSAGES[code]) || "Search failed.";
-}
-
-const HEX40 = /^[0-9a-fA-F]{40}$/;
-
-export function parseSearchPage(body: unknown): SearchPage {
-  const raw = (typeof body === "object" && body !== null ? body : {}) as { result?: unknown };
-  const result = (typeof raw.result === "object" && raw.result !== null ? raw.result : {}) as {
-    total?: unknown;
-    results?: unknown;
-  };
-  const groups: SearchGroup[] = [];
-  for (const entry of Array.isArray(result.results) ? result.results : []) {
-    if (typeof entry !== "object" || entry === null) continue;
-    const group = entry as { name?: unknown; items?: unknown };
-    const items: SearchItem[] = [];
-    for (const value of Array.isArray(group.items) ? group.items : []) {
-      if (typeof value !== "object" || value === null) continue;
-      const item = value as Record<string, unknown>;
-      if (typeof item.infohash !== "string" || !HEX40.test(item.infohash)) continue;
-      items.push({
-        infohash: item.infohash.toLowerCase(),
-        name: typeof item.name === "string" ? item.name : "",
-        categories: Array.isArray(item.categories)
-          ? item.categories.filter((c): c is string => typeof c === "string")
-          : [],
-        bitrate: num(item.bitrate),
-        status: num(item.status),
-        availability: num(item.availability),
-        disabled: item.disabled === true,
-      });
-    }
-    if (items.length === 0) continue;
-    groups.push({ name: typeof group.name === "string" ? group.name : "", items });
-  }
-  return { total: num(result.total) ?? groups.length, groups };
-}
-
-export async function searchStreams(
-  engineId: string,
-  query: string,
-  options: { page?: number; pageSize?: number; signal?: AbortSignal } = {},
-): Promise<SearchPage> {
-  const params = new URLSearchParams({
-    query,
-    page: String(options.page ?? 0),
-    page_size: String(options.pageSize ?? 20),
-  });
-  let response: Response;
-  try {
-    response = await fetch(proxyUrl(engineId, `search?${params}`), {
-      signal: options.signal,
-      headers: { Accept: "application/json" },
-    });
-  } catch (error) {
-    if (options.signal?.aborted) throw error;
-    throw new SearchError("The engine could not be reached.", null, null);
-  }
-  const text = await response.text();
-  if (response.ok) return parseSearchPage(JSON.parse(text));
-  if (response.status === 404) {
-    throw new SearchError("Search is not enabled on this engine.", "search_disabled", null);
-  }
-  const error = parseErrorBody(response.status, text);
-  const retry = Number(response.headers.get("retry-after"));
-  throw new SearchError(
-    error.code?.startsWith("search_") ? searchErrorMessage(error.code) : error.message,
-    error.code,
-    Number.isFinite(retry) && retry > 0 ? retry : null,
-  );
 }

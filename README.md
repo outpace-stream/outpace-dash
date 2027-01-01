@@ -591,7 +591,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   top of the More sheet on a phone. It opens the stream's own page, `/watch`, and goes away when
   the player closes.
   An entry is disabled, with the setting that turns it on, when the selected engine's
-  `GET /engine` summary reports its feature off: Search (`search`,
+  `GET /engine` summary reports its feature off: Search (`search_sources`, or `search` before engine v1.9.0,
   `OUTPACE_COMPAT_ACESTREAM_SERVICES=1`), Broadcasts (`broadcasts`), Support sources
   (`support_sources`, set `OUTPACE_SUPPORT_SOURCES`), Cast devices (`cast`,
   `OUTPACE_ENABLE_CAST=1`) and Origin HLS (`managed_hls`, `OUTPACE_MANAGED_HLS=1`). Engines that
@@ -843,13 +843,20 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   also gives IPTV clients the engine’s live export address. Keep the chosen host reachable
   from those clients. The engine generates HTTP playback URLs, so TLS-only proxies may need
   to rewrite the live export.
-- **Search** (`/search`): stream names from the AceStream search service, through the selected
-  engine (`GET /search`). Its entry is disabled unless the engine reports search on
-  (`OUTPACE_COMPAT_ACESTREAM_SERVICES=1`, reported by `GET /engine`), and the page says so when
-  opened anyway. Every result has the same three actions as Play: **Watch in browser** opens the
-  stream on the Now playing page (on the same engine), **Start headless** follows the start
-  on the Search page, and **Open in VLC**. The results list has the same size as the Play history
-  (on a phone both flow with the page).
+- **Search** (`/search`): finds streams by name through the selected engine, in one or more
+  **search sources**. AceStream is the only source engines have today. Tick the sources to search
+  under the text box: all of them are on at first, the choice is remembered in this browser for
+  each engine, and at least one stays on. A source that is turned off on the engine is shown but
+  cannot be picked. Every result names the source it came from, and **Load more** fetches the next
+  page. When a source fails or needs a pause, the page says so and still lists what the others
+  found. Choosing sources needs engine v1.9.0 or newer (`GET /search/sources` and
+  `GET /search/streams`); with an older one AceStream is listed as the only source and the page
+  uses `GET /search`. The navigation entry is disabled when no source is on
+  (`OUTPACE_COMPAT_ACESTREAM_SERVICES=1` turns AceStream on), and the page says so when opened
+  anyway. Every result has the same three actions as Play: **Watch in browser** opens the stream on
+  the Now playing page (on the same engine), **Start headless** follows the start on the Search
+  page, and **Open in VLC**. The results list has the same size as the Play history (on a phone
+  both flow with the page).
 - **Pop-up player:** playback belongs to the dashboard, not to a page, and one stream plays
   at a time. Leaving the Now playing page while a stream plays (sidebar, phone tab bar, More sheet, or
   **Pop out** in the player's header, the way out of the full-screen player on a phone) moves the
@@ -894,7 +901,7 @@ A TVBus stream shows up in Overview, the history and Now playing like any other.
 so its id stands in for the name, except when it is played from Lists or from a history entry that
 took its name from a channel list (see [Play history](#play-history)). The Peers and Pieces tabs
 and the live position need engine v1.9.0 or newer; with an older one the tabs say so and the live
-position shows as a dash. Search is for Ace streams only.
+position shows as a dash. No search source finds TVBus channels yet.
 
 ### Direct video
 
