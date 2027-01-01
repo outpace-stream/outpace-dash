@@ -161,15 +161,38 @@ for (const viewport of viewports) {
       await expectNoHorizontalOverflow(page);
     });
 
-    test("origin on start, without a public URL, explains", async ({ page }) => {
+    test("origin on start, without a public URL, needs another address", async ({ page }) => {
       await page.goto("/play?engine=nas");
       await streamInput(page).fill(`ih:${ID}`);
       await formButton(page, "Start headless").click();
       const fallback = page.getByTestId("playback-fallback");
       await expect(fallback.getByText("External HLS source")).toBeVisible();
-      await expect(fallback.getByText(/has no public URL/)).toBeVisible();
+      await expect(fallback.getByText(/does not relay external sources/)).toBeVisible();
       await expect(fallback.getByRole("button", { name: "Copy URL" })).toBeDisabled();
       await expectNoHorizontalOverflow(page);
+    });
+
+    test("the address menu changes the links and fits the screen", async ({ page }) => {
+      await page.goto("/play?engine=home");
+      await streamInput(page).fill(ID);
+      const choose = formButton(page, "Choose address");
+      await choose.click();
+      await expect(page.getByRole("menuitemradio", { name: /^Localhost/ })).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      await page.getByRole("menuitemradio", { name: /priv0/ }).click();
+      const vlc = page.getByRole("link", { name: "Open in VLC" }).first();
+      await expect(vlc).toHaveAttribute("href", /^vlc:\/\/http:\/\/192\.168\.100\.10:6878\//);
+      await choose.click();
+      await page.getByRole("menuitem", { name: /Custom addresses/ }).click();
+      const dialog = page.getByRole("dialog", { name: "Custom addresses" });
+      await dialog.getByLabel("New address").fill("https://tv.example.com/outpace/");
+      await expectNoHorizontalOverflow(page);
+      await dialog.getByRole("button", { name: "Add and use" }).click();
+      await expect(dialog).toBeHidden();
+      await expect(vlc).toHaveAttribute("href", /^vlc:\/\/https:\/\/tv\.example\.com\/outpace\//);
+      await page.reload();
+      await streamInput(page).fill(ID);
+      await expect(vlc).toHaveAttribute("href", /tv\.example\.com/);
     });
 
     test("search lists results with actions and watches on Now playing", async ({ page }) => {

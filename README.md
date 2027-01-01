@@ -158,16 +158,19 @@ id = "home"                              # a-z, 0-9 and '-', unique; used in das
 name = "Home server"                     # optional, defaults to the id
 url = "http://outpace:6878"              # what the dashboard connects to; Docker names are fine
 public_url = "http://192.168.1.10:6878"  # optional, for Copy URL and Open in VLC
+# addresses = [{ name = "Tailscale", url = "http://100.64.0.10:6878" }]  # optional, see Link addresses
 # direct_video = false                   # optional, see Direct video below; needs public_url
 # token = "..."                          # optional, reserved for engine auth, unused for now
 ```
 
-- `url` and `public_url` must be `http://` or `https://` URLs with a host and no
+- `url`, `public_url` and the `url` of each `addresses` entry must be `http://` or `https://` URLs with a host and no
   `user:password@`, query or fragment. A path prefix is allowed if it has no empty, `.`, `..`
   or encoded-dot segments. `https` engines must present a certificate valid for their host name from a public CA (the Mozilla root list is built into
   the binary; the image has no CA bundle). Self-signed certificates are refused.
 - `token` is never returned by the API or written to the logs, and the proxy does not send it
   yet: it is reserved for when engines support authentication.
+- `addresses` (at most 16, each with a `name` and a `url`) adds entries to the address menu. See
+  [Link addresses](#link-addresses).
 - `direct_video` (default `false`) makes the browser load this engine's video from `public_url`
   instead of through the dashboard; it is an error without `public_url`. See
   [Direct video](#direct-video).
@@ -226,6 +229,7 @@ Other methods return 405. Unknown `/api/*` paths return 404. Every route answers
       "id": "home",
       "name": "Home server",
       "public_url": "http://192.168.1.10:6878",
+      "addresses": [{ "name": "Tailscale", "url": "http://100.64.0.10:6878" }],
       "direct_video": false,
       "reachable": true,
       "version": "1.6.0",
@@ -782,8 +786,9 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   register it with the AceStream catalog (irreversible, behind a warning), view its key name and
   publishing state, and delete it (you type the name to confirm). **Ingest URLs** shows the RTMP
   server and stream key, the SRT caller URL (when the engine has an SRT listener; the passphrase
-  stays a placeholder) and a `curl` command for raw HTTP ingest. Hosts come from the engine's
-  `public_url` and ports from its `GET /engine` listen addresses; a loopback RTMP listener is
+  stays a placeholder) and a `curl` command for raw HTTP ingest. Hosts come from the
+  [address](#link-addresses) picked in the dialog (publishers can't go through the dashboard, so
+  that choice uses `public_url`) and ports from its `GET /engine` listen addresses; a loopback RTMP listener is
   flagged. Broadcast profile settings (title, bitrate, key names) stay in the engine's
   `OUTPACE_BROADCAST_OPTIONS`. The section shows a notice instead when an engine has broadcasting
   off, predates `GET /broadcasts`, or is unreachable.
@@ -796,9 +801,9 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   (`/streams/<network>/<id>.m3u8`) through the proxy (or straight from the engine, see
   [Direct video](#direct-video)) on the Now playing page; **Start headless** warms the stream up
   with no viewer (`POST /streams/<network>/<id>`, kept about a minute by the engine) and follows its
-  phase; **Open in VLC** is a `vlc://` link to the engine's `public_url` (disabled without one;
-  VLC registers the handler on iOS and Android, desktop installs usually do not). Below the Play
-  form is the **History**: every stream the dashboard's engines played (see
+  phase; **Open in VLC** is a `vlc://` link to the engine at the [address](#link-addresses) picked
+  from its arrow (VLC registers the handler on iOS and Android, desktop installs usually do not).
+  Below the Play form is the **History**: every stream the dashboard's engines played (see
   [Play history](#play-history)), newest first, with its name, engine, when it was last played and
   how often, refreshed every 10 seconds. A row of an engine no longer configured keeps its place
   but has no actions. Each row has a remove button (its accessible name is "Remove <stream> from
@@ -832,11 +837,10 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   (1 MiB including the JSON wrapper). The engine stores subscription URLs, including any
   query tokens. Anyone with dashboard access can manage them. Select a list to rename,
   refresh or remove it. Filter channels by name as you type and by group, then choose Watch.
-  Download M3U exports the filtered selection with playback URLs using the engine’s
-  `public_url`, or this dashboard’s proxy if unset. With `public_url`, Copy M3U URL
-  also gives IPTV clients the engine’s live export address. Keep the chosen host reachable
-  from those clients. The engine generates HTTP playback URLs, so TLS-only proxies may need
-  to rewrite the live export.
+  Download M3U exports the filtered selection, and Copy M3U URL gives IPTV clients the live
+  export. Both use the [address](#link-addresses) picked from the button's arrow, for the export
+  itself and for every link in it (the engine's `base_url` parameter). Pick one those clients can
+  reach.
 - **Search** (`/search`): stream names from the AceStream search service, through the selected
   engine (`GET /search`). Its entry is disabled unless the engine reports search on
   (`OUTPACE_COMPAT_ACESTREAM_SERVICES=1`, reported by `GET /engine`), and the page says so when
@@ -867,8 +871,8 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   external HLS origin the dashboard does not relay, it shows the engine's own URL with Copy URL
   and Open in VLC (a `vlc://` link, which needs a registered handler: VLC registers one on iOS
   and Android, desktop installs usually do not, so copy the URL there) instead. These use the
-  engine's `public_url`; without one
-  the player explains that there is no address to hand out. Cast opens the renderer picker for
+  [address](#link-addresses) picked from the arrow. The dashboard doesn't relay external origins,
+  so for those pick an address of the engine itself. Cast opens the renderer picker for
   the stream's engine. Audio normalization on the engine,
   or managed HLS for origins (`OUTPACE_MANAGED_HLS=1`), makes those streams play in the browser.
 
@@ -888,6 +892,37 @@ A TVBus stream shows up in Overview, the history and Now playing like any other.
 so its id stands in for the name. The Peers and Pieces tabs and the live position need engine
 v1.9.0 or newer; with an older one the tabs say so and the live position shows as a dash. Search is
 for Ace streams only.
+
+### Link addresses
+
+An engine often has several addresses, and which one works depends on where the player is: at
+home, on a VPN such as Tailscale, or behind NAT. **Open in VLC**, **Copy URL**, **Download M3U** and
+**Copy M3U URL** use one of them, and the arrow next to the button picks it:
+
+| Entry | Address |
+| --- | --- |
+| Automatic | The first that applies: the engine's adapter on the network you opened the dashboard at, `public_url`, the dashboard itself. |
+| Configured address, or its name | `public_url` and `addresses` from the config file. |
+| Custom address | One you add with **Custom addresses** (up to 8 per engine, saved in this browser). |
+| Engine network | The engine's other network adapters. In a container these are the container's. |
+| Through this dashboard | `<dashboard address>/e/<engine>`. Works wherever the dashboard does, but the video passes through the dashboard's machine. |
+| Localhost | For a player on the engine's own machine. |
+| Public IP | The IP the engine's peers or router see. It works only with port forwarding for the HTTP port, which exposes the engine's API without a login. Hidden when the engine uses a proxy, but a VPN exit address can still appear. |
+
+For example, with the dashboard open at `http://192.168.100.29:8080` and an engine that has
+`192.168.1.19/24` and `192.168.100.25/24`, Automatic uses `http://192.168.100.25:6878`. The match
+is for IPv4 addresses, not for a dashboard opened by name.
+
+- The choice applies to all of the engine's links. It is remembered in this browser, separately
+  for each address you open the dashboard at.
+- The menu asks each address for an answer from this browser and shows **Responds** or **No
+  answer**. That says nothing about other devices. A dashboard on `https://` cannot check `http://`
+  addresses, so those show nothing.
+- **Cast** has its own choice, **Address for the TV**. Keep it on Automatic unless casting fails: the
+  engine then uses its address towards the TV. The TV itself fetches the video, so an address only
+  your phone can reach (a VPN) does not work there.
+- Engine network entries, the cast choice and correct links in an M3U that goes through the
+  dashboard or HTTPS need an engine with `http_addresses` in `GET /engine` (newer than v1.8.0).
 
 ### Direct video
 

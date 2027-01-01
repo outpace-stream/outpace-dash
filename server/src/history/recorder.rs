@@ -469,6 +469,7 @@ mod feed_tests {
             name: "Home".to_owned(),
             url: EngineUrl::parse(&format!("http://{addr}")).unwrap(),
             public_url: None,
+            addresses: Vec::new(),
             token: None,
             direct_video: false,
         });

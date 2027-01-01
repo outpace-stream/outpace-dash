@@ -10,6 +10,7 @@ const engine = {
   id: "home",
   name: "Home server",
   publicUrl: "http://192.168.1.10:6878",
+  addresses: [] as Engine["addresses"],
   reachable: true,
   version: "1.5.0",
 } as Engine;

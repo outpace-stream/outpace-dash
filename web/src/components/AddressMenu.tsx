@@ -1,0 +1,258 @@
+import { ChevronDown, Trash2 } from "lucide-react";
+import { type ReactNode, useEffect, useId, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import type { Address, Addresses } from "@/lib/addresses";
+import { probeReachable } from "@/lib/play/direct";
+import { isMixedContent } from "@/lib/play/mixed";
+import { cn } from "@/lib/utils";
+
+const PROBE_TIMEOUT_MS = 3_000;
+const AUTOMATIC = "automatic";
+
+type Reach = "checking" | "yes" | "no";
+
+/**
+ * Whether this browser can tell if it reaches `address`. Loopback is the engine's machine, not
+ * this one, and an https page may not contact http addresses.
+ */
+function canProbe(address: Address): boolean {
+  return (
+    address.kind !== "dashboard" &&
+    address.kind !== "localhost" &&
+    !isMixedContent(window.location.protocol, address.base)
+  );
+}
+
+/** Asks every address once, when the menu opens. */
+function useReach(options: Address[]): Record<string, Reach> {
+  const [reach, setReach] = useState<Record<string, Reach>>({});
+  const key = options
+    .filter(canProbe)
+    .map((option) => option.base)
+    .join("\n");
+  useEffect(() => {
+    let live = true;
+    const bases = key ? key.split("\n") : [];
+    setReach(Object.fromEntries(bases.map((base) => [base, "checking"])));
+    for (const base of bases) {
+      void probeReachable(base, PROBE_TIMEOUT_MS).then((ok) => {
+        if (live) setReach((current) => ({ ...current, [base]: ok ? "yes" : "no" }));
+      });
+    }
+    return () => {
+      live = false;
+    };
+  }, [key]);
+  return reach;
+}
+
+const REACH_TEXT: Record<Reach, string> = {
+  checking: "Checking…",
+  yes: "Responds",
+  no: "No answer",
+};
+
+function Option({ address, reach, label }: { address: Address; reach?: Reach; label?: string }) {
+  return (
+    <span className="flex min-w-0 flex-1 flex-col">
+      <span className="flex items-baseline justify-between gap-3">
+        <span>{label ?? address.label}</span>
+        {reach ? (
+          <span
+            className={cn(
+              "shrink-0 text-xs text-muted-foreground",
+              reach === "yes" && "text-success",
+              reach === "no" && "text-warning",
+            )}
+          >
+            {REACH_TEXT[reach]}
+          </span>
+        ) : null}
+      </span>
+      <span className="break-all font-mono text-xs text-muted-foreground">{address.base}</span>
+      {address.note ? <span className="text-xs text-muted-foreground">{address.note}</span> : null}
+    </span>
+  );
+}
+
+function MenuBody({ addresses, onCustom }: { addresses: Addresses; onCustom: () => void }) {
+  const reach = useReach(addresses.options);
+  const { options, automatic, selected, isAutomatic, choose } = addresses;
+  return (
+    <>
+      <DropdownMenuLabel>Address in links</DropdownMenuLabel>
+      <DropdownMenuRadioGroup
+        value={isAutomatic ? AUTOMATIC : selected.base}
+        onValueChange={(value) => choose(value === AUTOMATIC ? null : value)}
+      >
+        <DropdownMenuRadioItem value={AUTOMATIC}>
+          <Option address={{ ...automatic, note: undefined }} label="Automatic" />
+        </DropdownMenuRadioItem>
+        {options.map((option) => (
+          <DropdownMenuRadioItem key={option.base} value={option.base}>
+            <Option address={option} reach={reach[option.base]} />
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem inset onSelect={onCustom}>
+        Custom addresses…
+      </DropdownMenuItem>
+    </>
+  );
+}
+
+function CustomDialog({
+  addresses,
+  open,
+  onClose,
+}: {
+  addresses: Addresses;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const inputId = useId();
+  const [error, setError] = useState(false);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) return;
+        setError(false);
+        onClose();
+      }}
+    >
+      <DialogContent>
+        <form
+          className="grid min-w-0 gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            // React bubbles this through portals to a form around the button.
+            event.stopPropagation();
+            const raw = String(new FormData(event.currentTarget).get("address"));
+            if (!addresses.addCustom(raw)) return setError(true);
+            setError(false);
+            onClose();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Custom addresses</DialogTitle>
+            <DialogDescription>
+              Where your players reach this engine: a VPN, NAT or reverse proxy address. Saved in
+              this browser.
+            </DialogDescription>
+          </DialogHeader>
+          {addresses.custom.length ? (
+            <ul aria-label="Saved addresses" className="grid min-w-0 gap-1">
+              {addresses.custom.map((base) => (
+                <li key={base} className="flex min-w-0 items-center justify-between gap-2">
+                  <span className="min-w-0 break-all font-mono text-xs">{base}</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`Remove ${base}`}
+                    onClick={() => addresses.removeCustom(base)}
+                  >
+                    <Trash2 aria-hidden />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <label htmlFor={inputId} className="grid min-w-0 gap-1 text-sm">
+            New address
+            <Input
+              id={inputId}
+              name="address"
+              autoComplete="off"
+              spellCheck={false}
+              inputMode="url"
+              placeholder="http://100.64.0.10:6878"
+              aria-invalid={error || undefined}
+            />
+          </label>
+          {error ? (
+            <p role="alert" className="text-sm text-destructive">
+              Enter an http:// or https:// URL with no password, query or fragment. Up to 8 are
+              saved.
+            </p>
+          ) : null}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button>Add and use</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * The arrow of a split button: picks the address its links use. `children` are the buttons it is
+ * joined to; the choice applies to every link of the engine.
+ */
+export function AddressMenu({
+  addresses,
+  size = "default",
+  label,
+  disabled = false,
+  children,
+}: {
+  addresses: Addresses;
+  size?: "sm" | "default";
+  /** Names what the button belongs to, in lists with several. */
+  label?: string;
+  disabled?: boolean;
+  children?: ReactNode;
+}) {
+  const [editing, setEditing] = useState(false);
+  const name = `Choose address${label ? `: ${label}` : ""}`;
+  return (
+    <span className="inline-flex min-w-0 [&>[data-slot=button]:not(:first-child)]:rounded-l-none [&>[data-slot=button]:not(:first-child)]:border-l-0 [&>[data-slot=button]:not(:last-child)]:rounded-r-none">
+      {children}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            data-slot="button"
+            type="button"
+            size={size}
+            variant="outline"
+            className="px-2"
+            disabled={disabled}
+            aria-label={name}
+            title={`Address: ${addresses.selected.base}`}
+          >
+            <ChevronDown aria-hidden />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-80 max-w-[calc(100vw-1rem)]">
+          <MenuBody addresses={addresses} onCustom={() => setEditing(true)} />
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <CustomDialog addresses={addresses} open={editing} onClose={() => setEditing(false)} />
+    </span>
+  );
+}

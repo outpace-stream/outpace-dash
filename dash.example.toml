@@ -20,6 +20,9 @@ url = "http://outpace:6878"
 # Optional: the engine address a player on your network can reach, for Copy URL and
 # Open in VLC. Same rules as url.
 public_url = "http://192.168.1.10:6878"
+# Optional: more addresses to offer in the address menu, such as a VPN or NAT address. Same
+# rules as url, at most 16.
+# addresses = [{ name = "Tailscale", url = "http://100.64.0.10:6878" }]
 # Optional, default false: the browser loads this engine's video straight from public_url
 # instead of through the dashboard. Needs public_url, and the engine must list the address you
 # open the dashboard at in OUTPACE_MEDIA_CORS_ORIGINS. See "Direct video" in the README.

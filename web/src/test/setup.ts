@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeAll } from "vitest";
 
+import { resetAddressMemory } from "@/lib/addresses";
 import { resetGeoip } from "@/lib/geoip";
 
 // Cold runs (a fresh transform cache, many files in parallel) can take longer than the default
@@ -26,4 +27,5 @@ beforeAll(async () => {
 afterEach(() => {
   cleanup();
   resetGeoip();
+  resetAddressMemory();
 });
