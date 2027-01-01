@@ -221,3 +221,25 @@ it("says so on the page when the list was already removed elsewhere", async () =
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(screen.getByRole("alert")).toHaveTextContent("no longer on the engine");
 });
+
+it("copies the M3U URL on plain HTTP, where the Clipboard API is missing", async () => {
+  stubTwoLists();
+  vi.stubGlobal("isSecureContext", false);
+  let copied = "";
+  Object.defineProperty(document, "execCommand", {
+    configurable: true,
+    value: () => {
+      copied = document.querySelector<HTMLTextAreaElement>("textarea[readonly]")?.value ?? "";
+      return true;
+    },
+  });
+  try {
+    renderApp("/lists?engine=home");
+    fireEvent.click(await screen.findByRole("button", { name: "Copy M3U URL" }));
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+    expect(copied).toMatch(/^http.*\/playlist\.m3u$/);
+    expect(screen.queryByRole("alert")).toBeNull();
+  } finally {
+    Reflect.deleteProperty(document, "execCommand");
+  }
+});
