@@ -621,7 +621,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   which scrolls its rows under a fixed header, and the selected row's detail fills the space
   below it. Click a column header to sort by it (numbers largest first, text A to Z; click
   again to reverse; unknown or blank values last). The sort is remembered in this browser and
-  also orders the cards on a phone and tablet, where the cards open the detail in a bottom
+  also orders the rows on a phone and tablet, where a row opens the detail in a bottom
   sheet. A broadcast's detail has an Overview tab (producer and its uptime, ingest and upload
   rates and totals, pull source state, catalog registration and key name, content id) and a
   Served peers tab (the peers the engine serves it to, as in Broadcasts), with a link to
@@ -642,8 +642,8 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   upload rates (bytes per second), bytes downloaded and uploaded, and how long it has been
   connected. On a desktop the peers are a table sorted by download rate (click a column header to
   sort); when the window is too narrow for every column, the piece window, hops, uploaded and
-  connected columns drop out in that order (the cards and the wider table keep them). On a
-  phone and tablet the peers are stacked cards with a sort menu. Delivery time and timeouts need
+  connected columns drop out in that order (the stacked rows and the wider table keep them). On a
+  phone and tablet the peers are stacked rows with a sort menu. Delivery time and timeouts need
   engine v1.7.0; with an older one, and before a peer has delivered a piece, the time is a dash. In private peer mode the engine
   hides peer addresses and the tab shows them as hidden. An engine older than the peers route
   shows a "not supported by this engine" notice; a stream that stops while the tab is open shows
@@ -687,7 +687,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   stream every 2, only while the tab is visible. An engine that does not answer gets a banner and
   is retried every 15 seconds; its streams stay dimmed after one failed check and disappear after
   two; so do its active broadcasts, which never count toward the KPIs while dimmed. The download
-  and upload tiles draw the last three minutes of totals (60 samples, one every 3 seconds).
+  and upload totals draw the last three minutes of totals (60 samples, one every 3 seconds).
   In the table and in the summed fallback, a stream's download rate is the engine's measured
   rate and its upload rate is the engine's own `upload_bps` on engines that report it; on older
   engines it is computed from the change in each stream's uploaded bytes between refreshes, so
@@ -777,7 +777,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   their state, active producer and how long it has been attached, pull source status, catalog
   registration, ingest (down) and upload rates with totals since the broadcast loaded, served
   peer count, and the content id, catalog content id and key name in full, each with a copy
-  button. On a desktop each row has a **Delete** button (on a phone, Delete is in the card's
+  button. On a desktop each row has a **Delete** button (in a narrower window, Delete is in the row's
   menu), which asks you to type the name. Engines older than these fields show dashes. Click the Name, Status (ingesting first) or Peers header to sort, and
   again to reverse; on a phone a **Sort by** picker does the same. The choice is remembered in
   this browser. The peer count (or **Peers** in a broadcast's menu) opens the peers

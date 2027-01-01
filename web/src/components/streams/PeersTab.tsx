@@ -187,7 +187,7 @@ function PeersTable({
     // with a title. Sideways scrolling is a last resort and never scrolls the page. Vertically the
     // wrapper scrolls inside the detail's tab panel with the header kept in view (its rule is a
     // shadow, because a sticky header's own border scrolls away with border-collapse).
-    <div className="@container max-h-full min-h-0 overflow-auto rounded-lg border">
+    <div className="@container max-h-full min-h-0 overflow-auto">
       <table aria-label="Peers" className="w-full border-collapse text-xs">
         <thead className="sticky top-0 z-10 bg-card shadow-[inset_0_-1px_0_var(--color-border)]">
           <tr>
@@ -297,9 +297,9 @@ function CardField({ label, value }: { label: string; value: ReactNode }) {
 
 function PeerCards({ peers }: { peers: Peer[] }) {
   return (
-    <ul aria-label="Peers" className="flex min-w-0 flex-col divide-y rounded-lg border">
+    <ul aria-label="Peers" className="flex min-w-0 flex-col divide-y">
       {peers.map((peer, index) => (
-        <li key={peer.address ?? index} className="flex min-w-0 flex-col gap-1.5 px-3 py-2">
+        <li key={peer.address ?? index} className="flex min-w-0 flex-col gap-1.5 py-2">
           <div className="flex min-w-0 items-center justify-between gap-2 text-sm">
             <span className="min-w-0 truncate">
               <AddressText peer={peer} />
@@ -405,7 +405,7 @@ export function PeersTab({ row }: { row: StreamRow }) {
   if (ended || query.data?.state === "ended") return <Message>This stream has ended.</Message>;
   if (query.data?.state === "unsupported") {
     return (
-      <div data-testid="peers-unsupported" className="rounded-lg border px-3 py-2 text-sm">
+      <div data-testid="peers-unsupported" className="text-sm">
         <p className="font-medium">Peers are not supported by this engine</p>
         <p className="text-muted-foreground">
           The per-peer list (<code className="font-mono">/streams/…/peers</code>) needs a newer

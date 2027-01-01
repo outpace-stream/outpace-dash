@@ -22,6 +22,7 @@ import {
   useBroadcastEngineInfo,
   useBroadcasts,
 } from "@/components/broadcasts/queries";
+import { Section, SectionText } from "@/components/layout/Page";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -36,6 +37,8 @@ import { useAddresses } from "@/lib/addresses";
 import { sortBroadcasts, useBroadcastSort } from "@/lib/broadcast-sort";
 import { type Broadcast, describeError } from "@/lib/broadcasts";
 import type { Engine } from "@/lib/engines";
+
+const SECTION_TITLE = "All broadcasts";
 
 type Open =
   | { kind: "create" }
@@ -53,10 +56,9 @@ export function Notice({
   testId?: string;
 }) {
   return (
-    <div data-testid={testId} className="rounded-lg border bg-card p-4">
-      <p className="font-medium">{title}</p>
-      {children ? <div className="mt-1 text-sm text-muted-foreground">{children}</div> : null}
-    </div>
+    <Section title={title} testId={testId}>
+      {children ? <SectionText>{children}</SectionText> : null}
+    </Section>
   );
 }
 
@@ -99,16 +101,26 @@ export function EngineBroadcasts({ engine }: { engine: Engine }) {
     );
   }
   if (list.isPending) {
-    return <p className="text-sm text-muted-foreground">Loading broadcasts…</p>;
+    return (
+      <Section title={SECTION_TITLE}>
+        <SectionText>Loading broadcasts…</SectionText>
+      </Section>
+    );
   }
   if (list.error) {
     return (
-      <div className="flex flex-col items-start gap-2 rounded-lg border bg-card p-4">
-        <ErrorText>Couldn't load broadcasts: {describeError(list.error)}</ErrorText>
-        <Button variant="outline" size="sm" onClick={() => void list.refetch()}>
-          Retry
-        </Button>
-      </div>
+      <Section
+        title={SECTION_TITLE}
+        actions={
+          <Button variant="outline" size="sm" onClick={() => void list.refetch()}>
+            Retry
+          </Button>
+        }
+      >
+        <div className="py-4">
+          <ErrorText>Couldn't load broadcasts: {describeError(list.error)}</ErrorText>
+        </div>
+      </Section>
     );
   }
 
@@ -120,47 +132,50 @@ export function EngineBroadcasts({ engine }: { engine: Engine }) {
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">
-          {broadcasts.length === 1 ? "1 broadcast" : `${broadcasts.length} broadcasts`}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setOpen({ kind: "ingest", name: "<name>" })}
-          >
-            <RadioIcon />
-            Ingest URLs
-          </Button>
-          <Button size="sm" onClick={() => setOpen({ kind: "create" })}>
-            <PlusIcon />
-            New broadcast
-          </Button>
-        </div>
-      </div>
-
-      {broadcasts.length === 0 ? (
-        <Notice title="No broadcasts yet" testId="broadcasts-empty">
-          Create one, or start publishing to a name over RTMP, SRT or HTTP: the first producer
-          creates the broadcast.
-        </Notice>
-      ) : (
-        <>
-          <BroadcastTable
-            broadcasts={sortBroadcasts(broadcasts, sort)}
-            onAction={onAction}
-            sort={sort}
-            onSort={toggle}
-          />
-          <BroadcastCards
-            broadcasts={sortBroadcasts(broadcasts, sort)}
-            onAction={onAction}
-            sort={sort}
-            onSortChange={set}
-          />
-        </>
-      )}
+      <Section
+        title={SECTION_TITLE}
+        count={broadcasts.length}
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setOpen({ kind: "ingest", name: "<name>" })}
+            >
+              <RadioIcon />
+              Ingest URLs
+            </Button>
+            <Button size="sm" onClick={() => setOpen({ kind: "create" })}>
+              <PlusIcon />
+              New broadcast
+            </Button>
+          </>
+        }
+      >
+        {broadcasts.length === 0 ? (
+          <div data-testid="broadcasts-empty">
+            <SectionText>
+              No broadcasts yet. Create one, or start publishing to a name over RTMP, SRT or HTTP:
+              the first producer creates the broadcast.
+            </SectionText>
+          </div>
+        ) : (
+          <div className="@container">
+            <BroadcastTable
+              broadcasts={sortBroadcasts(broadcasts, sort)}
+              onAction={onAction}
+              sort={sort}
+              onSort={toggle}
+            />
+            <BroadcastCards
+              broadcasts={sortBroadcasts(broadcasts, sort)}
+              onAction={onAction}
+              sort={sort}
+              onSortChange={set}
+            />
+          </div>
+        )}
+      </Section>
 
       <CreateDialog
         open={open?.kind === "create"}

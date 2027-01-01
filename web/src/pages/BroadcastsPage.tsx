@@ -1,5 +1,5 @@
 import { EngineBroadcasts, Notice } from "@/components/broadcasts/EngineBroadcasts";
-import { PageHeader } from "@/components/layout/Page";
+import { Page } from "@/components/layout/Page";
 import { useEngines } from "@/lib/engines";
 import { useEngineScope } from "@/lib/scope";
 
@@ -21,10 +21,5 @@ export function BroadcastsPage() {
     );
   }
 
-  return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <PageHeader path="/broadcasts" />
-      <div className="flex min-w-0 flex-col gap-6">{body}</div>
-    </div>
-  );
+  return <Page path="/broadcasts">{body}</Page>;
 }

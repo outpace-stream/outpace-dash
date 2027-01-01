@@ -3,14 +3,13 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { useBroadcasts } from "@/components/broadcasts/queries";
-import { PageHeader } from "@/components/layout/Page";
+import { PageHeader, panelClass, Section, SectionText } from "@/components/layout/Page";
 import { ActivityCards } from "@/components/overview/ActivityCards";
 import { ActivityTable } from "@/components/overview/ActivityTable";
 import { BroadcastDetail } from "@/components/overview/BroadcastDetail";
 import { KillDialog } from "@/components/streams/KillDialog";
 import { StreamDetail } from "@/components/streams/StreamDetail";
 import { type Total, TotalsStrip } from "@/components/TotalsStrip";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { CastDialog, type CastSubject } from "@/features/cast/CastDialog";
 import type { Broadcast } from "@/lib/broadcasts";
@@ -123,6 +122,7 @@ function EngineBanners({ engines }: { engines: EngineState[] }) {
         <div
           key={state.engine.id}
           role="alert"
+          data-notice="bad"
           data-engine-error={state.engine.id}
           className="flex items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm"
         >
@@ -144,12 +144,9 @@ function EngineBanners({ engines }: { engines: EngineState[] }) {
 
 function Notice({ title, description }: { title: string; description: string }) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
-    </Card>
+    <Section title={title}>
+      <SectionText>{description}</SectionText>
+    </Section>
   );
 }
 
@@ -411,13 +408,19 @@ function Monitor({
           the selected row's detail fills the rest and scrolls its own tab content.
         */}
         <div className="hidden min-h-0 flex-1 flex-col gap-3 xl:flex">
-          <div className="flex h-[clamp(7rem,40dvh,calc(100dvh-28rem))] shrink-0 flex-col overflow-hidden rounded-xl border bg-card">
+          <div
+            data-panel
+            className={cn(
+              panelClass,
+              "flex h-[clamp(7rem,40dvh,calc(100dvh-28rem))] shrink-0 flex-col overflow-hidden px-3 sm:px-3",
+            )}
+          >
             <section
               aria-label="Activity table"
               // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll region needs a tab stop for keyboard scrolling
               tabIndex={0}
               data-scroll="activity-table"
-              className="min-h-0 flex-1 overflow-y-auto rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset"
+              className="min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset"
             >
               {empty ?? (
                 <ActivityTable
@@ -436,7 +439,8 @@ function Monitor({
           {selectedRow ? (
             <section
               aria-label={selectedRow.kind === "played" ? "Stream detail" : "Broadcast detail"}
-              className="flex min-h-40 flex-1 flex-col overflow-hidden rounded-xl border bg-card p-4"
+              data-panel
+              className={cn(panelClass, "flex min-h-40 flex-1 flex-col overflow-hidden pt-3 pb-4")}
             >
               {detail(selectedRow)}
             </section>

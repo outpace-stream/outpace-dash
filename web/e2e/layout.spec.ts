@@ -60,6 +60,9 @@ async function expectDocumentDoesNotScroll(page: Page) {
 
 /** Pages on the shared layout: see "Headed sections are panels" in AGENTS.md. */
 const surfaceRoutes = [
+  "/overview",
+  "/broadcasts",
+  "/watch",
   "/play",
   "/search",
   "/lists",
@@ -80,7 +83,7 @@ function boxes(page: Page) {
       .filter((element) => {
         if (
           element.closest(
-            'button, a, input, select, textarea, video, [data-notice="warn"], [data-notice="bad"]',
+            'button, a, input, select, textarea, video, [role="tablist"], [data-notice="warn"], [data-notice="bad"], [data-selected]',
           )
         ) {
           return false;
@@ -95,6 +98,8 @@ function boxes(page: Page) {
         );
         const { backgroundColor, backgroundImage } = style;
         const clear = /^(transparent|rgba\(0, 0, 0, 0\))$/.test(backgroundColor);
+        // A sticky table header covers the rows under it with its panel's own colour.
+        if (element.tagName === "THEAD" && style.position === "sticky") return false;
         const filled = !clear || backgroundImage !== "none";
         return (framed || filled) && element.getBoundingClientRect().height > 32;
       })
@@ -113,16 +118,32 @@ for (const viewport of viewports) {
           await page.getByRole("searchbox").fill("synthetic");
           await page.getByRole("searchbox").press("Enter");
         }
+        const main = page.locator("#main");
         await expect(
-          page
-            .locator("#main")
+          main
             .getByRole("listitem")
-            .first()
-            .or(page.locator("#main").getByRole("button", { name: "Watch", exact: true }).first())
+            .or(main.getByRole("button", { name: "Watch", exact: true }))
+            .or(main.getByRole("row").nth(1))
+            .or(main.getByRole("link", { name: "Go to Play" }))
+            .filter({ visible: true })
             .first(),
         ).toBeVisible();
         await expect(page.locator("#main [data-panel]")).not.toHaveCount(0);
         expect(await boxes(page)).toEqual([]);
+      });
+    }
+
+    if (viewport.width >= 1280) {
+      test("the stream detail's tabs hold no boxes", async ({ page }) => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+        await page.goto("/overview?engine=home");
+        for (const name of ["Viewers", "Peers", "Charts", "Pieces", "Log"]) {
+          await page.getByRole("tab", { name: new RegExp(`^${name}`) }).click();
+          const panel = page.getByRole("tabpanel", { name: new RegExp(`^${name}`) });
+          await expect(panel).toBeVisible();
+          await expect(panel.getByText(/^Loading/)).toHaveCount(0);
+          expect(await boxes(page)).toEqual([]);
+        }
       });
     }
 

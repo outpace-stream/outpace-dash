@@ -1,4 +1,5 @@
 import { ChevronRight } from "lucide-react";
+import { panelClass } from "@/components/layout/Page";
 import { activitySubtitle, KindPill, peersText } from "@/components/overview/ActivityTable";
 import { formatLag, StatePill, StreamBuffer } from "@/components/streams/parts";
 import { formatMs, formatRate } from "@/lib/format";
@@ -21,7 +22,7 @@ function Metric({ label, value }: { label: string; value: string }) {
 }
 
 /**
- * Phone and tablet activity list: one card per played stream or broadcast, with only the
+ * Phone and tablet activity list, one panel: a row per played stream or broadcast, with only the
  * metrics that apply to its kind; tapping opens its detail sheet.
  */
 export function ActivityCards({
@@ -32,7 +33,7 @@ export function ActivityCards({
   onOpen: (key: string) => void;
 }) {
   return (
-    <ul aria-label="Activity" className="flex flex-col gap-2">
+    <ul aria-label="Activity" data-panel className={cn(panelClass, "flex flex-col divide-y py-1")}>
       {rows.map((item) => {
         const name = activityName(item);
         const stale = activityStale(item);
@@ -49,7 +50,7 @@ export function ActivityCards({
             <button
               type="button"
               onClick={() => onOpen(item.key)}
-              className="flex w-full min-w-0 items-center gap-2 rounded-xl border bg-card px-3 py-2.5 text-left outline-none hover:bg-accent/40 focus-visible:ring-[3px] focus-visible:ring-ring"
+              className="relative isolate flex w-full min-w-0 before:absolute before:-inset-x-2 before:inset-y-0 before:-z-10 before:rounded-sm hover:before:bg-muted/50 items-center gap-2 rounded-md py-3 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
             >
               <span className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="flex min-w-0 items-center justify-between gap-2">
