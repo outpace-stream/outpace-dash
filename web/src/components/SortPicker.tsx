@@ -1,5 +1,6 @@
 import { useId } from "react";
 
+import { NativeSelect } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
 
 export interface SortPickerOption<K extends string> {
@@ -35,7 +36,7 @@ export function SortPicker<K extends string>({
       <label htmlFor={id} className="shrink-0 text-muted-foreground">
         Sort by
       </label>
-      <select
+      <NativeSelect
         id={id}
         value={`${sort.key}:${sort.direction}`}
         onChange={(event) => {
@@ -45,7 +46,8 @@ export function SortPicker<K extends string>({
           if (!option) return;
           onChange({ key: option.key, direction: value.slice(at + 1) === "asc" ? "asc" : "desc" });
         }}
-        className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs"
+        size="sm"
+        className="flex-1"
       >
         {options.flatMap((option) =>
           Object.entries(DIRECTIONS[option.kind]).map(([direction, words]) => (
@@ -54,7 +56,7 @@ export function SortPicker<K extends string>({
             </option>
           )),
         )}
-      </select>
+      </NativeSelect>
     </div>
   );
 }

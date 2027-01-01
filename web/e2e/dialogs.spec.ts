@@ -41,6 +41,31 @@ for (const viewport of viewports) {
   test.describe(`dialogs ${viewport.name} ${viewport.width}px`, () => {
     test.use({ viewport: { width: viewport.width, height: viewport.height } });
 
+    test("the list rename and remove dialogs fit", async ({ page }) => {
+      const list = {
+        id: "0123456789abcdef",
+        name: `Synthetic ${"x".repeat(118)}`,
+        channels: 0,
+        unsupported: 3,
+        remote: true,
+        failed: false,
+      };
+      await page.route("**/e/home/lists", (route) => route.fulfill({ json: [list] }));
+      await page.goto("/lists?engine=home");
+      await page.getByLabel("Channel list").selectOption(list.id);
+      for (const [button, role] of [
+        ["Rename", "dialog"],
+        ["Remove", "alertdialog"],
+      ] as const) {
+        await page.getByRole("button", { name: button, exact: true }).click();
+        const dialog = page.getByRole(role);
+        await expect(dialog).toBeVisible();
+        await expectDialogFits(page);
+        await dialog.getByRole("button", { name: "Cancel" }).click();
+        await expect(dialog).toBeHidden();
+      }
+    });
+
     test("the kill dialog wraps and clamps a long stream title", async ({ page }) => {
       const streams = [
         {

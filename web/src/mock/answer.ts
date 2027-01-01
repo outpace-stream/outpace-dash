@@ -1,5 +1,6 @@
 import { mockBroadcastAnswer } from "./broadcasts.ts";
 import { mockCastAnswer } from "./cast.ts";
+import { mockListsAnswer } from "./lists.ts";
 import { mockLogAnswer } from "./log.ts";
 import { type MockResponse, opsMockResponse } from "./ops.ts";
 import { mockPeersAnswer } from "./peers.ts";
@@ -24,7 +25,7 @@ function deepMerge(target: Record<string, unknown>, source: Record<string, unkno
 
 /**
  * Answers one proxied engine request from the synthetic engines: broadcast routes from
- * `broadcasts.ts`, cast routes from `cast.ts`, operations routes from `ops.ts`, per-stream peers,
+ * `broadcasts.ts`, channel lists from `lists.ts`, cast routes from `cast.ts`, operations routes from `ops.ts`, per-stream peers,
  * pieces and log from `peers.ts`, `pieces.ts` and `log.ts`, stream routes from `streams.ts` (which win for
  * the streams they list), and the Play page's routes (search, starts, manifests and the status of
  * streams it started) from `play.ts`. `GET /engine`
@@ -41,6 +42,8 @@ export function mockAnswer(method: string, url: string, body?: string): MockResp
   const detail =
     mockPeersAnswer(method, url) ?? mockPiecesAnswer(method, url) ?? mockLogAnswer(method, url);
   if (detail) return detail;
+  const lists = mockListsAnswer(method, url);
+  if (lists) return lists;
   const broadcast = mockBroadcastAnswer(method, url, body);
   const ops = opsMockResponse(method, engineId, route);
   const streams = mockEngineAnswer(method, url);

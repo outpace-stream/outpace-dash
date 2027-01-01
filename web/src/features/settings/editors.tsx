@@ -1,8 +1,8 @@
 import { KeyRound, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { type ReactNode, useId } from "react";
-
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
 
 import {
@@ -189,12 +189,13 @@ function Control({
       );
     case "enum":
       return (
-        <select
+        <NativeSelect
           aria-label={label}
           aria-invalid={invalid || undefined}
           value={text}
           onChange={(event) => onChange(event.target.value)}
-          className="h-8 min-w-0 max-w-full rounded-md border border-input bg-panel2 px-2 font-mono text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+          size="sm"
+          className="font-mono"
         >
           {text === "" ? <option value="">Choose…</option> : null}
           {meta?.values?.map((value) => (
@@ -202,7 +203,7 @@ function Control({
               {value}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       );
     case "list":
       return (

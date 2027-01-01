@@ -1,7 +1,7 @@
 import { type FormEvent, type ReactNode, useId, useState } from "react";
-
 import { TvbusOff } from "@/components/play/TvbusOff";
 import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
 import {
   ConfirmButton,
   EngineGroups,
@@ -148,18 +148,18 @@ function CastForm({ engineId, targets }: { engineId: string; targets: CastTarget
           className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground"
         >
           Renderer
-          <select
+          <NativeSelect
             id={selectId}
             value={chosen?.id ?? ""}
             onChange={(event) => setTargetId(event.target.value)}
-            className="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm text-foreground"
+            className="w-full"
           >
             {targets.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </label>
         <Button
           type="submit"
