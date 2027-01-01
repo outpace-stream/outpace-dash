@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ChevronDown, Download, MoreHorizontal, Play, Plus, RefreshCw, Search } from "lucide-react";
+import { Download, MoreHorizontal, Play, Plus, RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AddressMenu } from "@/components/AddressMenu";
 import { Page, rowClass, Section, SectionText } from "@/components/layout/Page";
@@ -34,7 +34,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useAddresses } from "@/lib/addresses";
 import type { Engine } from "@/lib/engines";
 import { proxyUrl, publicUrl } from "@/lib/play/api";
@@ -232,6 +231,9 @@ function RemoveDialog({
   );
 }
 
+/** Channels shown at a time: full rows in one, two and three columns. */
+const PAGE = 48;
+
 function Library({ engine }: { engine: Engine }) {
   const client = useQueryClient();
   const player = usePlayer();
@@ -241,7 +243,7 @@ function Library({ engine }: { engine: Engine }) {
   const [q, setQ] = useState("");
   // null shows every group; the empty string is the engine's name for ungrouped channels.
   const [group, setGroup] = useState<string | null>(null);
-  const [limit, setLimit] = useState(40);
+  const [limit, setLimit] = useState(PAGE);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
@@ -296,7 +298,7 @@ function Library({ engine }: { engine: Engine }) {
     const next = text.trim();
     if (next === q) return;
     setQ(next);
-    setLimit(40);
+    setLimit(PAGE);
   }, [text, q]);
   useEffect(() => {
     const timer = setTimeout(applyText, 250);
@@ -304,7 +306,7 @@ function Library({ engine }: { engine: Engine }) {
   }, [applyText]);
   function choose(value: string) {
     select(value);
-    setLimit(40);
+    setLimit(PAGE);
     setText("");
     setQ("");
     setGroup(null);
@@ -537,7 +539,7 @@ function Library({ engine }: { engine: Engine }) {
                   value={group === null ? "" : `=${group}`}
                   onChange={(e) => {
                     setGroup(e.target.value ? e.target.value.slice(1) : null);
-                    setLimit(40);
+                    setLimit(PAGE);
                   }}
                 >
                   <option value="">All groups</option>
@@ -555,28 +557,23 @@ function Library({ engine }: { engine: Engine }) {
               description={notes || undefined}
               actions={
                 <>
-                  <Popover>
-                    <PopoverTrigger asChild>
-                      <Button size="sm" variant="outline">
-                        Export M3U
-                        <ChevronDown />
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent
-                      align="end"
-                      className="flex w-auto flex-col items-stretch gap-2 p-2"
-                    >
-                      <Button variant="outline" disabled={busy} onClick={() => void run(download)}>
-                        <Download />
-                        Download M3U
-                      </Button>
-                      {link && addresses && (
-                        <AddressMenu addresses={addresses}>
-                          <CopyButton text={link} label="Copy M3U URL" size="default" />
-                        </AddressMenu>
-                      )}
-                    </PopoverContent>
-                  </Popover>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label="Download M3U"
+                    disabled={busy}
+                    onClick={() => void run(download)}
+                  >
+                    <Download />
+                    <span>
+                      Download<span className="max-sm:hidden"> M3U</span>
+                    </span>
+                  </Button>
+                  {link && addresses && (
+                    <AddressMenu addresses={addresses} size="sm">
+                      <CopyButton text={link} label="Copy M3U URL" />
+                    </AddressMenu>
+                  )}
                   {current && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
@@ -617,52 +614,58 @@ function Library({ engine }: { engine: Engine }) {
               ) : result.data?.length === 0 && !stale ? (
                 <SectionText>No matching channels.</SectionText>
               ) : null}
-              <div
-                aria-busy={stale}
-                className="divide-y transition-opacity empty:hidden aria-busy:opacity-60"
-              >
-                {result.data?.slice(0, limit).map((c, i) => {
-                  const target = parseSelector(
-                    c.network === "tvbus" ? `tvbus://${c.id}` : `cid:${c.id}`,
-                  );
-                  return (
-                    <div
-                      // biome-ignore lint/suspicious/noArrayIndexKey: individual lists preserve identical duplicate rows without local state.
-                      key={`${c.network}-${c.id}-${i}`}
-                      className={cn(rowClass, "flex-row items-center justify-between gap-3")}
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">{c.name}</p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {[c.group, c.network].filter(Boolean).join(" · ")}
-                        </p>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="shrink-0"
-                        disabled={!target.ok}
-                        onClick={() => {
-                          if (target.ok) {
-                            player.play({
-                              engine,
-                              network: target.network,
-                              selector: target.selector,
-                              title: c.name,
-                            });
-                            void navigate({ to: "/watch" });
-                          }
-                        }}
+              {/* Each row draws its top line; the first one covers the heading's. */}
+              <div className="@container">
+                <div
+                  aria-busy={stale}
+                  className="-mt-px grid grid-cols-1 gap-x-10 transition-opacity empty:hidden aria-busy:opacity-60 @4xl:grid-cols-2 @7xl:grid-cols-3"
+                >
+                  {result.data?.slice(0, limit).map((c, i) => {
+                    const target = parseSelector(
+                      c.network === "tvbus" ? `tvbus://${c.id}` : `cid:${c.id}`,
+                    );
+                    return (
+                      <div
+                        // biome-ignore lint/suspicious/noArrayIndexKey: individual lists preserve identical duplicate rows without local state.
+                        key={`${c.network}-${c.id}-${i}`}
+                        className={cn(
+                          rowClass,
+                          "flex-row items-center justify-between gap-3 border-t",
+                        )}
                       >
-                        <Play />
-                        Watch
-                      </Button>
-                    </div>
-                  );
-                })}
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">{c.name}</p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {[c.group, c.network].filter(Boolean).join(" · ")}
+                          </p>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="shrink-0"
+                          disabled={!target.ok}
+                          onClick={() => {
+                            if (target.ok) {
+                              player.play({
+                                engine,
+                                network: target.network,
+                                selector: target.selector,
+                                title: c.name,
+                              });
+                              void navigate({ to: "/watch" });
+                            }
+                          }}
+                        >
+                          <Play />
+                          Watch
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
               {(result.data?.length ?? 0) > limit && (
-                <Button variant="outline" className="mt-4" onClick={() => setLimit(limit + 40)}>
+                <Button variant="outline" className="mt-4" onClick={() => setLimit(limit + PAGE)}>
                   Show more
                 </Button>
               )}

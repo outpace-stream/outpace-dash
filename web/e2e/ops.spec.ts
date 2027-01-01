@@ -1,13 +1,13 @@
 import { expect, type Page, test } from "@playwright/test";
 
-/** Layout checks for the operations pages (Support sources, Origin HLS, Engine, Settings). */
+/** Layout checks for the operations pages (Support sources, Engine, Settings). */
 
 const viewports = [
   { name: "phone", width: 360, height: 760 },
   { name: "desktop", width: 1280, height: 800 },
 ];
 
-const routes = ["/support", "/origin-hls", "/engine", "/settings"];
+const routes = ["/support", "/engine", "/settings"];
 
 /** Same measurement as layout.spec.ts: no sideways scroll and every element inside the viewport. */
 async function expectNoHorizontalOverflow(page: Page) {
@@ -132,60 +132,6 @@ test("ops screenshots", async ({ page }) => {
   }
 });
 
-/** Boxes of the elements matching `selector`, grouped into rows by their top edge. */
-async function rowsOf(page: Page, selector: string) {
-  const boxes = await page.locator(selector).evaluateAll((elements) =>
-    elements.map((element) => {
-      const rect = element.getBoundingClientRect();
-      return { top: Math.round(rect.top), height: Math.round(rect.height), left: rect.left };
-    }),
-  );
-  const rows = new Map<number, { height: number; left: number }[]>();
-  for (const box of boxes) rows.set(box.top, [...(rows.get(box.top) ?? []), box]);
-  return [...rows.values()];
-}
-
-/** The engine grid's cells: its children, or the children of one shown as `display: contents`. */
-async function engineGridRows(page: Page) {
-  const boxes = await page.locator("[data-engine-grid]").evaluate((grid) =>
-    [...grid.children]
-      .flatMap((child) =>
-        getComputedStyle(child).display === "contents" ? [...child.children] : [child],
-      )
-      .map((element) => {
-        const rect = element.getBoundingClientRect();
-        return {
-          top: Math.round(rect.top),
-          height: Math.round(rect.height),
-          left: Math.round(rect.left),
-          right: Math.round(rect.right),
-        };
-      }),
-  );
-  const rows = new Map<number, typeof boxes>();
-  for (const box of boxes) rows.set(box.top, [...(rows.get(box.top) ?? []), box]);
-  return [...rows.values()];
-}
-
-/**
- * Every row of the engine grid runs from its left edge to its right edge with cards of one
- * height, so no row holds a lone card beside an empty column.
- */
-async function expectEvenEngineGrid(page: Page) {
-  await expectNoHorizontalOverflow(page);
-  const grid = await page.locator("[data-engine-grid]").boundingBox();
-  const left = Math.round(grid?.x ?? 0);
-  const right = Math.round((grid?.x ?? 0) + (grid?.width ?? 0));
-  const rows = await engineGridRows(page);
-  expect(rows.length).toBeGreaterThan(0);
-  for (const row of rows) {
-    expect(new Set(row.map((card) => card.height)).size).toBe(1);
-    expect(Math.min(...row.map((card) => card.left))).toBe(left);
-    expect(Math.max(...row.map((card) => card.right))).toBe(right);
-  }
-  return rows;
-}
-
 /** `/api/engines` from the mock, with direct video on for `home`. */
 async function routeDirectVideo(page: Page) {
   await page.route("**/api/engines", async (route) => {
@@ -198,64 +144,60 @@ async function routeDirectVideo(page: Page) {
 
 test.describe("engine layout", () => {
   for (const width of [1280, 1440, 1920]) {
-    test(`even rows at ${width}px`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/engine?engine=home");
-      await waitForSettled(page);
-      await expect(page.getByTestId("engine-features")).toBeVisible();
+    for (const engine of ["home", "nas", "office"]) {
+      test(`panels line up in full rows for ${engine} at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(`/engine?engine=${engine}`);
+        await waitForSettled(page);
+        await expect(page.getByTestId("engine-overview")).toBeVisible();
+        if (engine !== "office") await expect(page.getByTestId("dht-section")).toBeVisible();
+        if (engine === "home") await expect(page.getByTestId("origin-hls-section")).toBeVisible();
 
-      // The stat tiles share one row with one height.
-      const stats = await rowsOf(page, "[data-stat]");
-      expect(stats).toHaveLength(1);
-      expect(stats[0]).toHaveLength(6);
-      expect(new Set(stats[0]?.map((tile) => tile.height)).size).toBe(1);
+        const stats = await page
+          .locator("[data-stat]")
+          .evaluateAll((items) =>
+            items.map((item) => Math.round(item.getBoundingClientRect().top)),
+          );
+        expect(stats).toHaveLength(6);
+        expect(new Set(stats).size).toBe(1);
 
-      const rows = await expectEvenEngineGrid(page);
-      expect(rows.length).toBeGreaterThan(1);
-      // Every row but the last is full of single cards; Features closes the last.
-      const columns = width >= 1536 ? 3 : 2;
-      for (const row of rows.slice(0, -1)) expect(row).toHaveLength(columns);
-    });
+        // Panels of a row share its top and height, and every row spans the whole grid.
+        const { grid, panels } = await page.locator("[data-engine-grid]").evaluate((element) => {
+          const box = (item: Element) => {
+            const { left, right, top, height } = item.getBoundingClientRect();
+            return { left, right, top: Math.round(top), height: Math.round(height) };
+          };
+          return { grid: box(element), panels: [...element.children].map(box) };
+        });
+        for (const top of new Set(panels.map((panel) => panel.top))) {
+          const row = panels.filter((panel) => panel.top === top);
+          expect(new Set(row.map((panel) => panel.height)).size).toBe(1);
+          expect(Math.min(...row.map((panel) => panel.left))).toBeCloseTo(grid.left, 0);
+          expect(Math.max(...row.map((panel) => panel.right))).toBeCloseTo(grid.right, 0);
+        }
+        await expectNoHorizontalOverflow(page);
+      });
+    }
+  }
 
-    test(`even rows for an unreachable engine at ${width}px`, async ({ page }) => {
+  for (const width of [360, 1280]) {
+    test(`an unreachable engine says so once at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/engine?engine=office");
       await waitForSettled(page);
       await expect(page.getByTestId("engine-overview")).toBeVisible();
-      // The engine summary says it once; the policy card would only repeat it.
+      // The engine summary says it once; the policy section would only repeat it.
       await expect(page.getByText(/could not reach this engine/)).toHaveCount(1);
-      await expect(page.getByTestId("policy-card")).toHaveCount(0);
-      await expectEvenEngineGrid(page);
+      await expect(page.getByTestId("policy-section")).toHaveCount(0);
+      // The health word is not cut off.
+      const clipped = await page
+        .locator('[data-stat="health"] .truncate')
+        .evaluateAll((items) => items.some((item) => item.scrollWidth > item.clientWidth));
+      expect(clipped).toBe(false);
+      await expectNoHorizontalOverflow(page);
     });
 
-    test(`even rows for an older engine at ${width}px`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/engine?engine=nas");
-      await waitForSettled(page);
-      await expect(page.getByTestId("engine-features")).toBeVisible();
-      // The notice-only cards share one cell instead of each stretching beside a full card.
-      const stack = page
-        .locator("[data-engine-stack]")
-        .filter({ has: page.getByTestId("dht-card") });
-      for (const id of ["inbound-card", "port-mapping-card", "dht-card"]) {
-        await expect(stack.getByTestId(id)).toBeVisible();
-      }
-      await expectEvenEngineGrid(page);
-    });
-
-    test(`even rows with direct video at ${width}px`, async ({ page }) => {
-      await routeDirectVideo(page);
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/engine?engine=home");
-      await waitForSettled(page);
-      await expect(page.getByTestId("engine-direct-video")).toBeVisible();
-      await expect(page.getByTestId("engine-features")).toBeVisible();
-      await expectEvenEngineGrid(page);
-    });
-
-    test(`even rows with direct video on an engine without a summary at ${width}px`, async ({
-      page,
-    }) => {
+    test(`an older engine with direct video fits at ${width}px`, async ({ page }) => {
       await routeDirectVideo(page);
       await page.route("**/e/home/engine", (route) =>
         route.fulfill({ status: 404, contentType: "text/plain", body: "not found" }),
@@ -265,30 +207,21 @@ test.describe("engine layout", () => {
       await waitForSettled(page);
       await expect(page.getByTestId("engine-direct-video")).toBeVisible();
       await expect(page.getByText(/does not report a summary/)).toBeVisible();
-      await expectEvenEngineGrid(page);
-    });
-
-    test(`even rows while the summary loads at ${width}px`, async ({ page }) => {
-      // Never answered, so the summary stays loading.
-      await page.route("**/e/home/engine", () => {});
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/engine?engine=home");
-      await expect(page.getByText("Loading engine summary…")).toBeVisible();
-      await expect(page.getByText("Loading policy…")).toHaveCount(0);
-      await expectEvenEngineGrid(page);
+      await expectNoHorizontalOverflow(page);
     });
   }
 
-  test("network and peer cards are on the Engine page", async ({ page }) => {
+  test("network, peer and relay sections are on the Engine page", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 760 });
     await page.goto("/engine?engine=home");
     await waitForSettled(page);
     for (const id of [
-      "policy-card",
-      "listen-card",
-      "inbound-card",
-      "port-mapping-card",
-      "dht-card",
+      "policy-section",
+      "listen-section",
+      "inbound-section",
+      "port-mapping-section",
+      "dht-section",
+      "origin-hls-section",
     ]) {
       await expect(page.getByTestId(id)).toBeVisible();
     }

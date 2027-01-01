@@ -21,7 +21,7 @@ const routes = ["/overview", "/settings", "/engine", "/broadcasts"];
 /** The sidebar's groups and entries, in order. */
 const order = [
   ["System", ["Overview", "Engine", "Settings"]],
-  ["Watch", ["Play", "Search", "Lists", "Cast devices", "Origin HLS"]],
+  ["Watch", ["Play", "Search", "Lists", "Cast devices"]],
   ["Broadcast & seed", ["Broadcasts", "Support sources"]],
 ] as const;
 
@@ -146,7 +146,6 @@ for (const viewport of viewports) {
             "Settings",
             "Lists",
             "Cast devices",
-            "Origin HLS",
             "Support sources",
           ]);
           await page.waitForTimeout(600);

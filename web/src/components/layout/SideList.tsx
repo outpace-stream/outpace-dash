@@ -11,6 +11,34 @@ export interface SideListItem {
   warning?: string;
 }
 
+/** Classes of one entry, for lists built from links instead of `SideList`'s buttons. */
+export function sideItemClass(current: boolean) {
+  return cn(
+    "flex min-h-9 w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring disabled:pointer-events-none",
+    current
+      ? "bg-accent font-medium text-foreground"
+      : "text-muted-foreground hover:text-foreground",
+  );
+}
+
+/** An entry's name, warning and count. */
+export function SideItemContent({ item }: { item: SideListItem }) {
+  return (
+    <>
+      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+      {item.warning ? (
+        <>
+          <TriangleAlert aria-hidden className="size-3.5 shrink-0 text-warning" />
+          <span className="sr-only">{item.warning}</span>
+        </>
+      ) : null}
+      {item.count !== undefined ? (
+        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{item.count}</span>
+      ) : null}
+    </>
+  );
+}
+
 /**
  * Picks one of many groups, beside the content it filters. Shown from `lg`; a page pairs it with
  * a native select below that.
@@ -42,25 +70,9 @@ export function SideList({
               disabled={disabled}
               title={item.warning ? `${item.label}: ${item.warning}` : item.label}
               onClick={() => onSelect(item.id)}
-              className={cn(
-                "flex min-h-9 w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring disabled:pointer-events-none",
-                item.id === current
-                  ? "bg-accent font-medium text-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
+              className={sideItemClass(item.id === current)}
             >
-              <span className="min-w-0 flex-1 truncate">{item.label}</span>
-              {item.warning ? (
-                <>
-                  <TriangleAlert aria-hidden className="size-3.5 shrink-0 text-warning" />
-                  <span className="sr-only">{item.warning}</span>
-                </>
-              ) : null}
-              {item.count !== undefined ? (
-                <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                  {item.count}
-                </span>
-              ) : null}
+              <SideItemContent item={item} />
             </button>
           </li>
         ))}

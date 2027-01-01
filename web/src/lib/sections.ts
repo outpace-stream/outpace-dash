@@ -7,7 +7,6 @@ import {
   Radio,
   Search,
   Settings,
-  Tv,
   Waves,
 } from "lucide-react";
 import type * as React from "react";
@@ -21,7 +20,6 @@ export type SectionPath =
   | "/broadcasts"
   | "/support"
   | "/cast"
-  | "/origin-hls"
   | "/engine"
   | "/settings";
 
@@ -102,13 +100,6 @@ export const sections: Section[] = [
     feature: { key: "cast", hint: "set OUTPACE_ENABLE_CAST=1" },
     label: "Cast devices",
     icon: Cast,
-  },
-  {
-    path: "/origin-hls",
-    group: "watch",
-    feature: { key: "managed_hls", hint: "set OUTPACE_MANAGED_HLS=1" },
-    label: "Origin HLS",
-    icon: Tv,
   },
   {
     path: "/broadcasts",

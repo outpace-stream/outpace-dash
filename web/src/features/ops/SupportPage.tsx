@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Play } from "lucide-react";
-import type { ReactNode } from "react";
 
+import { Page, rowClass, Section, SectionText } from "@/components/layout/Page";
+import { Status } from "@/components/layout/Status";
 import { Button } from "@/components/ui/button";
 
 import {
@@ -15,19 +16,8 @@ import {
   useEngineSummary,
   useSupportSources,
 } from "./api";
-import {
-  ConfirmButton,
-  EngineGroups,
-  Field,
-  Fields,
-  Notice,
-  RequestError,
-  SectionCard,
-  StatusPill,
-  type Tone,
-} from "./components";
+import { ConfirmButton, EngineGroups, Notice, RequestError, type Tone } from "./components";
 import { formatBytes, formatDuration } from "./format";
-import { OpsPage } from "./OpsPage";
 
 export const SUPPORT_TONE: Record<SupportState, Tone> = {
   running: "ok",
@@ -48,56 +38,64 @@ function SupportRow({ engineId, source }: { engineId: string; source: SupportSou
   const canStart = supportCanStart(source.state);
   const busy = command.isPending || source.transitionPending;
 
+  const detail = [
+    source.attempts === null
+      ? null
+      : `${source.attempts} ${source.attempts === 1 ? "attempt" : "attempts"}`,
+    `${formatBytes(source.downloaded)} emitted`,
+    source.retryMs ? `retries after ${formatDuration(source.retryMs / 1000)}` : null,
+  ].filter(Boolean);
+
   return (
-    <li
-      data-support={source.name}
-      className="flex min-w-0 flex-col gap-2 rounded-lg border bg-background/40 p-3"
-    >
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="min-w-0 break-all font-mono text-sm font-medium">{source.name}</span>
-          <StatusPill tone={SUPPORT_TONE[source.state]}>{source.state}</StatusPill>
-          {source.transitionPending ? <StatusPill tone="info">pending</StatusPill> : null}
+    <li data-support={source.name}>
+      <div className={rowClass}>
+        <div className="min-w-0 flex-1">
+          <p className="break-all font-mono text-sm font-medium">{source.name}</p>
+          <p className="text-xs text-muted-foreground">
+            {detail.join(", ")}
+            {source.reason ? (
+              <>
+                , reason{" "}
+                <code className="break-all font-mono text-foreground">{source.reason}</code>
+              </>
+            ) : null}
+          </p>
         </div>
-        {canStart ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() => command.mutate("start")}
-          >
-            <Play />
-            {command.isPending ? "Starting…" : source.state === "error" ? "Restart" : "Start"}
-          </Button>
-        ) : (
-          <ConfirmButton
-            label="Stop"
-            confirmLabel={`Stop ${source.name}`}
-            pending={command.isPending}
-            disabled={busy}
-            onConfirm={() => command.mutate("stop")}
-          />
-        )}
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <span className="flex gap-3 sm:min-w-24">
+            <Status tone={SUPPORT_TONE[source.state]}>{source.state}</Status>
+            {source.transitionPending ? <Status tone="info">pending</Status> : null}
+          </span>
+          <span className="flex justify-end sm:min-w-28">
+            {canStart ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => command.mutate("start")}
+              >
+                <Play />
+                {command.isPending ? "Starting…" : source.state === "error" ? "Restart" : "Start"}
+              </Button>
+            ) : (
+              <ConfirmButton
+                label="Stop"
+                confirmLabel={`Stop ${source.name}`}
+                pending={command.isPending}
+                disabled={busy}
+                onConfirm={() => command.mutate("stop")}
+              />
+            )}
+          </span>
+        </div>
       </div>
-      <Fields>
-        <Field label="Reason">
-          {source.reason ? (
-            <code className="break-all font-mono text-xs">{source.reason}</code>
-          ) : (
-            <span className="text-muted-foreground">none</span>
-          )}
-        </Field>
-        <Field label="Attempts">{source.attempts ?? "–"}</Field>
-        <Field label="Emitted">{formatBytes(source.downloaded)}</Field>
-        <Field label="Retry delay">
-          {source.retryMs ? formatDuration(source.retryMs / 1000) : "none"}
-        </Field>
-      </Fields>
       {command.isError ? (
-        <Notice tone="bad" role="alert">
-          {command.variables === "start" ? "Start" : "Stop"} failed: {command.error.message}
-        </Notice>
+        <div className="pb-3">
+          <Notice tone="bad" role="alert">
+            {command.variables === "start" ? "Start" : "Stop"} failed: {command.error.message}
+          </Notice>
+        </div>
       ) : null}
     </li>
   );
@@ -108,52 +106,34 @@ function EngineSupport({ engineId }: { engineId: string }) {
   const feature = featureState(summary.data, "support_sources");
   const support = useSupportSources(engineId);
 
-  let body: ReactNode;
-  if (support.isPending) {
-    body = <Notice>Loading support sources…</Notice>;
-  } else if (support.isError) {
-    body = <RequestError error={support.error} />;
-  } else if (support.data.length === 0) {
-    body = (
-      <Notice>
+  if (support.isPending) return <SectionText>Loading support sources…</SectionText>;
+  if (support.isError) return <RequestError error={support.error} />;
+  if (support.data.length === 0) {
+    return (
+      <SectionText>
         {feature === false
           ? "Support sources are off on this engine. Declare them with OUTPACE_SUPPORT_SOURCES (needs inbound serving and seeding)."
           : "No support sources are declared on this engine."}
-      </Notice>
-    );
-  } else {
-    body = (
-      <>
-        <ul className="flex min-w-0 flex-col gap-2">
-          {support.data.map((source) => (
-            <SupportRow key={source.name} engineId={engineId} source={source} />
-          ))}
-        </ul>
-        <p className="text-xs text-muted-foreground">
-          Stopping releases the support pin; real viewers keep watching. Start and stop are not
-          saved: a restart applies the engine's declarations again.
-        </p>
-      </>
+      </SectionText>
     );
   }
-
-  const count = support.data?.length;
+  const running = support.data.filter((item) => item.state === "running").length;
   return (
-    <SectionCard
-      testId="support-card"
-      title="Support sources"
-      action={
-        count !== undefined && count > 0 ? (
-          <StatusPill tone="neutral">
-            {support.data?.filter((item) => item.state === "running").length} of {count} running
-          </StatusPill>
-        ) : feature === false ? (
-          <StatusPill tone="neutral">off</StatusPill>
-        ) : null
-      }
+    <Section
+      testId="support-sources"
+      title="Declared on this engine"
+      count={`${running} of ${support.data.length} running`}
     >
-      {body}
-    </SectionCard>
+      <ul className="flex min-w-0 flex-col divide-y">
+        {support.data.map((source) => (
+          <SupportRow key={source.name} engineId={engineId} source={source} />
+        ))}
+      </ul>
+      <p className="border-t pt-3 text-xs text-muted-foreground">
+        Stopping releases the support pin; real viewers keep watching. Start and stop are not saved:
+        a restart applies the engine's declarations again.
+      </p>
+    </Section>
   );
 }
 
@@ -164,8 +144,8 @@ export function SupportSourcesView() {
 /** The /support route's page; loaded on demand by the router. */
 export function SupportPage() {
   return (
-    <OpsPage path="/support">
+    <Page path="/support">
       <SupportSourcesView />
-    </OpsPage>
+    </Page>
   );
 }

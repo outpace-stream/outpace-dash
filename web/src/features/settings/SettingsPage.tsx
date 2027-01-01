@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Search } from "lucide-react";
-import { type ReactNode, useContext, useId, useMemo, useState } from "react";
-import { StatusDot } from "@/components/shell/StatusDot";
-import { Card } from "@/components/ui/card";
+import { useContext, useId, useMemo, useState } from "react";
+import { Page, rowClass, Section, SectionText } from "@/components/layout/Page";
+import { SideItemContent, sideItemClass } from "@/components/layout/SideList";
+import { Status } from "@/components/layout/Status";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
@@ -12,9 +13,8 @@ import {
   opsKeys,
   useNavEngineSummary,
 } from "@/features/ops/api";
-import { Notice, RequestError, StatusPill } from "@/features/ops/components";
-import { OpsPage } from "@/features/ops/OpsPage";
-import { type Engine, useEngines } from "@/lib/engines";
+import { Notice, RequestError } from "@/features/ops/components";
+import { useEngines } from "@/lib/engines";
 import { useEngineScope } from "@/lib/scope";
 import type { SettingsSearch } from "@/lib/settings-search";
 import { cn } from "@/lib/utils";
@@ -127,14 +127,6 @@ interface NavItem {
   matches: number | null;
 }
 
-function NavCount({ item }: { item: NavItem }) {
-  return (
-    <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
-      {item.matches === null ? item.count : item.matches}
-    </span>
-  );
-}
-
 function GroupNav({
   engineItems,
   dashboardItem,
@@ -157,30 +149,24 @@ function GroupNav({
         aria-current={item.id === current ? "page" : undefined}
         data-group={item.id}
         className={cn(
-          "flex min-h-8 items-center gap-2 rounded-md px-2 py-1 text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring",
-          item.id === current
-            ? "bg-accent font-medium text-foreground"
-            : "text-muted-foreground hover:text-foreground",
+          sideItemClass(item.id === current),
           item.matches === 0 && item.id !== current && "opacity-50",
         )}
       >
-        <span className="min-w-0 truncate">{item.label}</span>
-        <NavCount item={item} />
+        <SideItemContent
+          item={{ id: item.id, label: item.label, count: item.matches ?? item.count }}
+        />
       </Link>
     </li>
   );
   return (
-    <nav aria-label="Settings groups" className="hidden w-52 shrink-0 flex-col gap-3 lg:flex">
+    <nav aria-label="Settings groups" className="hidden w-52 shrink-0 flex-col gap-5 lg:flex">
       <div className="flex flex-col gap-1">
-        <h2 className="truncate px-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-          {engineLabel}
-        </h2>
+        <h2 className="truncate px-2.5 text-xs text-muted-foreground">{engineLabel}</h2>
         <ul className="flex flex-col">{engineItems.map(link)}</ul>
       </div>
       <div className="flex flex-col gap-1">
-        <h2 className="px-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-          Dashboard
-        </h2>
+        <h2 className="px-2.5 text-xs text-muted-foreground">Dashboard</h2>
         <ul className="flex flex-col">{link(dashboardItem)}</ul>
       </div>
     </nav>
@@ -230,27 +216,20 @@ function GroupSelect({
 // ---------------------------------------------------------------------------------------------
 // Engine settings
 
-function GroupCard({ group, children }: { group: RowGroup; children?: ReactNode }) {
+function GroupSection({ group }: { group: RowGroup }) {
   return (
-    <Card className="min-w-0 gap-0 py-0" data-testid={`settings-group-${group.id}`}>
-      <section aria-labelledby={`settings-${group.id}`} className="@container min-w-0 px-4 py-2.5">
-        <header className="flex min-w-0 items-baseline gap-2 border-b pb-2">
-          <h2 id={`settings-${group.id}`} className="min-w-0 truncate text-sm font-semibold">
-            {group.label}
-          </h2>
-          <code className="truncate font-mono text-xs text-muted-foreground">{group.id}</code>
-          <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
-            {group.rows.length}
-          </span>
-        </header>
-        {children}
-        <ul className="flex min-w-0 flex-col">
-          {group.rows.map((row) => (
-            <EditableRow key={row.id} row={row} />
-          ))}
-        </ul>
-      </section>
-    </Card>
+    <Section
+      testId={`settings-group-${group.id}`}
+      title={group.label}
+      count={group.rows.length}
+      actions={<code className="font-mono text-xs text-muted-foreground">{group.id}</code>}
+    >
+      <ul className="@container flex min-w-0 flex-col divide-y">
+        {group.rows.map((row) => (
+          <EditableRow key={row.id} row={row} />
+        ))}
+      </ul>
+    </Section>
   );
 }
 
@@ -276,7 +255,7 @@ function SnapshotLine({
           {file.changedOnDisk ? (
             <>
               {" "}
-              <StatusPill tone="warn">changed on disk</StatusPill>
+              <span className="text-warning">changed on disk</span>
             </>
           ) : null}
         </span>
@@ -284,7 +263,7 @@ function SnapshotLine({
         <span>No config file</span>
       )}
       {pending > 0 ? (
-        <StatusPill tone="warn">
+        <span className="text-warning">
           {[
             snapshot.pending.reload.length > 0
               ? `${snapshot.pending.reload.length} pending reload`
@@ -295,7 +274,7 @@ function SnapshotLine({
           ]
             .filter(Boolean)
             .join(", ")}
-        </StatusPill>
+        </span>
       ) : null}
       {snapshot.revision !== null ? <span>Revision {snapshot.revision}</span> : null}
       {editor?.writable ? (
@@ -365,9 +344,9 @@ function EngineSettings({
   editor: SettingsEditor;
 }) {
   if (state.status === "idle") {
-    return <Notice>No engines are configured in the dashboard's config file.</Notice>;
+    return <SectionText>No engines are configured in the dashboard's config file.</SectionText>;
   }
-  if (state.status === "loading") return <Notice>Loading settings…</Notice>;
+  if (state.status === "loading") return <SectionText>Loading settings…</SectionText>;
   if (state.status === "error") return <RequestError error={state.error} />;
   const shown = current === ALL ? groups : groups.filter((group) => group.id === current);
   const visible = shown.filter((group) => group.rows.length > 0);
@@ -403,11 +382,15 @@ function EngineSettings({
         </>
       ) : null}
       {visible.length === 0 ? (
-        <Notice>
+        <SectionText>
           {filtering ? "No setting matches the filter." : "This engine reports no settings."}
-        </Notice>
+        </SectionText>
       ) : (
-        visible.map((group) => <GroupCard key={group.id} group={group} />)
+        <div className="flex min-w-0 flex-col gap-5">
+          {visible.map((group) => (
+            <GroupSection key={group.id} group={group} />
+          ))}
+        </div>
       )}
       {state.snapshot && editor.writable ? (
         <ReviewBar editor={editor} snapshot={state.snapshot} />
@@ -419,99 +402,67 @@ function EngineSettings({
 // ---------------------------------------------------------------------------------------------
 // Dashboard engines
 
-function engineStatus(engine: Engine): { dot: "ok" | "bad"; text: string } {
-  return engine.reachable
-    ? { dot: "ok", text: engine.version ? `v${engine.version}` : "reachable" }
-    : { dot: "bad", text: "unreachable" };
-}
-
 function DashboardEngines({ selected }: { selected: string | null }) {
   const engines = useEngines();
   const list = engines.data?.engines ?? [];
   return (
-    <Card className="min-w-0 gap-0 py-0" data-testid="settings-dashboard">
-      <section aria-labelledby="settings-dashboard" className="@container min-w-0 px-4 py-2.5">
-        <header className="flex min-w-0 items-baseline gap-2 border-b pb-2">
-          <h2 id="settings-dashboard" className="text-sm font-semibold">
-            Engines
-          </h2>
-          <span className="min-w-0 truncate text-xs text-muted-foreground">
-            from the dashboard's config file, read-only
-          </span>
-          <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
-            {list.length}
-          </span>
-        </header>
-        {engines.data?.configError ? (
-          <div className="pt-2.5">
-            <Notice tone="bad" role="alert">
-              The config file is invalid, so the last good configuration is in use:{" "}
-              {engines.data.configError}
-            </Notice>
-          </div>
-        ) : null}
-        {engines.isPending ? (
-          <div className="py-2.5">
-            <Notice>Loading engines…</Notice>
-          </div>
-        ) : engines.isError ? (
-          <div className="py-2.5">
-            <Notice tone="bad" role="alert">
-              {engines.error.message}
-            </Notice>
-          </div>
-        ) : list.length === 0 ? (
-          <div className="py-2.5">
-            <Notice>No engines are configured in the dashboard's config file.</Notice>
-          </div>
-        ) : (
-          <ul className="flex min-w-0 flex-col">
-            {list.map((engine) => {
-              const status = engineStatus(engine);
-              return (
-                <li
-                  key={engine.id}
-                  data-engine={engine.id}
-                  className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 border-b border-border/60 py-2 last:border-b-0 @2xl:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_auto]"
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <StatusDot
-                      state={status.dot}
-                      label={engine.reachable ? "Reachable" : "Unreachable"}
-                    />
-                    <span className="min-w-0 truncate text-sm font-medium">{engine.name}</span>
-                    <code className="shrink-0 font-mono text-xs text-muted-foreground">
-                      {engine.id}
-                    </code>
-                  </span>
-                  <span
-                    className={cn(
-                      "w-24 text-right text-xs tabular-nums @2xl:order-last",
-                      engine.reachable ? "text-muted-foreground" : "text-destructive",
-                    )}
-                  >
-                    {status.text}
-                  </span>
-                  <span className="col-span-2 flex min-w-0 flex-wrap items-center gap-1.5 pl-4 text-xs text-muted-foreground @2xl:col-span-1 @2xl:pl-0">
-                    {engine.publicUrl ? (
-                      <code className="min-w-0 font-mono [overflow-wrap:anywhere]">
-                        {engine.publicUrl}
-                      </code>
-                    ) : (
-                      <span>no public URL</span>
-                    )}
-                    {engine.directVideo ? (
-                      <StatusPill tone="neutral">direct video</StatusPill>
-                    ) : null}
-                    {engine.id === selected ? <StatusPill tone="info">selected</StatusPill> : null}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-    </Card>
+    <Section
+      testId="settings-dashboard"
+      title="Engines"
+      count={list.length}
+      description="From the dashboard's config file, read-only"
+    >
+      {engines.data?.configError ? (
+        <div className="pt-3">
+          <Notice tone="bad" role="alert">
+            The config file is invalid, so the last good configuration is in use:{" "}
+            {engines.data.configError}
+          </Notice>
+        </div>
+      ) : null}
+      {engines.isPending ? (
+        <SectionText>Loading engines…</SectionText>
+      ) : engines.isError ? (
+        <div className="pt-3">
+          <Notice tone="bad" role="alert">
+            {engines.error.message}
+          </Notice>
+        </div>
+      ) : list.length === 0 ? (
+        <SectionText>No engines are configured in the dashboard's config file.</SectionText>
+      ) : (
+        <ul className="flex min-w-0 flex-col divide-y">
+          {list.map((engine) => (
+            <li key={engine.id} data-engine={engine.id} className={rowClass}>
+              <div className="min-w-0 flex-1">
+                <p className="flex min-w-0 items-baseline gap-2">
+                  <span className="min-w-0 truncate text-sm font-medium">{engine.name}</span>
+                  <code className="shrink-0 font-mono text-xs text-muted-foreground">
+                    {engine.id}
+                  </code>
+                </p>
+                <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                  {engine.publicUrl ? (
+                    <code className="font-mono">{engine.publicUrl}</code>
+                  ) : (
+                    "no public URL"
+                  )}
+                  {engine.directVideo ? ", direct video" : null}
+                  {engine.id === selected ? ", selected" : null}
+                </p>
+              </div>
+              <Status tone={engine.reachable ? "ok" : "bad"}>
+                {engine.reachable
+                  ? engine.version
+                    ? `v${engine.version}`
+                    : "reachable"
+                  : "unreachable"}
+              </Status>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
   );
 }
 
@@ -582,14 +533,14 @@ export function SettingsView() {
   const engineLabel = engineId === null ? "Engine" : label;
 
   return (
-    <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start">
+    <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:gap-8">
       <GroupNav
         engineItems={engineItems}
         dashboardItem={dashboardItem}
         current={current}
         engineLabel={engineLabel}
       />
-      <div className="flex min-w-0 flex-1 flex-col gap-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-4">
         <GroupSelect
           engineItems={engineItems}
           dashboardItem={dashboardItem}
@@ -637,8 +588,8 @@ export function SettingsView() {
 /** The /settings route's page; loaded on demand by the router. */
 export function SettingsPage() {
   return (
-    <OpsPage path="/settings">
+    <Page path="/settings">
       <SettingsView />
-    </OpsPage>
+    </Page>
   );
 }

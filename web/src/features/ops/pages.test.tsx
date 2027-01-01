@@ -112,7 +112,7 @@ describe("Support sources", () => {
 
 describe("Origin HLS", () => {
   it("shows relay status and stops a viewer by pasted stop URL", async () => {
-    renderApp("/origin-hls?engine=home");
+    renderApp("/engine?engine=home");
     await screen.findByText("Active relay viewers");
     const input = screen.getByRole("textbox");
     fireEvent.change(input, { target: { value: `/origin-hls/${MOCK_RELAY_TOKEN}` } });
@@ -126,7 +126,7 @@ describe("Origin HLS", () => {
   });
 
   it("reports an unknown token", async () => {
-    renderApp("/origin-hls?engine=home");
+    renderApp("/engine?engine=home");
     const input = await screen.findByRole("textbox");
     fireEvent.change(input, { target: { value: "expired-token" } });
     fireEvent.click(screen.getByRole("button", { name: "Stop viewer" }));
@@ -142,7 +142,7 @@ describe("Origin HLS", () => {
         { status: 404 },
       ),
     );
-    renderApp("/origin-hls?engine=home");
+    renderApp("/engine?engine=home");
     const input = await screen.findByRole("textbox");
     fireEvent.change(input, { target: { value: "some-token" } });
     fireEvent.click(screen.getByRole("button", { name: "Stop viewer" }));
@@ -152,7 +152,7 @@ describe("Origin HLS", () => {
   });
 
   it("focuses the confirm step and returns focus on Cancel", async () => {
-    renderApp("/origin-hls?engine=home");
+    renderApp("/engine?engine=home");
     const input = await screen.findByRole("textbox");
     fireEvent.change(input, { target: { value: "some-token" } });
     fireEvent.click(screen.getByRole("button", { name: "Stop viewer" }));
@@ -161,9 +161,31 @@ describe("Origin HLS", () => {
     expect(screen.getByRole("button", { name: "Stop viewer" })).toHaveFocus();
   });
 
-  it("explains a relay that is off", async () => {
-    renderApp("/origin-hls?engine=nas");
-    await screen.findByText(/managed relay is off/);
+  it("is left out while the relay is off, and when an older engine does not report it", async () => {
+    renderApp("/engine?engine=nas");
+    await screen.findByTestId("engine-features");
+    await waitFor(() =>
+      expect(calls).toContainEqual({ method: "GET", url: "/e/nas/origin-hls/status" }),
+    );
+    expect(screen.queryByText("Origin HLS relay")).toBeNull();
+  });
+
+  it("is not asked about when the engine reports the feature off", async () => {
+    const summary = structuredClone(mockAnswer("GET", "/e/home/engine")?.body) as {
+      features: Record<string, unknown>;
+    };
+    summary.features.managed_hls = false;
+    overrides.set("GET /e/home/engine", Response.json(summary));
+    renderApp("/engine?engine=home");
+    await screen.findByTestId("engine-features");
+    expect(screen.queryByText("Origin HLS relay")).toBeNull();
+    expect(calls.some((call) => call.url.includes("/origin-hls/"))).toBe(false);
+  });
+
+  it("no longer has a page of its own", async () => {
+    renderApp("/origin-hls?engine=home");
+    await screen.findByRole("navigation", { name: "Sections" });
+    expect(screen.queryByText("Origin HLS relay")).toBeNull();
   });
 });
 
@@ -176,27 +198,27 @@ describe("Engine network and peers", () => {
     summary.network.inbound.reachable = null;
     overrides.set("GET /e/home/engine", Response.json(summary));
     renderApp("/engine?engine=home");
-    const mapping = await screen.findByTestId("port-mapping-card");
+    const mapping = await screen.findByTestId("port-mapping-section");
     expect(await within(mapping).findByText("indefinite")).toBeInTheDocument();
-    const inbound = screen.getByTestId("inbound-card");
+    const inbound = screen.getByTestId("inbound-section");
     expect(within(inbound).getByText("unknown")).toBeInTheDocument();
     expect(within(inbound).queryByText("not yet reached")).not.toBeInTheDocument();
   });
 
   it("shows port mapping, DHT and listen addresses", async () => {
     renderApp("/engine?engine=home");
-    const mapping = await screen.findByTestId("port-mapping-card");
+    const mapping = await screen.findByTestId("port-mapping-section");
     await within(mapping).findByText("mapped");
     expect(within(mapping).getByText("203.0.113.7:8621")).toBeInTheDocument();
     expect(within(mapping).getByText("10 min ago")).toBeInTheDocument();
-    const dht = screen.getByTestId("dht-card");
+    const dht = screen.getByTestId("dht-section");
     expect(within(dht).getByText("bootstrap ok")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy peer address" })).toBeInTheDocument();
   });
 
   it("flags the observed public IP by country, with the DB-IP credit", async () => {
     renderApp("/engine?engine=home");
-    const inbound = await screen.findByTestId("inbound-card");
+    const inbound = await screen.findByTestId("inbound-section");
     expect(await within(inbound).findByRole("img", { name: "Germany" })).toHaveAttribute(
       "data-country",
       "DE",
@@ -215,7 +237,7 @@ describe("Engine network and peers", () => {
   it("shows no observed-IP flag or credit without a country database", async () => {
     geoip = () => Response.json({ error: "geoip_unavailable" }, { status: 503 });
     renderApp("/engine?engine=home");
-    const inbound = await screen.findByTestId("inbound-card");
+    const inbound = await screen.findByTestId("inbound-section");
     await within(inbound).findByText("203.0.113.24");
     expect(within(inbound).queryByRole("img", { name: "Germany" })).toBeNull();
     expect(within(inbound).queryByRole("link", { name: "IP Geolocation by DB-IP" })).toBeNull();
@@ -223,10 +245,10 @@ describe("Engine network and peers", () => {
 
   it("degrades on an engine without network status", async () => {
     renderApp("/engine?engine=nas");
-    const policy = await screen.findByTestId("policy-card");
+    const policy = await screen.findByTestId("policy-section");
     await within(policy).findByText("Allowlisted peers");
     expect(within(policy).getAllByText("private").length).toBeGreaterThan(0);
-    const dht = await screen.findByTestId("dht-card");
+    const dht = await screen.findByTestId("dht-section");
     expect(within(dht).getByText(/Not reported by this engine version/)).toBeInTheDocument();
   });
 });
@@ -252,9 +274,9 @@ describe("Engine", () => {
   it("hints when direct video is configured but the engine allows no origin", async () => {
     enginesBody = withDirectVideo();
     renderApp("/engine?engine=home");
-    const card = await screen.findByTestId("engine-direct-video");
-    expect(within(card).getByText("not set on the engine")).toBeInTheDocument();
-    expect(card).toHaveTextContent(`OUTPACE_MEDIA_CORS_ORIGINS=${window.location.origin}`);
+    const section = await screen.findByTestId("engine-direct-video");
+    expect(within(section).getByText("not set on the engine")).toBeInTheDocument();
+    expect(section).toHaveTextContent(`OUTPACE_MEDIA_CORS_ORIGINS=${window.location.origin}`);
   });
 
   it("confirms direct video when the engine allows origins", async () => {
@@ -265,19 +287,19 @@ describe("Engine", () => {
     summary.config.http.media_cors_origin_count = 1;
     overrides.set("GET /e/home/engine", Response.json(summary));
     renderApp("/engine?engine=home");
-    const card = await screen.findByTestId("engine-direct-video");
-    expect(within(card).getByText("engine allows 1 origin")).toBeInTheDocument();
+    const section = await screen.findByTestId("engine-direct-video");
+    expect(within(section).getByText("engine allows 1 origin")).toBeInTheDocument();
   });
 
   it("hints on an older engine that does not report media CORS", async () => {
     enginesBody = withDirectVideo();
     overrides.set("GET /e/home/engine", new Response("Not Found", { status: 404 }));
     renderApp("/engine?engine=home");
-    const card = await screen.findByTestId("engine-direct-video");
-    expect(card).toHaveTextContent(/does not report media CORS/);
+    const section = await screen.findByTestId("engine-direct-video");
+    expect(section).toHaveTextContent(/does not report media CORS/);
   });
 
-  it("shows no direct video card for engines without it", async () => {
+  it("shows no direct video section for engines without it", async () => {
     renderApp("/engine?engine=home");
     await screen.findByTestId("engine-features");
     expect(screen.queryByTestId("engine-direct-video")).toBeNull();
