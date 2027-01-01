@@ -137,7 +137,7 @@ function ChartPanel({ panel, samples }: { panel: Panel; samples: readonly Histor
     <section
       aria-labelledby={`chart-${panel.id}`}
       data-chart={panel.id}
-      className="flex min-w-0 flex-col gap-2 rounded-lg border p-3"
+      className="flex min-w-0 flex-col gap-2"
     >
       <div className="flex min-w-0 items-baseline justify-between gap-2">
         <h3 id={`chart-${panel.id}`} className="text-sm font-medium">

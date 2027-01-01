@@ -115,7 +115,7 @@ function EntryRow({ entry, now }: { entry: LogEntry; now: number }) {
       data-seq={entry.seq}
       data-type={entry.type}
       // Phone: type and time on one line, the summary below at full width. Wider: one line.
-      className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-1 px-3 py-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center"
+      className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-1 py-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center"
     >
       <span
         className={cn(
@@ -303,10 +303,7 @@ export function LogTab({ row }: { row: StreamRow }) {
           {entries.length === 0 ? (
             <Message>No events of the selected types.</Message>
           ) : (
-            <ol
-              aria-label="Stream log"
-              className="flex min-w-0 flex-col divide-y rounded-lg border"
-            >
+            <ol aria-label="Stream log" className="flex min-w-0 flex-col divide-y">
               {entries.flatMap((entry) => {
                 const row = <EntryRow key={entry.seq} entry={entry} now={now} />;
                 if (!gaps.has(entry.seq)) return [row];
@@ -315,7 +312,7 @@ export function LogTab({ row }: { row: StreamRow }) {
                   <li
                     key={`gap-${entry.seq}`}
                     data-gap
-                    className="px-3 py-1.5 text-center text-xs text-muted-foreground"
+                    className="py-1.5 text-center text-xs text-muted-foreground"
                   >
                     Some earlier events (mostly peer events) were dropped by the engine's log cap
                   </li>,

@@ -95,7 +95,7 @@ function ServedTable({
 }) {
   const [first, ...rest] = COLUMNS;
   return (
-    <div className="hidden max-h-[50dvh] min-h-0 overflow-auto rounded-lg border sm:block">
+    <div className="hidden max-h-[50dvh] min-h-0 overflow-auto sm:block">
       <table aria-label="Served peers" className="w-full border-collapse text-xs">
         <thead className="sticky top-0 z-10 bg-popover shadow-[inset_0_-1px_0_var(--color-border)]">
           <tr>
@@ -151,13 +151,10 @@ function ServedCards({ peers }: { peers: Peer[] }) {
   return (
     <ul
       aria-label="Served peers"
-      className="flex max-h-[50dvh] min-w-0 flex-col divide-y overflow-y-auto rounded-lg border"
+      className="flex max-h-[50dvh] min-w-0 flex-col divide-y overflow-y-auto"
     >
       {peers.map((peer, index) => (
-        <li
-          key={peer.address ?? `hidden-${index}`}
-          className="flex min-w-0 flex-col gap-1 px-3 py-2"
-        >
+        <li key={peer.address ?? `hidden-${index}`} className="flex min-w-0 flex-col gap-1 py-2">
           <div className="flex min-w-0 items-center justify-between gap-2 text-sm">
             <span className="min-w-0 truncate">
               <AddressText peer={peer} hiddenTitle={HIDDEN_TITLE} />

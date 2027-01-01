@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { panelClass } from "@/components/layout/Page";
 import { PlayerSlot, usePlayer } from "@/components/player/PlayerProvider";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Notice } from "@/features/ops/components";
 import { useEngines } from "@/lib/engines";
 import { streamFullName, streamLabel } from "@/lib/play/label";
@@ -185,24 +184,22 @@ export function WatchPage() {
       ) : null}
 
       {players.length === 0 ? (
-        <Card>
-          <CardHeader>
-            <h1 data-slot="card-title" className="font-semibold leading-none">
+        <section data-panel className={cn(panelClass, "flex flex-col items-start gap-3 py-4")}>
+          <div className="min-w-0">
+            <h1 className="text-base font-semibold tracking-tight">
               Nothing is playing in the browser
             </h1>
-            <CardDescription>
-              Watch a stream from Play, Search or Streams and it shows here.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button asChild size="sm">
-              <Link to="/play">
-                <PlayCircle aria-hidden />
-                Go to Play
-              </Link>
-            </Button>
-          </CardContent>
-        </Card>
+            <p className="text-sm text-muted-foreground">
+              Watch a stream from Play, Search, Lists or the Overview and it shows here.
+            </p>
+          </div>
+          <Button asChild size="sm">
+            <Link to="/play">
+              <PlayCircle aria-hidden />
+              Go to Play
+            </Link>
+          </Button>
+        </section>
       ) : null}
     </div>
   );

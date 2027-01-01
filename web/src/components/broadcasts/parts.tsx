@@ -187,9 +187,7 @@ export function CopyValue({
 }) {
   return (
     <span className={cn("flex min-w-0 items-start gap-1", className)}>
-      <code className="min-w-0 flex-1 break-all rounded bg-muted px-1.5 py-1 font-mono text-xs select-all">
-        {value}
-      </code>
+      <code className="min-w-0 flex-1 break-all py-1 font-mono text-xs select-all">{value}</code>
       <CopyButton text={value} label={label} />
     </span>
   );
