@@ -46,7 +46,7 @@ export interface PieceWindow {
   to: number;
   /** The next piece Outpace outputs. */
   pos: number;
-  /** The last piece handed to viewers; null before the first output. */
+  /** The next piece not fully handed to viewers; null before the first output. */
   delivered: number | null;
   /** The corroborated live head. */
   head: number | null;

@@ -885,8 +885,9 @@ nothing to the engine. While that answer is loading or unavailable the page make
 the engine decides.
 
 A TVBus stream shows up in Overview, the history and Now playing like any other. It has no title,
-so its id stands in for the name. Its Peers and Pieces tabs say that the engine has no such
-data for TVBus, and its live position shows as a dash. Search is for Ace streams only.
+so its id stands in for the name. The Peers and Pieces tabs and the live position need engine
+v1.9.0 or newer; with an older one the tabs say so and the live position shows as a dash. Search is
+for Ace streams only.
 
 ### Direct video
 

@@ -102,7 +102,7 @@ const homeStreams: MockStream[] = [
     },
   },
   {
-    // TVBus streams report no title, live position, resolution or advertised bitrate.
+    // TVBus streams report no title, resolution or advertised bitrate.
     network: "tvbus",
     id: TVBUS_PLACEHOLDER,
     title: null,
@@ -111,14 +111,21 @@ const homeStreams: MockStream[] = [
     uploadRate: 45_000,
     status: {
       phase: "playing",
-      peers: 7,
+      peers: 3,
       peers_served: 2,
       bitrate: 4_200_000,
       buffer_ms: 5_000,
       stalled: false,
       idle_ms: 60,
-      lag: null,
-      recovery: recovery(0, 0, 0),
+      lag: {
+        head: 1_230,
+        request_head: 1_215,
+        cursor: 1_200,
+        head_pieces: 30,
+        request_pieces: 15,
+        head_ms: 15_000,
+      },
+      recovery: recovery(0, 3, 0),
       normalization: null,
       resolution: null,
       network_path: "direct",
