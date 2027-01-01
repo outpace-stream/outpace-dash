@@ -45,7 +45,7 @@ describe("Cast devices", () => {
     expect(within(tv).getByText(`ace/${ID}`)).toBeInTheDocument();
     const speaker = target("0f1e2d3c4b5a6978");
     expect(await within(speaker).findByText("Not casting from this engine.")).toBeInTheDocument();
-    expect(within(speaker).getByRole("button", { name: "Stop" })).toBeDisabled();
+    expect(within(speaker).queryByRole("button", { name: "Stop" })).toBeNull();
   });
 
   it("stops a cast only after confirmation", async () => {

@@ -12,6 +12,7 @@ function type(field: HTMLElement, value: string) {
 async function openDialog(api?: FakeApi) {
   const fetchMock = stubApi(api);
   renderApp("/lists?engine=home");
+  fireEvent.click(await screen.findByRole("button", { name: "Export M3U" }));
   const openMenu = async () =>
     fireEvent.keyDown(await screen.findByRole("button", { name: /^Choose address/ }), {
       key: "Enter",

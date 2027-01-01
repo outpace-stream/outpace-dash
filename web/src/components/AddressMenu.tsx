@@ -255,12 +255,15 @@ function SavedDialog({
 export function AddressMenu({
   addresses,
   size = "default",
+  variant = "outline",
   label,
   disabled = false,
   children,
 }: {
   addresses: Addresses;
   size?: "sm" | "default";
+  /** Same as the buttons it is joined to. */
+  variant?: "outline" | "ghost";
   /** Names what the button belongs to, in lists with several. */
   label?: string;
   disabled?: boolean;
@@ -277,7 +280,7 @@ export function AddressMenu({
             data-slot="button"
             type="button"
             size={size}
-            variant="outline"
+            variant={variant}
             className="px-2"
             disabled={disabled}
             aria-label={name}

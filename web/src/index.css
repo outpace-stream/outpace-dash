@@ -39,12 +39,14 @@
    */
   --chart-1: #fd582c;
   --chart-2: #38bdf8;
-  --radius: 0.75rem;
+  /* Sidebar and phone tab bar: the only surface that differs from the page. */
+  --sidebar: #12151c;
+  --radius: 0.625rem;
   color-scheme: dark;
 }
 
 :root[data-theme="light"] {
-  --background: #f5f6fa;
+  --background: #ffffff;
   --foreground: #161922;
   --card: #ffffff;
   --card-foreground: #161922;
@@ -67,6 +69,7 @@
   --ring: #ad3a11;
   --success: #0a6e4c;
   --warning: #7a6000;
+  --sidebar: #f5f6fa;
   --chart-1: #d94a1a;
   --chart-2: #0369a1;
   color-scheme: light;
@@ -95,6 +98,7 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-panel2: var(--panel2);
+  --color-sidebar: var(--sidebar);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);

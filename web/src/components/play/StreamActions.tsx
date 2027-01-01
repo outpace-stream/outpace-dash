@@ -1,4 +1,5 @@
 import { ExternalLink, MonitorPlay, Power } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { AddressMenu } from "@/components/AddressMenu";
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,7 @@ export function StreamActions({
   compact = false,
   submit = false,
   label,
+  extra,
   className,
 }: {
   engine: Engine | null;
@@ -35,12 +37,17 @@ export function StreamActions({
   disabled?: boolean;
   /** A start already in flight. */
   startDisabled?: boolean;
-  /** Short labels, for rows; the accessible names stay the long ones. */
+  /**
+   * For rows: short labels (the accessible names stay the long ones), and Watch last, so it lines
+   * up at the row's end, outlined with the other actions quieter.
+   */
   compact?: boolean;
   /** Watch in browser submits the surrounding form instead of calling `onAction`. */
   submit?: boolean;
   /** Names the stream in the accessible names of compact buttons, for example its title. */
   label?: string;
+  /** One more quiet action, before Watch. */
+  extra?: ReactNode;
   className?: string;
 }) {
   const off = disabled || engine === null;
@@ -51,22 +58,29 @@ export function StreamActions({
       : null;
   const named = (text: string) => (compact && label ? `${text}: ${label}` : text);
   const size = compact ? "sm" : "default";
+  const quiet = compact ? "ghost" : "outline";
+  const watch = (
+    <Button
+      type={submit ? "submit" : "button"}
+      size={size}
+      variant={compact ? "outline" : "default"}
+      disabled={off}
+      aria-label={named("Watch in browser")}
+      onClick={submit ? undefined : () => onAction("watch")}
+    >
+      <MonitorPlay aria-hidden />
+      {compact ? "Watch" : "Watch in browser"}
+    </Button>
+  );
   return (
-    <div className={cn("flex flex-wrap gap-2", className)}>
-      <Button
-        type={submit ? "submit" : "button"}
-        size={size}
-        disabled={off}
-        aria-label={named("Watch in browser")}
-        onClick={submit ? undefined : () => onAction("watch")}
-      >
-        <MonitorPlay aria-hidden />
-        {compact ? "Watch" : "Watch in browser"}
-      </Button>
+    <div
+      className={cn("flex min-w-0 flex-wrap", compact ? "-ml-3 gap-1 sm:ml-0" : "gap-2", className)}
+    >
+      {compact ? null : watch}
       <Button
         type="button"
         size={size}
-        variant="outline"
+        variant={quiet}
         disabled={off || startDisabled}
         aria-label={named("Start headless")}
         onClick={() => onAction("start")}
@@ -75,8 +89,13 @@ export function StreamActions({
         {compact ? "Start" : "Start headless"}
       </Button>
       {url && addresses && !off ? (
-        <AddressMenu addresses={addresses} size={size} label={compact ? label : undefined}>
-          <Button asChild size={size} variant="outline">
+        <AddressMenu
+          addresses={addresses}
+          size={size}
+          variant={quiet}
+          label={compact ? label : undefined}
+        >
+          <Button asChild size={size} variant={quiet}>
             <a href={vlcLink(url)} aria-label={named("Open in VLC")}>
               <ExternalLink aria-hidden />
               {compact ? "VLC" : "Open in VLC"}
@@ -87,7 +106,7 @@ export function StreamActions({
         <Button
           type="button"
           size={size}
-          variant="outline"
+          variant={quiet}
           disabled
           aria-label={named("Open in VLC")}
         >
@@ -95,6 +114,8 @@ export function StreamActions({
           {compact ? "VLC" : "Open in VLC"}
         </Button>
       )}
+      {extra}
+      {compact ? watch : null}
     </div>
   );
 }

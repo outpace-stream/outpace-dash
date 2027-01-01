@@ -49,7 +49,7 @@ export function Sidebar() {
     <aside
       data-collapsed={collapsed}
       className={cn(
-        "sticky top-0 hidden h-dvh shrink-0 flex-col gap-4 border-r bg-card px-3 py-4 md:flex",
+        "sticky top-0 hidden h-dvh shrink-0 flex-col gap-4 border-r bg-sidebar px-3 py-4 md:flex",
         collapsed ? "w-16 items-center" : "w-60",
       )}
     >

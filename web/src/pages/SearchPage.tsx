@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 
+import { Page } from "@/components/layout/Page";
 import { SearchPanel } from "@/components/play/SearchPanel";
 import { StartPanel } from "@/components/play/StartPanel";
 import type { StreamAction } from "@/components/play/StreamActions";
@@ -12,7 +13,6 @@ import { DEFAULT_NETWORK } from "@/lib/play/selector";
 import { type StreamTarget, useHeadlessStart } from "@/lib/play/start";
 import { fetchSearchSources } from "@/lib/play/stream-search";
 import { useEngineScope } from "@/lib/scope";
-import { PageHeader, sectionFor } from "@/pages/SectionPage";
 
 function SearchSection({
   engine,
@@ -100,8 +100,7 @@ export function SearchPage() {
   };
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <PageHeader section={sectionFor("/search")} />
+    <Page path="/search">
       {started ? (
         <StartPanel
           key={`${started.engine.id}/${started.network ?? DEFAULT_NETWORK}/${started.selector}`}
@@ -115,6 +114,6 @@ export function SearchPage() {
         />
       ) : null}
       {engine ? <SearchSection engine={engine} startPending={pending} onPick={act} /> : null}
-    </div>
+    </Page>
   );
 }

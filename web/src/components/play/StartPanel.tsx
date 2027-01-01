@@ -26,7 +26,10 @@ const STEPS: { phase: Phase; label: string }[] = [
 function PhaseSteps({ phase }: { phase: Phase | null }) {
   const current = STEPS.findIndex((step) => step.phase === phase);
   return (
-    <ol aria-label="Start progress" className="grid grid-cols-2 gap-1 text-xs sm:grid-cols-4">
+    <ol
+      aria-label="Start progress"
+      className="grid grid-cols-2 gap-x-2 gap-y-3 text-xs sm:grid-cols-4"
+    >
       {STEPS.map((step, index) => {
         const done = current > index || phase === "playing";
         const active = current === index && phase !== "playing";
@@ -35,7 +38,7 @@ function PhaseSteps({ phase }: { phase: Phase | null }) {
             key={step.phase}
             aria-current={active ? "step" : undefined}
             className={cn(
-              "flex min-w-0 flex-col gap-1 rounded-md border px-2 py-1.5",
+              "flex min-w-0 flex-col border-t-2 pt-1.5",
               done && "border-success/50 text-success",
               active && "border-primary text-foreground",
               !done && !active && "text-muted-foreground",
@@ -103,11 +106,11 @@ export function StartPanel({
     <section
       aria-label="Start"
       data-testid="start-panel"
-      className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4"
+      className="flex min-w-0 max-w-4xl flex-col gap-3"
     >
-      <div className="flex min-w-0 items-start justify-between gap-2">
+      <div className="flex min-w-0 items-start justify-between gap-2 border-b pb-2">
         <div className="min-w-0">
-          <p className="text-sm font-medium">Warm start on {engine.name}</p>
+          <h2 className="text-[15px] font-semibold">Warm start on {engine.name}</h2>
           <p className="truncate font-mono text-xs text-muted-foreground" title={selector}>
             {data?.title ?? selector}
           </p>
@@ -162,7 +165,7 @@ export function StartPanel({
       ) : null}
 
       {origin && !managedHls && !features.isPending ? (
-        <div className="-m-4 mt-0">
+        <div className="-m-4">
           <PlaybackFallback
             engine={engine}
             network={network}
