@@ -1,4 +1,4 @@
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
 import { Maximize2, PlayCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { panelClass } from "@/components/layout/Page";
@@ -10,6 +10,7 @@ import { useEngines } from "@/lib/engines";
 import { streamFullName, streamLabel } from "@/lib/play/label";
 import { isNetworkName, PLAY_INPUT_ID, type WatchSearch } from "@/lib/play/search";
 import { DEFAULT_NETWORK } from "@/lib/play/selector";
+import { initialPlayerState } from "@/lib/player-controller";
 import { useEngineScope } from "@/lib/scope";
 import { cn } from "@/lib/utils";
 
@@ -74,6 +75,49 @@ function useStreamLink(): string | null {
 }
 
 /**
+ * Keeps the stream on screen in this page's history entry, which survives a reload, and plays it
+ * again after one. The URL stays clean. Only a fresh page restores it: going back to `/watch`
+ * after closing a stream does not reopen it.
+ */
+function useReloadedStream() {
+  const { state, play } = usePlayer();
+  const navigate = useNavigate();
+  const { data } = useEngines();
+  const watching = useRouterState({ select: ({ location }) => location.state.watching });
+  const linked = (useSearch({ strict: false }) as WatchSearch).id !== undefined;
+  const { players, stack, docked } = state;
+  const shownId = docked ?? stack.at(-1);
+  const shown = players.find((item) => item.id === shownId);
+  const engine = shown?.engine.id;
+  const { network, selector, title } = shown ?? {};
+  const fresh = state.next === initialPlayerState.next;
+
+  useEffect(() => {
+    // A link waits for its own handling, which also clears it from the URL.
+    if (linked || !engine || !network || !selector) return;
+    if (
+      watching?.engine === engine &&
+      watching.network === network &&
+      watching.selector === selector
+    ) {
+      return;
+    }
+    void navigate({
+      to: ".",
+      search: (prev: WatchSearch) => ({ engine: prev.engine }),
+      state: { watching: { engine, network, selector, title } },
+      replace: true,
+    });
+  }, [linked, engine, network, selector, title, watching, navigate]);
+
+  useEffect(() => {
+    if (linked || !fresh || !watching) return;
+    const target = data?.engines.find((item) => item.id === watching.engine);
+    if (target) play({ ...watching, engine: target }, { returnFocus: focusPlayInput });
+  }, [linked, fresh, watching, data, play]);
+}
+
+/**
  * A stream playing in the browser, docked. Not a section: the sidebar (and the phone's More
  * sheet) link here only while a stream is open. Coming here docks the front player; leaving pops
  * it out (see `PlayerWindow`); closing it goes back to Play.
@@ -83,6 +127,7 @@ export function WatchPage() {
   const { dock } = player;
   const navigate = useNavigate();
   const linkProblem = useStreamLink();
+  useReloadedStream();
   const { players, docked: dockedId } = player.state;
   const docked = players.find((item) => item.id === dockedId) ?? null;
 

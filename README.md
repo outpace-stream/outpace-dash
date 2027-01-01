@@ -842,8 +842,9 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   again. **Stop** stops playing in this browser only (the engine keeps the stream for its other
   viewers) and goes back to Play with focus on its stream input. When every stream is in a
   pop-up, the page lists them, each with **Show it here**. A `/watch?id=...` link opens that stream; one whose engine is not configured, or whose
-  network is invalid, is not opened: the page says why and drops the stream from the URL. With
-  nothing playing, the page says so and links to Play. Old `/play?tab=...` and `/play?id=...`
+  network is invalid, is not opened: the page says why and drops the stream from the URL. Reloading
+  the page plays its stream again (other pop-ups are not restored). With nothing playing, the page
+  says so and links to Play. Old `/play?tab=...` and `/play?id=...`
   links are not redirected.
 - **Lists** (`/lists`, under More on phones) uses the selected engine’s
   [channel list API](https://github.com/outpace-stream/outpace-engine/pull/925).

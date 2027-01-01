@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderApp, stubApi } from "@/test/render";
@@ -48,6 +48,29 @@ describe("Now playing page", () => {
     expect(screen.getByTestId("player-slot")).toContainElement(screen.getByTestId("player"));
     // Still open after the URL changed.
     expect(screen.getByRole("region", { name: "Player" })).toBeInTheDocument();
+  });
+
+  it("keeps the stream for a reload, but not for a later visit", async () => {
+    stubApi();
+    const { router } = renderApp(`/watch?engine=home&network=ace&id=cid:${ID}`);
+    await screen.findByRole("region", { name: "Player" });
+    const watching = { engine: "home", network: "ace", selector: `cid:${ID}` };
+    await waitFor(() => expect(router.state.location.state.watching).toMatchObject(watching));
+    expect(router.state.location.search).toEqual({ engine: "home" });
+    cleanup();
+
+    // A new page on the same history entry plays it again.
+    const reloaded = renderApp("/engine?engine=home");
+    await act(async () => {
+      await reloaded.router.navigate({ to: "/watch", state: { watching } });
+    });
+    await screen.findByRole("region", { name: "Player" });
+    fireEvent.click(screen.getByRole("button", { name: "Stop playback" }));
+    await waitFor(() => expect(reloaded.router.state.location.pathname).toBe("/play"));
+    await act(async () => {
+      await reloaded.router.navigate({ to: "/watch", state: { watching } });
+    });
+    expect(await screen.findByText("Nothing is playing in the browser")).toBeInTheDocument();
   });
 
   it("ignores a malformed linked stream", async () => {
