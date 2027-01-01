@@ -349,7 +349,15 @@ export function httpIngestUrl(
  * What is left to quote (IPv6 brackets, the host placeholder) is safe in double quotes.
  */
 export function curlPutCommand(url: string): string {
-  const encoded = url.replace(/[^\w.:/%[\]<>-]/gu, (char) =>
+  // `%` too, or `cmd` would expand `%NAME%`: valid escapes are decoded first, then all redone.
+  const plain = url.replace(/(?:%[0-9a-f]{2})+/gi, (escapes) => {
+    try {
+      return decodeURIComponent(escapes);
+    } catch {
+      return escapes;
+    }
+  });
+  const encoded = plain.replace(/[^\w.:/[\]<>-]/gu, (char) =>
     /[!'()*~]/.test(char)
       ? `%${char.charCodeAt(0).toString(16).toUpperCase()}`
       : encodeURIComponent(char),

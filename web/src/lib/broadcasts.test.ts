@@ -28,7 +28,11 @@ it("leaves nothing a shell could act on in the curl command", () => {
   expect(command("<engine-host>")).toBe('curl -T - "http://<engine-host>/b"');
   expect(command("a/x&calc&y")).toBe("curl -T - http://a/x%26calc%26y/b");
   expect(command("a/$(id)")).toBe("curl -T - http://a/%24%28id%29/b");
-  for (const char of "$`;&|'\"!()*~^{}\\ \n") {
+  // No `%NAME%` survives for `cmd` to expand, while a valid escape keeps its meaning.
+  expect(command("a/%PATH%")).toBe("curl -T - http://a/%25PATH%25/b");
+  expect(command("a/%DATE%")).toBe("curl -T - http://a/%25DATE%25/b");
+  expect(command("a/%26%C3%A9")).toBe("curl -T - http://a/%26%C3%A9/b");
+  for (const char of "%$`;&|'\"!()*~^{}\\ \n") {
     expect(command(`a/${char}`)).toMatch(/^curl -T - http:\/\/a\/%[0-9A-F]{2}\/b$/);
   }
 });
