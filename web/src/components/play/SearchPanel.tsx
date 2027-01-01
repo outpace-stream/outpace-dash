@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { LoaderCircle, Search } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
-import { ListPane, ListRow } from "@/components/play/ListPane";
+import { rowClass, Section, SectionText } from "@/components/layout/Page";
 import { type StreamAction, StreamActions } from "@/components/play/StreamActions";
 import { Button } from "@/components/ui/button";
 import type { Engine } from "@/lib/engines";
@@ -71,14 +71,7 @@ export function SearchPanel({
 
   return (
     <>
-      <section
-        aria-label="Search"
-        className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4"
-      >
-        <p className="text-xs text-muted-foreground">
-          Stream names from the AceStream search service, through {engine.name}. Results are
-          discovery data, not proof a stream plays.
-        </p>
+      <section aria-label="Search" className="flex min-w-0 max-w-4xl flex-col gap-2">
         <search>
           <form onSubmit={submit} className="flex min-w-0 gap-2">
             <input
@@ -88,7 +81,7 @@ export function SearchPanel({
               maxLength={256}
               value={text}
               onChange={(event) => setText(event.target.value)}
-              className="min-w-0 flex-1 rounded-md border bg-background px-3 py-2 text-sm"
+              className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm"
             />
             <Button type="submit" disabled={busy || cooling}>
               {busy ? (
@@ -100,6 +93,10 @@ export function SearchPanel({
             </Button>
           </form>
         </search>
+        <p className="text-xs text-muted-foreground">
+          From the AceStream search service, through {engine.name}. A result is not proof that a
+          stream plays.
+        </p>
         {error ? (
           <p role="alert" className="text-sm text-destructive">
             {error.message}
@@ -112,66 +109,77 @@ export function SearchPanel({
         ) : null}
       </section>
 
-      <ListPane title="Results" label="Search results" testId="search-results">
-        {!results.data ? (
-          <p className="p-2 text-sm text-muted-foreground">
-            {busy ? "Searching" : "Search for a stream name to list matches here."}
-          </p>
-        ) : results.data.groups.length === 0 ? (
-          <p className="p-2 text-sm text-muted-foreground">No streams found.</p>
-        ) : (
-          <ul aria-label="Matching streams" className="flex min-w-0 flex-col">
-            {results.data.groups.flatMap((group, groupIndex) =>
-              group.items.map((item, itemIndex) => {
-                const selector = `ih:${item.infohash}`;
-                const name = item.name || group.name || "Unnamed stream";
-                const facts = [item.categories.join(", "), formatBitrate(item.bitrate)].filter(
-                  Boolean,
-                );
-                return (
-                  <ListRow
-                    // Results can repeat infohashes; index keys keep the list stable.
-                    // biome-ignore lint/suspicious/noArrayIndexKey: see above
-                    key={`${groupIndex}/${itemIndex}`}
-                    testId="search-result"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium" title={name}>
-                        {name}
-                        {item.disabled ? (
-                          <span className="ml-2 rounded-full border px-2 py-0.5 text-xs font-normal text-muted-foreground">
-                            disabled
-                          </span>
-                        ) : null}
-                      </p>
-                      <p
-                        className="truncate font-mono text-xs text-muted-foreground"
-                        title={selector}
-                      >
-                        {DEFAULT_NETWORK}/{selector}
-                      </p>
-                    </div>
-                    <div className="truncate text-xs text-muted-foreground sm:w-56">
-                      {facts.length ? facts.join(" · ") : null}
-                    </div>
-                    <StreamActions
-                      compact
-                      label={name}
-                      engine={engine}
-                      network={DEFAULT_NETWORK}
-                      selector={selector}
-                      disabled={item.disabled}
-                      startDisabled={startPending}
-                      className="shrink-0"
-                      onAction={(action) => onPick(selector, action, name)}
-                    />
-                  </ListRow>
-                );
-              }),
-            )}
-          </ul>
-        )}
-      </ListPane>
+      {/* Nothing to show before the first search, or when it failed (the error is above). */}
+      {query !== null && (busy || results.data) ? (
+        <Section
+          title="Results"
+          label="Search results"
+          testId="search-results"
+          count={
+            results.data
+              ? results.data.groups.reduce((sum, group) => sum + group.items.length, 0)
+              : null
+          }
+        >
+          {!results.data ? (
+            <SectionText>Searching…</SectionText>
+          ) : results.data.groups.length === 0 ? (
+            <SectionText>No streams found.</SectionText>
+          ) : (
+            <ul aria-label="Matching streams" className="flex min-w-0 flex-col divide-y">
+              {results.data.groups.flatMap((group, groupIndex) =>
+                group.items.map((item, itemIndex) => {
+                  const selector = `ih:${item.infohash}`;
+                  const name = item.name || group.name || "Unnamed stream";
+                  const facts = [item.categories.join(", "), formatBitrate(item.bitrate)].filter(
+                    Boolean,
+                  );
+                  return (
+                    <li
+                      // Results can repeat infohashes; index keys keep the list stable.
+                      // biome-ignore lint/suspicious/noArrayIndexKey: see above
+                      key={`${groupIndex}/${itemIndex}`}
+                      data-testid="search-result"
+                      className={rowClass}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium" title={name}>
+                          {name}
+                          {item.disabled ? (
+                            <span className="ml-2 rounded-full border px-2 py-0.5 text-xs font-normal text-muted-foreground">
+                              disabled
+                            </span>
+                          ) : null}
+                        </p>
+                        <p
+                          className="truncate font-mono text-xs text-muted-foreground"
+                          title={selector}
+                        >
+                          {DEFAULT_NETWORK}/{selector}
+                        </p>
+                      </div>
+                      <div className="truncate text-xs text-muted-foreground sm:w-56">
+                        {facts.length ? facts.join(" · ") : null}
+                      </div>
+                      <StreamActions
+                        compact
+                        label={name}
+                        engine={engine}
+                        network={DEFAULT_NETWORK}
+                        selector={selector}
+                        disabled={item.disabled}
+                        startDisabled={startPending}
+                        className="shrink-0"
+                        onAction={(action) => onPick(selector, action, name)}
+                      />
+                    </li>
+                  );
+                }),
+              )}
+            </ul>
+          )}
+        </Section>
+      ) : null}
     </>
   );
 }

@@ -1,7 +1,7 @@
 import { EngineBroadcasts, Notice } from "@/components/broadcasts/EngineBroadcasts";
+import { PageHeader } from "@/components/layout/Page";
 import { useEngines } from "@/lib/engines";
 import { useEngineScope } from "@/lib/scope";
-import { PageHeader, sectionFor } from "@/pages/SectionPage";
 
 /** Broadcasts of the selected engine. */
 export function BroadcastsPage() {
@@ -23,7 +23,7 @@ export function BroadcastsPage() {
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <PageHeader section={sectionFor("/broadcasts")} />
+      <PageHeader path="/broadcasts" />
       <div className="flex min-w-0 flex-col gap-6">{body}</div>
     </div>
   );

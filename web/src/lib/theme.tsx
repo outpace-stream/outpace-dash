@@ -7,7 +7,7 @@ export type ResolvedTheme = "dark" | "light";
 
 /** Shared with the inline script in index.html, which applies the theme before first paint. */
 export const THEME_KEY = "outpace-dash:theme";
-const THEME_COLORS: Record<ResolvedTheme, string> = { dark: "#0b0d12", light: "#f5f6fa" };
+const THEME_COLORS: Record<ResolvedTheme, string> = { dark: "#0b0d12", light: "#ffffff" };
 const LIGHT_QUERY = "(prefers-color-scheme: light)";
 
 export function savedThemeChoice(): ThemeChoice {

@@ -1,7 +1,7 @@
 import { LoaderCircle, Trash2Icon } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { ListPane, ListRow } from "@/components/play/ListPane";
+import { rowClass, Section, SectionText } from "@/components/layout/Page";
 import { type StreamAction, StreamActions } from "@/components/play/StreamActions";
 import {
   AlertDialog,
@@ -27,6 +27,9 @@ import {
 import { useEngineScope } from "@/lib/scope";
 import { relativeTime } from "@/lib/stream-log";
 
+/** Rows shown at first, and added by each Show more. */
+const PAGE = 40;
+
 const plural = (count: number) => `${count} ${count === 1 ? "entry" : "entries"}`;
 const rowKey = (entry: HistoryEntry) => `${entry.engine}/${entry.network}/${entry.id}`;
 
@@ -48,6 +51,8 @@ export function HistoryPane({
   // Rows whose removal is still waiting for the server stay hidden, whatever a refetch says.
   const pending = usePendingRemovals();
   const visible = history.data ? withoutPending(history.data, pending) : [];
+  const [limit, setLimit] = useState(PAGE);
+  const shown = visible.slice(0, limit);
   const [confirming, setConfirming] = useState(false);
   // The last failed removal: what it tried and why it failed.
   const [failed, setFailed] = useState<{ what: string; message: string } | null>(null);
@@ -83,7 +88,7 @@ export function HistoryPane({
    * row's, else the list heading.
    */
   const focusAfter = (index: number) => {
-    const neighbour = visible[index + 1] ?? visible[index - 1];
+    const neighbour = shown[index + 1] ?? shown[index - 1];
     const key = neighbour ? rowKey(neighbour) : null;
     const button = key
       ? Array.from(
@@ -94,19 +99,19 @@ export function HistoryPane({
   };
 
   return (
-    <ListPane
+    <Section
       title="History"
       label="Play history"
       testId="history"
       headingRef={headingRef}
-      description="Every stream the dashboard's engines played, whoever watched it, newest first."
+      description="Everything the dashboard's engines played, newest first."
       actions={
         selected && !error?.unavailable ? (
           <Button
             ref={clearRef}
             type="button"
             size="sm"
-            variant="outline"
+            variant="ghost"
             onClick={() => setConfirming(true)}
             title={`Clear the play history of ${selected.name}`}
           >
@@ -119,7 +124,7 @@ export function HistoryPane({
         {announcement}
       </p>
       {failed ? (
-        <p role="alert" className="break-words p-2 text-sm text-destructive">
+        <p role="alert" className="break-words pt-3 text-sm text-destructive">
           Could not remove {failed.what}: {failed.message}
         </p>
       ) : null}
@@ -178,27 +183,27 @@ export function HistoryPane({
         </AlertDialogContent>
       </AlertDialog>
       {history.isPending ? (
-        <p className="flex items-center gap-2 p-2 text-sm text-muted-foreground">
+        <SectionText>
           <LoaderCircle aria-hidden className="size-4 animate-spin" />
           Loading history
-        </p>
+        </SectionText>
       ) : history.isError ? (
-        <p role="alert" className="p-2 text-sm text-muted-foreground">
+        <p role="alert" className="py-4 text-sm text-muted-foreground">
           {error?.unavailable
             ? `History is off on the dashboard server: ${error.message}`
             : `History could not be loaded: ${error?.message ?? "request failed"}.`}
         </p>
       ) : visible.length === 0 ? (
-        <p className="p-2 text-sm text-muted-foreground">
+        <SectionText>
           Nothing played yet. Streams appear here once an engine starts them.
-        </p>
+        </SectionText>
       ) : (
-        <ul ref={listRef} aria-label="Played streams" className="flex min-w-0 flex-col">
-          {visible.map((entry, index) => {
+        <ul ref={listRef} aria-label="Played streams" className="flex min-w-0 flex-col divide-y">
+          {shown.map((entry, index) => {
             const engine = engines.find((item) => item.id === entry.engine) ?? null;
             const title = entry.name ?? entry.id;
             return (
-              <ListRow key={rowKey(entry)} testId="history-row">
+              <li key={rowKey(entry)} data-testid="history-row" className={rowClass}>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium" title={title}>
                     {entry.name ?? "Unnamed stream"}
@@ -216,44 +221,54 @@ export function HistoryPane({
                     {entry.plays > 1 ? ` · ${entry.plays} plays` : ""}
                   </span>
                 </div>
-                <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-2">
-                  <StreamActions
-                    compact
-                    label={title}
-                    engine={engine}
-                    network={entry.network}
-                    selector={entry.id}
-                    startDisabled={startPending}
-                    onAction={(action) => engine && onAction(engine, entry, action)}
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    aria-label={`Remove ${title} from history`}
-                    title="Remove from history"
-                    data-history-remove={rowKey(entry)}
-                    className="px-2 text-muted-foreground hover:text-destructive"
-                    onClick={() => {
-                      focusAfter(index);
-                      run(
-                        {
-                          engine: entry.engine,
-                          target: { network: entry.network, id: entry.id },
-                        },
-                        title,
-                        `Removed ${title}`,
-                      );
-                    }}
-                  >
-                    <Trash2Icon aria-hidden />
-                  </Button>
-                </div>
-              </ListRow>
+                <StreamActions
+                  compact
+                  label={title}
+                  engine={engine}
+                  network={entry.network}
+                  selector={entry.id}
+                  startDisabled={startPending}
+                  onAction={(action) => engine && onAction(engine, entry, action)}
+                  extra={
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Remove ${title} from history`}
+                      title="Remove from history"
+                      data-history-remove={rowKey(entry)}
+                      className="px-2 text-muted-foreground hover:text-destructive"
+                      onClick={() => {
+                        focusAfter(index);
+                        run(
+                          {
+                            engine: entry.engine,
+                            target: { network: entry.network, id: entry.id },
+                          },
+                          title,
+                          `Removed ${title}`,
+                        );
+                      }}
+                    >
+                      <Trash2Icon aria-hidden />
+                    </Button>
+                  }
+                />
+              </li>
             );
           })}
         </ul>
       )}
-    </ListPane>
+      {visible.length > limit ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="mt-4"
+          onClick={() => setLimit(limit + PAGE)}
+        >
+          Show more
+        </Button>
+      ) : null}
+    </Section>
   );
 }

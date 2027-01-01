@@ -75,11 +75,18 @@ Performance and resource efficiency are core goals, as in the engine.
 
 - Phone-first. No horizontal page scroll at any width (check 360px wide; `pnpm e2e` asserts
   it). Wide tables become cards or stacked rows on a phone.
+- The page is the surface: content sits directly on it, structured by one `PageHeader`, headed
+  `Section`s, spacing and hairlines (`web/src/components/layout/`). Only controls, floating layers
+  (dialogs, sheets, popovers, the pop-up player), warnings and errors, and video get a border or a
+  fill; rows get one while hovered or selected. Never a box in a box. `pnpm e2e` asserts it on the
+  routes in `surfaceRoutes` (`web/e2e/layout.spec.ts`); add a route there when it is converted.
+- At most one primary (orange) button in a page header or form. In rows, the main action is
+  outlined and last, the others are `ghost`.
 - Client routes never reuse the server's prefixes (`/api`, `/e`, `/events`, `/healthz`) and
   never end in a dotted segment (the server answers those with 404). The selected engine is the
   `?engine=<id>` search param (absent means the saved choice, else the first reachable engine;
   there is no All-engines view).
-- Dark theme by default (light and system are options), palette: background `#0b0d12`, panel
+- Dark theme by default (light and system are options), palette: background `#0b0d12`, panel and sidebar
   `#12151c`, panel2 `#171b24`, line `#232836`, text `#e6e8ee`, muted `#8a91a3`, accent
   `#fd582c` (Outpace brand orange; `#ad3a11` in the light theme), ok `#2ecc8f`, warn `#facc15`,
   bad `#ff5c8a` (tokens in `web/src/index.css`). Keep every accent and state pairing at WCAG AA

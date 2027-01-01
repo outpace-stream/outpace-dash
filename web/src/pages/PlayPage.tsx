@@ -1,6 +1,7 @@
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 
+import { Page } from "@/components/layout/Page";
 import { HistoryPane } from "@/components/play/HistoryPane";
 import { StartPanel } from "@/components/play/StartPanel";
 import { type StreamAction, StreamActions } from "@/components/play/StreamActions";
@@ -12,7 +13,6 @@ import { DEFAULT_NETWORK, describeKind, isBareHex, parseSelector } from "@/lib/p
 import { type StreamTarget as Target, useHeadlessStart } from "@/lib/play/start";
 import { useTvbusOff } from "@/lib/play/tvbus";
 import { useEngineScope } from "@/lib/scope";
-import { PageHeader, sectionFor } from "@/pages/SectionPage";
 
 export function PlayPage() {
   const inputId = PLAY_INPUT_ID;
@@ -98,37 +98,51 @@ export function PlayPage() {
   ) : null;
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <PageHeader section={sectionFor("/play")} />
-
+    <Page path="/play">
       <form
         onSubmit={submit}
         aria-label="Play a stream"
-        className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4"
+        className="flex min-w-0 max-w-4xl flex-col gap-2"
       >
         {engine && !engine.reachable ? (
           <p className="text-sm text-warning">{engine.name} is unreachable right now.</p>
         ) : null}
 
-        <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex min-w-0 flex-col gap-1.5">
           <label htmlFor={inputId} className="text-sm font-medium">
             Stream
           </label>
-          <input
-            ref={inputRef}
-            id={inputId}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            onBlur={() => setTouched(true)}
-            placeholder="Content id, acestream:// or tvbus:// link, magnet or infohash"
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={showMessage && !parsed.ok}
-            aria-describedby={messageId}
-            className="w-full min-w-0 rounded-md border bg-background px-3 py-2 font-mono text-sm"
-          />
-          <p id={messageId} aria-live="polite" className="min-h-5 text-xs break-all">
-            {!showMessage ? null : parsed.ok ? (
+          <div className="flex min-w-0 flex-col gap-2 xl:flex-row">
+            <input
+              ref={inputRef}
+              id={inputId}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              onBlur={() => setTouched(true)}
+              placeholder="Content id, acestream:// or tvbus:// link, magnet or infohash"
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={showMessage && !parsed.ok}
+              aria-describedby={messageId}
+              className="h-9 w-full min-w-0 rounded-md border bg-background px-3 font-mono text-sm xl:flex-1"
+            />
+            <StreamActions
+              submit
+              engine={engine}
+              network={parsed.ok ? parsed.network : DEFAULT_NETWORK}
+              disabled={tvbusOff}
+              // Watch and Start validate on click and say why; VLC needs a valid stream.
+              selector={parsed.ok ? parsed.selector : null}
+              startDisabled={pending}
+              onAction={formAction}
+            />
+          </div>
+          <p id={messageId} aria-live="polite" className="min-h-5 text-xs [overflow-wrap:anywhere]">
+            {!showMessage ? (
+              <span className="text-muted-foreground">
+                Start headless keeps a stream warm on the engine for about a minute, with no viewer.
+              </span>
+            ) : parsed.ok ? (
               <span className="text-muted-foreground">
                 {describeKind(parsed.kind)}: {parsed.network}/{parsed.selector}
               </span>
@@ -157,22 +171,6 @@ export function PlayPage() {
             <TvbusOff engine={engine} />
           </Notice>
         ) : null}
-
-        <StreamActions
-          submit
-          engine={engine}
-          network={parsed.ok ? parsed.network : DEFAULT_NETWORK}
-          disabled={tvbusOff}
-          // Watch and Start validate on click and say why; VLC needs a valid stream.
-          selector={parsed.ok ? parsed.selector : null}
-          startDisabled={pending}
-          onAction={formAction}
-        />
-        <p className="text-xs text-muted-foreground">
-          Watch in browser plays it on its Now playing page. Start headless warms it up on the
-          engine with no viewer, for a player or a cast later. Open in VLC hands VLC the engine's
-          address. TVBus channels (tvbus://) are experimental and need TVBus on in the engine.
-        </p>
       </form>
 
       {startPanel}
@@ -191,6 +189,6 @@ export function PlayPage() {
           )
         }
       />
-    </div>
+    </Page>
   );
 }
