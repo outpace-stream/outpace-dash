@@ -1,4 +1,4 @@
-import { LoaderCircle, Trash2Icon } from "lucide-react";
+import { LoaderCircle, Search, Trash2Icon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { rowClass, Section, SectionText } from "@/components/layout/Page";
@@ -13,11 +13,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { type Engine, useEngines } from "@/lib/engines";
 import {
   type HistoryEntry,
   HistoryError,
   type HistoryRemoval,
+  searchHistory,
   useHistory,
   useHistoryCount,
   usePendingRemovals,
@@ -44,13 +46,18 @@ export function HistoryPane({
   onAction: (engine: Engine, entry: HistoryEntry, action: StreamAction) => void;
   startPending: boolean;
 }) {
-  const history = useHistory();
+  const [query, setQuery] = useState("");
+  const searching = query.trim() !== "";
+  const history = useHistory(searching);
   const engines = useEngines().data?.engines ?? [];
   const { engine: selected } = useEngineScope();
   const remove = useRemoveHistory();
   // Rows whose removal is still waiting for the server stay hidden, whatever a refetch says.
   const pending = usePendingRemovals();
-  const visible = history.data ? withoutPending(history.data, pending) : [];
+  const listed = history.data ? withoutPending(history.data, pending) : [];
+  const engineName = (id: string) =>
+    engines.find((item) => item.id === id)?.name ?? `${id} (removed)`;
+  const visible = searchHistory(listed, query, engineName);
   const [limit, setLimit] = useState(PAGE);
   const shown = visible.slice(0, limit);
   const [confirming, setConfirming] = useState(false);
@@ -106,22 +113,49 @@ export function HistoryPane({
       headingRef={headingRef}
       description="Everything the dashboard's engines played, newest first."
       actions={
-        selected && !error?.unavailable ? (
-          <Button
-            ref={clearRef}
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() => setConfirming(true)}
-            title={`Clear the play history of ${selected.name}`}
-          >
-            Clear history
-          </Button>
-        ) : null
+        error?.unavailable ? null : (
+          <>
+            {listed.length > 0 || searching ? (
+              <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
+                <Search
+                  aria-hidden
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  type="search"
+                  placeholder="Search history"
+                  aria-label="Search history"
+                  value={query}
+                  onChange={(event) => {
+                    setQuery(event.target.value);
+                    setLimit(PAGE);
+                    setAnnouncement("");
+                  }}
+                  className="h-8 pl-8"
+                />
+              </div>
+            ) : null}
+            {selected ? (
+              <Button
+                ref={clearRef}
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setConfirming(true)}
+                title={`Clear the play history of ${selected.name}`}
+              >
+                Clear history
+              </Button>
+            ) : null}
+          </>
+        )
       }
     >
       <p role="status" aria-live="polite" className="sr-only">
-        {announcement}
+        {announcement ||
+          (searching && history.data && !history.isPlaceholderData
+            ? `${plural(visible.length)} found`
+            : "")}
       </p>
       {failed ? (
         <p role="alert" className="break-words pt-3 text-sm text-destructive">
@@ -195,7 +229,11 @@ export function HistoryPane({
         </p>
       ) : visible.length === 0 ? (
         <SectionText>
-          Nothing played yet. Streams appear here once an engine starts them.
+          {!searching
+            ? "Nothing played yet. Streams appear here once an engine starts them."
+            : history.isPlaceholderData
+              ? "Searching…"
+              : "No stream in the history matches."}
         </SectionText>
       ) : (
         <ul ref={listRef} aria-label="Played streams" className="flex min-w-0 flex-col divide-y">
@@ -214,7 +252,7 @@ export function HistoryPane({
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground sm:w-56 sm:flex-col sm:items-start sm:gap-0">
                   <span className="truncate" title={engine ? undefined : "No longer configured"}>
-                    {engine?.name ?? `${entry.engine} (removed)`}
+                    {engineName(entry.engine)}
                   </span>
                   <span title={new Date(entry.lastPlayed).toLocaleString()}>
                     {relativeTime(entry.lastPlayed, now)}
