@@ -172,7 +172,14 @@ for (const viewport of viewports) {
       await expectNoHorizontalOverflow(page);
     });
 
-    test("the address menu changes the links and fits the screen", async ({ page }) => {
+    test("the address menu changes the links and fits the screen", async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      await context.addCookies([
+        { name: "outpace-dash-mock-addresses", value: crypto.randomUUID(), url: baseURL },
+      ]);
       await page.goto("/play?engine=home");
       await streamInput(page).fill(ID);
       const choose = formButton(page, "Choose address");
@@ -183,16 +190,22 @@ for (const viewport of viewports) {
       const vlc = page.getByRole("link", { name: "Open in VLC" }).first();
       await expect(vlc).toHaveAttribute("href", /^vlc:\/\/http:\/\/192\.168\.100\.10:6878\//);
       await choose.click();
-      await page.getByRole("menuitem", { name: /Custom addresses/ }).click();
-      const dialog = page.getByRole("dialog", { name: "Custom addresses" });
-      await dialog.getByLabel("New address").fill("https://tv.example.com/outpace/");
+      await page.getByRole("menuitem", { name: /Add or remove addresses/ }).click();
+      const dialog = page.getByRole("dialog", { name: "Saved addresses" });
+      await dialog.getByLabel("Name").fill("Reverse proxy at the office with a long name");
+      await dialog.getByLabel("Address", { exact: true }).fill("https://tv.example.com/outpace/");
       await expectNoHorizontalOverflow(page);
-      await dialog.getByRole("button", { name: "Add and use" }).click();
+      await dialog.getByRole("button", { name: "Save and use" }).click();
       await expect(dialog).toBeHidden();
       await expect(vlc).toHaveAttribute("href", /^vlc:\/\/https:\/\/tv\.example\.com\/outpace\//);
       await page.reload();
       await streamInput(page).fill(ID);
       await expect(vlc).toHaveAttribute("href", /tv\.example\.com/);
+      await choose.click();
+      await expect(page.getByRole("menuitemradio", { name: /^Reverse proxy/ })).toContainText(
+        "https://tv.example.com/outpace",
+      );
+      await expectNoHorizontalOverflow(page);
     });
 
     test("search lists results with actions and watches on Now playing", async ({ page }) => {

@@ -1,6 +1,7 @@
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use outpace_dash::addresses::{AddressStore, Addresses};
 use outpace_dash::assets::EmbeddedAssets;
 use outpace_dash::cli::{self, Command, Options};
 use outpace_dash::config::{self, ConfigPath, store};
@@ -133,6 +134,13 @@ async fn serve(options: Options) -> std::io::Result<()> {
         env("HOME").as_deref(),
     )
     .await;
+    let addresses = Addresses::new(
+        loaded.handle.clone(),
+        match &persistence {
+            Ok(store) => Ok(store.clone() as Arc<dyn AddressStore>),
+            Err(reason) => Err(reason.clone()),
+        },
+    );
     let play_history = match persistence {
         Ok(store) => History::new(store),
         Err(reason) => {
@@ -147,6 +155,7 @@ async fn serve(options: Options) -> std::io::Result<()> {
         proxy: Proxy::new(loaded.handle, &tls, proxy_settings),
         events: hub.clone(),
         history: play_history,
+        addresses,
         geoip: GeoIp::from_env(env(geoip::DB_ENV).as_deref()),
         host_guard,
     });

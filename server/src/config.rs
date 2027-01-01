@@ -372,7 +372,7 @@ fn validate_engine(raw: RawEngine) -> Result<Engine, String> {
 }
 
 /// Trims a display name. The error completes "name ...".
-fn validate_name(name: &str) -> Result<String, String> {
+pub(crate) fn validate_name(name: &str) -> Result<String, String> {
     let name = name.trim();
     if name.is_empty() {
         return Err("is empty".to_owned());

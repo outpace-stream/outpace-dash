@@ -202,7 +202,7 @@ fn parse_query(query: &str) -> Result<(Option<String>, usize), String> {
 }
 
 /// An engine id: lowercase letters, digits and `-`, as in the config file.
-fn engine_id(value: &str) -> Result<String, String> {
+pub(crate) fn engine_id(value: &str) -> Result<String, String> {
     let valid = !value.is_empty()
         && value.len() <= MAX_ENGINE_ID_LEN
         && value
@@ -292,11 +292,11 @@ fn failure(history: &History, reason: String) -> Response {
     }
 }
 
-fn error(status: StatusCode, code: &str, message: &str) -> Response {
+pub(crate) fn error(status: StatusCode, code: &str, message: &str) -> Response {
     json_response(status, &json!({ "error": code, "message": message }))
 }
 
-fn json_response(status: StatusCode, body: &serde_json::Value) -> Response {
+pub(crate) fn json_response(status: StatusCode, body: &serde_json::Value) -> Response {
     (
         status,
         [

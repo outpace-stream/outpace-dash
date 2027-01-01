@@ -1,10 +1,11 @@
 /**
  * Which address the dashboard puts in the links it hands out (Open in VLC, Copy URL, the M3U).
  * The engine can usually be reached at several: its network adapters, the dashboard's own proxy,
- * a VPN or NAT address. The viewer picks one per engine; the choice is kept in this browser for
- * the address the dashboard is open at, so home and remote use do not overwrite each other.
+ * a VPN or NAT address. Those can be saved with a name on the dashboard server, for everyone. The
+ * viewer picks one per engine; the choice is kept in this browser for the address the dashboard is
+ * open at, so home and remote use do not overwrite each other.
  */
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 import type { Engine } from "@/lib/engines";
@@ -134,7 +135,7 @@ export interface AddressList {
 export function listAddresses(
   engine: Pick<Engine, "id" | "publicUrl" | "addresses">,
   network: EngineNetwork | null,
-  custom: string[],
+  saved: readonly Pick<SavedAddress, "name" | "url">[],
   page: PageLocation,
 ): AddressList {
   const options: Address[] = [];
@@ -150,6 +151,8 @@ export function listAddresses(
     label: "Through this dashboard",
     note: "Video passes through the dashboard's machine.",
   };
+  // First, so a name given in the dashboard wins over the other entry for the same address.
+  for (const { name, url } of saved) add({ base: url, kind: "custom", label: name });
   const configured = engine.publicUrl
     ? add({
         base: engine.publicUrl.replace(/\/+$/, ""),
@@ -160,7 +163,6 @@ export function listAddresses(
   for (const { name, url } of engine.addresses) {
     add({ base: url.replace(/\/+$/, ""), kind: "configured", label: name });
   }
-  for (const base of custom) add({ base, kind: "custom", label: "Custom address" });
   let nearby: Address | null = null;
   for (const adapter of network?.adapters ?? []) {
     const address = add({
@@ -193,7 +195,6 @@ export function listAddresses(
 // ---------------------------------------------------------------------------------------------
 // Saved choices
 
-const MAX_CUSTOM = 8;
 const listeners = new Set<() => void>();
 /** Kept in memory too, so a choice applies when storage is blocked. */
 const memory = new Map<string, string | null>();
@@ -232,16 +233,43 @@ function usePreference(key: string): string | null {
   return useSyncExternalStore(subscribe, () => read(key));
 }
 
-function parseCustom(raw: string | null): string[] {
-  try {
-    const value = JSON.parse(raw ?? "[]") as unknown;
-    if (!Array.isArray(value)) return [];
-    return value
-      .flatMap((item) => (typeof item === "string" ? (parseCustomAddress(item) ?? []) : []))
-      .slice(0, MAX_CUSTOM);
-  } catch {
-    return [];
+// ---------------------------------------------------------------------------------------------
+// Named addresses, kept by the dashboard server (`/api/addresses`) for every browser
+
+export interface SavedAddress {
+  engine: string;
+  name: string;
+  url: string;
+}
+
+interface SavedAddresses {
+  addresses: SavedAddress[];
+  /** Why the server cannot save any, null when it can. */
+  unavailable: string | null;
+}
+
+const SAVED_KEY = ["link-addresses"] as const;
+
+export function parseSavedAddresses(body: unknown): SavedAddress[] {
+  const entries = record(body).addresses;
+  if (!Array.isArray(entries)) return [];
+  return entries.map(record).flatMap((entry) => {
+    const [engine, name] = [text(entry.engine), text(entry.name)];
+    const url = parseCustomAddress(text(entry.url) ?? "");
+    return engine && name && url ? [{ engine, name, url }] : [];
+  });
+}
+
+async function requestSaved(url: string, init: RequestInit): Promise<SavedAddresses> {
+  const response = await fetch(url, init);
+  const body = (await response.json().catch(() => null)) as unknown;
+  if (response.ok) return { addresses: parseSavedAddresses(body), unavailable: null };
+  const { error, message } = record(body);
+  const reason = text(message) ?? `HTTP ${response.status}`;
+  if (error === "addresses_unavailable" && init.method === undefined) {
+    return { addresses: [], unavailable: reason };
   }
+  throw new Error(reason);
 }
 
 export interface Addresses extends AddressList {
@@ -250,10 +278,13 @@ export interface Addresses extends AddressList {
   isAutomatic: boolean;
   /** Null returns to automatic. */
   choose: (base: string | null) => void;
-  custom: string[];
-  /** Saves and selects an address; false when it is invalid or the list is full. */
-  addCustom: (raw: string) => boolean;
-  removeCustom: (base: string) => void;
+  /** The addresses added in the dashboard. */
+  saved: SavedAddress[];
+  /** Why none can be saved, null when they can. */
+  unavailable: string | null;
+  /** Saves an address (or renames it) for everyone and selects it here. Rejects with the reason. */
+  save: (name: string, url: string) => Promise<void>;
+  remove: (url: string) => Promise<void>;
   /** The engine accepts `base_url` (M3U links, casting). */
   baseUrl: boolean;
 }
@@ -276,46 +307,70 @@ export function useAddresses(engine: Engine | null): Addresses | null {
     retry: false,
   });
   const choiceKey = `outpace-dash:address:${id}:${window.location.host}`;
-  const customKey = `outpace-dash:addresses:${id}`;
   const choice = usePreference(choiceKey);
-  const savedCustom = usePreference(customKey);
-  const custom = useMemo(() => parseCustom(savedCustom), [savedCustom]);
+  const client = useQueryClient();
+  const savedQuery = useQuery({
+    queryKey: SAVED_KEY,
+    queryFn: ({ signal }) =>
+      requestSaved("/api/addresses", { signal, headers: { Accept: "application/json" } }),
+    enabled: engine !== null,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const all = savedQuery.data;
   const choose = useCallback((base: string | null) => write(choiceKey, base), [choiceKey]);
 
   return useMemo(() => {
     if (!engine) return null;
-    const list = listAddresses(engine, network.data ?? null, custom, window.location);
-    // A saved choice the engine no longer offers falls back to automatic, but not while the
-    // engine has not answered: the link must not change under the viewer.
+    const saved = all?.addresses.filter((item) => item.engine === id) ?? [];
+    const list = listAddresses(engine, network.data ?? null, saved, window.location);
+    // Every change answers with the new list; a read still in flight may predate it.
+    const change = async (url: string, init: RequestInit) => {
+      const result = await requestSaved(url, init);
+      await client.cancelQueries({ queryKey: SAVED_KEY });
+      client.setQueryData(SAVED_KEY, result);
+    };
+    // A choice that is no longer offered falls back to automatic, but not before the engine and
+    // the dashboard have both answered: the link must not change under the viewer.
     const picked =
       choice === null
         ? undefined
         : (list.options.find((item) => item.base === choice) ??
-          (network.data ? undefined : { base: choice, kind: "adapter" as const, label: choice }));
+          (network.data && all
+            ? undefined
+            : { base: choice, kind: "adapter" as const, label: choice }));
     return {
       ...list,
       selected: picked ?? list.automatic,
       isAutomatic: picked === undefined,
       choose,
-      custom,
-      addCustom: (raw: string) => {
-        const base = parseCustomAddress(raw);
-        if (!base) return false;
-        if (!list.options.some((item) => item.base === base)) {
-          if (custom.length >= MAX_CUSTOM) return false;
-          write(customKey, JSON.stringify([...custom, base]));
+      saved,
+      unavailable: all?.unavailable ?? null,
+      save: async (name: string, raw: string) => {
+        const url = parseCustomAddress(raw);
+        if (!name.trim()) throw new Error("Enter a name.");
+        if (!url) {
+          throw new Error(
+            "Enter an http:// or https:// address with no password, query or fragment.",
+          );
         }
-        choose(base);
-        return true;
+        await change("/api/addresses", {
+          method: "POST",
+          headers: { Accept: "application/json", "Content-Type": "application/json" },
+          body: JSON.stringify({ engine: id, name, url }),
+        });
+        choose(url);
       },
-      removeCustom: (base: string) => {
-        const left = custom.filter((item) => item !== base);
-        write(customKey, left.length ? JSON.stringify(left) : null);
-        if (choice === base) choose(null);
+      remove: async (url: string) => {
+        await change(
+          `/api/addresses?engine=${encodeURIComponent(id)}&url=${encodeURIComponent(url)}`,
+          { method: "DELETE", headers: { Accept: "application/json" } },
+        );
+        if (choice === url) choose(null);
       },
       baseUrl: network.data?.baseUrl === true,
     };
-  }, [engine, network.data, custom, choice, choose, customKey]);
+  }, [engine, id, network.data, all, choice, choose, client]);
 }
 
 /**

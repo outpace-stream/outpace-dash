@@ -135,14 +135,16 @@ applies only if you clear that variable.
 
 ### Persistence
 
-The dashboard opens one persistence backend at startup. SQLite is the supported backend, and
-play history is the first feature to use it. SQLite creates the database and its parent directory
+The dashboard opens one persistence backend at startup. SQLite is the supported backend. It
+keeps [play history](#play-history) and saved [link addresses](#link-addresses). SQLite creates the database and its parent directory
 as needed. In a container, mount a volume or a directory at `/data` that's writable by uid 10001.
 
 To reuse an existing SQLite database, set `OUTPACE_DASH_PERSISTENCE=sqlite:<existing-path>`.
 For example, set `OUTPACE_DASH_PERSISTENCE=sqlite:/data/history.sqlite3` to reopen a database
 from an earlier container image. For a native install, point to the existing file under the
-state directory or to the path you configured previously.
+state directory or to the path you configured previously. A newer dashboard upgrades the database
+when it opens it, and an older one then refuses to use it, so back the file up before you go back
+to an older version.
 
 ### Config file
 
@@ -211,6 +213,7 @@ Commands:
 | `GET /api/events` | the merged live event feed of every engine (Server-Sent Events), see [Event feed](#event-feed) |
 | `GET /api/history` | the streams every engine played, see [Play history](#play-history) |
 | `DELETE /api/history?engine=<id>[&network=<n>&id=<stream>]` | removes one history entry, or clears one engine's history, see [Play history](#play-history) |
+| `GET`, `POST`, `DELETE /api/addresses` | the named addresses saved in the dashboard, see [Link addresses](#link-addresses) |
 | `GET /api/geoip?ip=<a>,<b>,...` | peer address countries, see [Peer countries](#peer-countries) |
 | `/e/{engine}/{route}` | the engine proxy, see [Engine proxy](#engine-proxy) |
 | `GET /assets/*` | built, content-hashed app files, cached as immutable; 404 when missing |
@@ -903,7 +906,7 @@ home, on a VPN such as Tailscale, or behind NAT. **Open in VLC**, **Copy URL**, 
 | --- | --- |
 | Automatic | The first that applies: the engine's adapter on the network you opened the dashboard at, `public_url`, the dashboard itself. |
 | Configured address, or its name | `public_url` and `addresses` from the config file. |
-| Custom address | One you add with **Custom addresses** (up to 8 per engine, saved in this browser). |
+| The name you gave it | A saved address, see below. |
 | Engine network | The engine's other network adapters. In a container these are the container's. |
 | Through this dashboard | `<dashboard address>/e/<engine>`. Works wherever the dashboard does, but the video passes through the dashboard's machine. |
 | Localhost | For a player on the engine's own machine. |
@@ -912,6 +915,12 @@ home, on a VPN such as Tailscale, or behind NAT. **Open in VLC**, **Copy URL**, 
 For example, with the dashboard open at `http://192.168.100.29:8080` and an engine that has
 `192.168.1.19/24` and `192.168.100.25/24`, Automatic uses `http://192.168.100.25:6878`. The match
 is for IPv4 addresses, not for a dashboard opened by name.
+
+To add an address, open the menu, choose **Add or remove addresses**, and enter a name and an
+`http://` or `https://` URL. The menu then shows both. Saved addresses are kept on the dashboard, so
+every browser and device that uses it sees them, up to 16 per engine. Save the same URL again to
+rename it. A saved name also replaces the built-in one when the engine already has that address.
+Saving needs [persistence](#persistence); without it, use `addresses` in the config file.
 
 - The choice applies to all of the engine's links. It is remembered in this browser, separately
   for each address you open the dashboard at.
@@ -923,6 +932,21 @@ is for IPv4 addresses, not for a dashboard opened by name.
   your phone can reach (a VPN) does not work there.
 - Engine network entries, the cast choice and correct links in an M3U that goes through the
   dashboard or HTTPS need an engine with `http_addresses` in `GET /engine` (newer than v1.8.0).
+
+`GET /api/addresses` answers `{"addresses": [{"engine", "name", "url"}]}`. `POST /api/addresses`
+with one such JSON object saves or renames an address, and
+`DELETE /api/addresses?engine=<id>&url=<url>` (the `url` percent-encoded) removes one. Both answer
+with the new list and must come from the dashboard's own origin. Errors are
+`{"error": "<code>", "message": "<text>"}`:
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | `invalid_address`, `invalid_query` | a bad name, URL or parameter |
+| 403 | `cross_origin` | the request came from another site |
+| 404 | `unknown_engine`, `not_found` | no such engine, or nothing to remove |
+| 409 | `too_many_addresses` | the engine already has 16 |
+| 500 | `addresses_failed` | the database failed |
+| 503 | `addresses_unavailable` | persistence is off or could not be opened |
 
 ### Direct video
 
@@ -972,7 +996,8 @@ OUTPACE_MEDIA_CORS_ORIGINS=https://dash.example.com
 
 There is no authentication yet. Anyone who can reach the dashboard can control every
 configured engine through the proxy: stop streams, start broadcasts, cast, and see viewer
-addresses. They can also remove the dashboard's play history. They cannot add engines or change
+addresses. They can also remove the dashboard's play history and change the saved
+[link addresses](#link-addresses), which others then see in their menus. They cannot add engines or change
 where the dashboard connects. Keep it on loopback or a trusted network.
 
 The dashboard protects itself against other web pages open in the same browser:
@@ -988,8 +1013,8 @@ The dashboard protects itself against other web pages open in the same browser:
   DNS resolver; on networks you do not trust, set `OUTPACE_DASH_HOST_CHECK=strict` and list your
   names explicitly. These are the same rules as the engine's `OUTPACE_ALLOWED_HOSTS` and
   `OUTPACE_HOST_CHECK`.
-- **Cross-site requests.** Proxied `POST`, `PUT` and `DELETE` requests, and `DELETE
-  /api/history`, must come from the dashboard's own origin (see [Engine proxy](#engine-proxy)).
+- **Cross-site requests.** Proxied `POST`, `PUT` and `DELETE` requests, `DELETE
+  /api/history`, and `POST` and `DELETE /api/addresses`, must come from the dashboard's own origin (see [Engine proxy](#engine-proxy)).
   The engine's own cross-site check cannot help here, because the proxy does not forward `Origin`.
 - **No open proxy.** Only configured engines, only native engine routes, never a redirect to
   another host. Engine URLs with `.`, `..`, empty or encoded-dot segments in their path are

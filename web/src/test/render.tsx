@@ -5,6 +5,7 @@ import { vi } from "vitest";
 
 import { App } from "@/App";
 import { withSavedScope } from "@/lib/scope";
+import { mockAddresses } from "@/mock/addresses";
 import { mockAnswer } from "@/mock/answer";
 import { mockEngines } from "@/mock/engines";
 import { mockGeoip } from "@/mock/geoip";
@@ -15,6 +16,7 @@ export interface FakeApi {
   health?: () => Response;
   engines?: () => Response;
   history?: (method: string, url: string) => Response;
+  addresses?: (method: string, url: string, body?: string) => Response;
   geoip?: (url: string) => Response;
   /** Engine routes behind the proxy; return undefined to fall back to the mock engines. */
   engine?: (method: string, url: string, body?: string) => Response | undefined;
@@ -48,6 +50,12 @@ export function stubApi(api: FakeApi = {}) {
     }
     if (url.startsWith("/api/engines")) {
       return api.engines?.() ?? Response.json(mockEngines);
+    }
+    if (url.startsWith("/api/addresses")) {
+      const body = typeof init?.body === "string" ? init.body : undefined;
+      if (api.addresses) return api.addresses(method, url, body);
+      const answer = mockAddresses("", method, url, body);
+      return Response.json(answer.body, { status: answer.status });
     }
     if (url.startsWith("/api/geoip")) {
       return api.geoip?.(url) ?? Response.json(mockGeoip(url));

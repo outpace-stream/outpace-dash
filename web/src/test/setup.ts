@@ -4,6 +4,7 @@ import { afterEach, beforeAll } from "vitest";
 
 import { resetAddressMemory } from "@/lib/addresses";
 import { resetGeoip } from "@/lib/geoip";
+import { resetMockAddresses } from "@/mock/addresses";
 
 // Cold runs (a fresh transform cache, many files in parallel) can take longer than the default
 // 1000 ms for a `findBy` to see a lazily loaded page.
@@ -28,4 +29,5 @@ afterEach(() => {
   cleanup();
   resetGeoip();
   resetAddressMemory();
+  resetMockAddresses();
 });

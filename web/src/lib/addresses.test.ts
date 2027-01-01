@@ -4,6 +4,7 @@ import {
   listAddresses,
   parseCustomAddress,
   parseEngineNetwork,
+  parseSavedAddresses,
   rendererAddresses,
   sameNetwork,
 } from "@/lib/addresses";
@@ -57,6 +58,25 @@ describe("listAddresses", () => {
     ]);
   });
 
+  it("puts saved addresses first, and their name wins over the other entry for the address", () => {
+    const { options, automatic } = listAddresses(
+      ENGINE,
+      parseEngineNetwork(SUMMARY),
+      [
+        { name: "Reverse proxy", url: "https://tv.example.com/outpace" },
+        { name: "Tailscale", url: "http://192.168.100.25:6878" },
+      ],
+      at("192.168.100.29"),
+    );
+    expect(options.slice(0, 3).map(({ label, base }) => [label, base])).toEqual([
+      ["Reverse proxy", "https://tv.example.com/outpace"],
+      ["Tailscale", "http://192.168.100.25:6878"],
+      ["Configured address", "http://192.168.1.19:6878"],
+    ]);
+    expect(options.filter((option) => option.base === automatic.base)).toHaveLength(1);
+    expect(automatic.label).toBe("Tailscale");
+  });
+
   it("hides the public IP behind a proxy and for a loopback engine", () => {
     const proxied = {
       ...SUMMARY,
@@ -80,6 +100,15 @@ describe("listAddresses", () => {
     expect(kinds("192.168.1.22")).toEqual(["configured", "adapter", "dashboard"]);
     expect(kinds("localhost")).toEqual(["configured", "adapter"]);
   });
+});
+
+it("skips malformed saved addresses", () => {
+  const good = { engine: "home", name: "VPN", url: "http://100.64.0.10:6878" };
+  const bad = { ...good, url: "javascript:alert(1)" };
+  expect(parseSavedAddresses({ addresses: [good, { url: "http://a" }, bad, null] })).toEqual([
+    good,
+  ]);
+  expect(parseSavedAddresses(null)).toEqual([]);
 });
 
 describe("parseEngineNetwork", () => {

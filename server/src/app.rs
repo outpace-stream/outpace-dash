@@ -1,5 +1,5 @@
 //! HTTP routes: `/healthz`, `/api/engines`, the merged event feed `/api/events`, the play history
-//! `/api/history`, peer countries `/api/geoip`, the engine proxy under `/e/`, and the single-page
+//! `/api/history`, saved link addresses `/api/addresses`, peer countries `/api/geoip`, the engine proxy under `/e/`, and the single-page
 //! app with an `index.html` fallback. The `Host` guard wraps all of them.
 
 use std::sync::Arc;
@@ -11,6 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get};
 
 use crate::VERSION;
+use crate::addresses::{self, Addresses};
 use crate::assets::{Asset, AssetSource};
 use crate::engines::{self, EnginesApi};
 use crate::events::{self, Hub};
@@ -36,6 +37,7 @@ pub struct Services {
     pub proxy: Arc<Proxy>,
     pub events: Arc<Hub>,
     pub history: Arc<History>,
+    pub addresses: Arc<Addresses>,
     pub geoip: Arc<GeoIp>,
     pub host_guard: Arc<HostGuard>,
 }
@@ -48,10 +50,13 @@ pub fn router(services: Services) -> Router {
         proxy,
         events: hub,
         history: play_history,
+        addresses: link_addresses,
         geoip: countries,
         host_guard,
     } = services;
     let history_for_delete = play_history.clone();
+    let addresses_for_save = link_addresses.clone();
+    let addresses_for_remove = link_addresses.clone();
     let router = Router::new()
         .route("/healthz", get(healthz))
         .route("/api/engines", get(move || engines::list(api.clone())))
@@ -62,6 +67,14 @@ pub fn router(services: Services) -> Router {
                     history::handle_delete(history_for_delete.clone(), headers, uri)
                 },
             )),
+        )
+        .route(
+            "/api/addresses",
+            get(move || addresses::handle(link_addresses.clone()))
+                .post(move |request| addresses::handle_save(addresses_for_save.clone(), request))
+                .delete(move |headers: axum::http::HeaderMap, uri: Uri| {
+                    addresses::handle_remove(addresses_for_remove.clone(), headers, uri)
+                }),
         )
         .route(
             "/api/geoip",
@@ -194,8 +207,9 @@ pub(crate) mod tests {
             assets: Arc::new(assets),
             engines: Arc::new(EnginesApi::new(config.clone(), &tls)),
             proxy: Proxy::new(config.clone(), &tls, proxy::Settings::default()),
-            events: Hub::new(config, &tls, events::Settings::default()),
+            events: Hub::new(config.clone(), &tls, events::Settings::default()),
             history: crate::history::History::unavailable("test".to_owned()),
+            addresses: Addresses::new(config, Err("test".to_owned())),
             geoip: crate::geoip::GeoIp::unavailable("test".to_owned()),
             host_guard: HostGuard::from_env(None, None).unwrap(),
         }

@@ -76,7 +76,7 @@ function Option({ address, reach, label }: { address: Address; reach?: Reach; la
   return (
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="flex items-baseline justify-between gap-3">
-        <span>{label ?? address.label}</span>
+        <span className="min-w-0 break-words">{label ?? address.label}</span>
         {reach ? (
           <span
             className={cn(
@@ -95,7 +95,7 @@ function Option({ address, reach, label }: { address: Address; reach?: Reach; la
   );
 }
 
-function MenuBody({ addresses, onCustom }: { addresses: Addresses; onCustom: () => void }) {
+function MenuBody({ addresses, onEdit }: { addresses: Addresses; onEdit: () => void }) {
   const reach = useReach(addresses.options);
   const { options, automatic, selected, isAutomatic, choose } = addresses;
   return (
@@ -115,14 +115,14 @@ function MenuBody({ addresses, onCustom }: { addresses: Addresses; onCustom: () 
         ))}
       </DropdownMenuRadioGroup>
       <DropdownMenuSeparator />
-      <DropdownMenuItem inset onSelect={onCustom}>
-        Custom addresses…
+      <DropdownMenuItem inset onSelect={onEdit}>
+        Add or remove addresses…
       </DropdownMenuItem>
     </>
   );
 }
 
-function CustomDialog({
+function SavedDialog({
   addresses,
   open,
   onClose,
@@ -131,48 +131,70 @@ function CustomDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const inputId = useId();
-  const [error, setError] = useState(false);
+  const nameId = useId();
+  const urlId = useId();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { saved, unavailable } = addresses;
+
+  const close = () => {
+    setError(null);
+    onClose();
+  };
+  const run = async (change: Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await change;
+      return true;
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next) return;
-        setError(false);
-        onClose();
-      }}
-    >
+    <Dialog open={open} onOpenChange={(next) => !next && close()}>
       <DialogContent>
         <form
           className="grid min-w-0 gap-4"
-          onSubmit={(event) => {
+          onSubmit={async (event) => {
             event.preventDefault();
             // React bubbles this through portals to a form around the button.
             event.stopPropagation();
-            const raw = String(new FormData(event.currentTarget).get("address"));
-            if (!addresses.addCustom(raw)) return setError(true);
-            setError(false);
-            onClose();
+            const form = new FormData(event.currentTarget);
+            if (await run(addresses.save(String(form.get("name")), String(form.get("address"))))) {
+              close();
+            }
           }}
         >
           <DialogHeader>
-            <DialogTitle>Custom addresses</DialogTitle>
+            <DialogTitle>Saved addresses</DialogTitle>
             <DialogDescription>
-              Where your players reach this engine: a VPN, NAT or reverse proxy address. Saved in
-              this browser.
+              Where players reach this engine: a VPN, NAT or reverse proxy address. Saved on the
+              dashboard for everyone who uses it. Add an address again to rename it.
             </DialogDescription>
           </DialogHeader>
-          {addresses.custom.length ? (
-            <ul aria-label="Saved addresses" className="grid min-w-0 gap-1">
-              {addresses.custom.map((base) => (
-                <li key={base} className="flex min-w-0 items-center justify-between gap-2">
-                  <span className="min-w-0 break-all font-mono text-xs">{base}</span>
+          {saved.length ? (
+            <ul
+              aria-label="Saved addresses"
+              className="grid max-h-[40vh] min-w-0 gap-2 overflow-y-auto"
+            >
+              {saved.map(({ name, url }) => (
+                <li key={url} className="flex min-w-0 items-center justify-between gap-2">
+                  <span className="flex min-w-0 flex-col">
+                    <span className="break-words text-sm">{name}</span>
+                    <span className="break-all font-mono text-xs text-muted-foreground">{url}</span>
+                  </span>
                   <Button
                     type="button"
                     size="sm"
                     variant="ghost"
-                    aria-label={`Remove ${base}`}
-                    onClick={() => addresses.removeCustom(base)}
+                    aria-label={`Remove ${name}: ${url}`}
+                    disabled={busy}
+                    onClick={() => void run(addresses.remove(url))}
                   >
                     <Trash2 aria-hidden />
                   </Button>
@@ -180,29 +202,45 @@ function CustomDialog({
               ))}
             </ul>
           ) : null}
-          <label htmlFor={inputId} className="grid min-w-0 gap-1 text-sm">
-            New address
-            <Input
-              id={inputId}
-              name="address"
-              autoComplete="off"
-              spellCheck={false}
-              inputMode="url"
-              placeholder="http://100.64.0.10:6878"
-              aria-invalid={error || undefined}
-            />
-          </label>
+          {unavailable ? (
+            <p className="text-sm text-warning">
+              {unavailable}. Turn on persistence, or list addresses in the config file.
+            </p>
+          ) : (
+            <>
+              <label htmlFor={nameId} className="grid min-w-0 gap-1 text-sm">
+                Name
+                <Input
+                  id={nameId}
+                  name="name"
+                  autoComplete="off"
+                  maxLength={100}
+                  placeholder="Tailscale"
+                />
+              </label>
+              <label htmlFor={urlId} className="grid min-w-0 gap-1 text-sm">
+                Address
+                <Input
+                  id={urlId}
+                  name="address"
+                  autoComplete="off"
+                  spellCheck={false}
+                  inputMode="url"
+                  placeholder="http://100.64.0.10:6878"
+                />
+              </label>
+            </>
+          )}
           {error ? (
-            <p role="alert" className="text-sm text-destructive">
-              Enter an http:// or https:// URL with no password, query or fragment. Up to 8 are
-              saved.
+            <p role="alert" className="break-words text-sm text-destructive">
+              {error}
             </p>
           ) : null}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
+            <Button type="button" variant="outline" onClick={close}>
+              {unavailable ? "Close" : "Cancel"}
             </Button>
-            <Button>Add and use</Button>
+            {unavailable ? null : <Button disabled={busy}>Save and use</Button>}
           </DialogFooter>
         </form>
       </DialogContent>
@@ -249,10 +287,10 @@ export function AddressMenu({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-80 max-w-[calc(100vw-1rem)]">
-          <MenuBody addresses={addresses} onCustom={() => setEditing(true)} />
+          <MenuBody addresses={addresses} onEdit={() => setEditing(true)} />
         </DropdownMenuContent>
       </DropdownMenu>
-      <CustomDialog addresses={addresses} open={editing} onClose={() => setEditing(false)} />
+      <SavedDialog addresses={addresses} open={editing} onClose={() => setEditing(false)} />
     </span>
   );
 }
