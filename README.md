@@ -515,9 +515,11 @@ hidden for 5 seconds gives up its share and takes it back when shown; when every
 there is no feed at all. Browsers without `BroadcastChannel` get one feed per visible tab. Tabs
 of different dashboard builds use differently versioned channels and do not share a feed.
 
-Because the leader reopens `/api/events` whenever the union of the tabs' streams changes, and a
-tab that joins gets the last snapshots replayed, `feed_hello` and each engine's `snapshot` can
-arrive more than once. Both are idempotent: they describe the whole current state, so a consumer
+Changing the requested streams keeps the same leader and engine link states. The leader waits
+250 ms for changes to settle and reopens `/api/events` only if the resulting stream query differs.
+A new connection starts with fresh snapshots, and a tab that joins gets the last snapshots
+replayed. As a result, `feed_hello` and each engine's `snapshot` can arrive more than once.
+Both are idempotent: they describe the whole current state, so a consumer
 replaces its state with them instead of adding to it (the app drops a snapshot identical to the
 last one it delivered for that engine). `EventSource` only delivers named events it listens for,
 so the leader relays the types the app knows plus any other type a tab subscribes to by name; a

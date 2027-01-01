@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { type EngineApiError, engineUrl, getEngineJson, killStream } from "@/lib/engine-api";
 import type { Engine } from "@/lib/engines";
-import { type FeedMessage, useEventFeed } from "@/lib/event-feed";
+import { type FeedMessage, useEventFeedState, useEventFeedStreams } from "@/lib/event-feed";
 import {
   detailKeys,
   engineStreams,
@@ -123,10 +123,7 @@ export interface Monitor {
  */
 function useFeedData(engines: Engine[]) {
   const client = useQueryClient();
-  // A holder of its own with no streams: when the detail list below changes, its holder is
-  // released and retained again, and this one keeps the connection open in between.
-  const feed = useEventFeed();
-  const state = feed;
+  const feed = useEventFeedState();
   const seen = useRef({ engines: new Map<string, number>(), streams: new Map<string, number>() });
   const [now, setNow] = useState(() => Date.now());
   const ids = engines.map((engine) => engine.id).join(",");
@@ -245,7 +242,7 @@ function useFeedData(engines: Engine[]) {
   // Silence ends liveness even without a message saying so: re-check once a second while an
   // engine in scope is followed through the feed (no timer when every engine is polled).
   const following = engines.some((engine) =>
-    engineStreams(state.connection, state.engines[engine.id]),
+    engineStreams(feed.connection, feed.engines[engine.id]),
   );
   useEffect(() => {
     if (!following) return;
@@ -253,7 +250,7 @@ function useFeedData(engines: Engine[]) {
     return () => clearInterval(timer);
   }, [following]);
 
-  const linked = (engineId: string) => engineStreams(state.connection, state.engines[engineId]);
+  const linked = (engineId: string) => engineStreams(feed.connection, feed.engines[engineId]);
   const fresh = (at: number | undefined) => at !== undefined && now - at < LIVE_TIMEOUT_MS;
   // The feed drops a snapshot identical to the last one before it reaches the listener above, so
   // an idle engine's freshness comes from the feed's own arrival time. The listener's stamp
@@ -261,7 +258,7 @@ function useFeedData(engines: Engine[]) {
   const engineFresh = (engineId: string) => {
     const written = seen.current.engines.get(engineId);
     if (written === undefined) return false;
-    return fresh(Math.max(written, state.lastSnapshotAt(engineId) ?? 0));
+    return fresh(Math.max(written, feed.lastSnapshotAt(engineId) ?? 0));
   };
   return {
     /** The server follows the engine's `/events`: its streams can be asked for detail. */
@@ -364,13 +361,13 @@ export function useMonitor(engines: Engine[], selected: string | null): Monitor 
     : (entries[0]?.entry.key ?? null);
 
   // Detail for the rows of engines the server follows (bounded, see `detailKeys`).
-  useEventFeed({
-    streams: detailKeys(
+  useEventFeedStreams(
+    detailKeys(
       entries.map(({ entry }) => entry),
       selectedKey,
       live.linked,
     ),
-  });
+  );
   const streamLive = entries.map(({ entry }) => live.streamLive(entry.engineId, entry.key));
 
   const statuses = useQueries({
