@@ -831,7 +831,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   stay off. Add a public HTTP(S) subscription or upload M3U, W3U, CSV or plain text
   (1 MiB including the JSON wrapper). The engine stores subscription URLs, including any
   query tokens. Anyone with dashboard access can manage them. Select a list to rename,
-  refresh or remove it. Filter channels by name and exact group, then choose Watch.
+  refresh or remove it. Filter channels by name as you type and by group, then choose Watch.
   Download M3U exports the filtered selection with playback URLs using the engine’s
   `public_url`, or this dashboard’s proxy if unset. With `public_url`, Copy M3U URL
   also gives IPTV clients the engine’s live export address. Keep the chosen host reachable

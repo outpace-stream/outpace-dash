@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, TriangleAlert } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
-
 import { CountryFlag, CountryProvider, GeoAttribution } from "@/components/CountryFlag";
+import { NativeSelect } from "@/components/ui/native-select";
 import { formatBytes, formatCount, formatMs, formatRate, NONE } from "@/lib/format";
 import { LIST_INTERVAL_MS, peersKey, SELECTED_INTERVAL_MS, type StreamRow } from "@/lib/monitor";
 import {
@@ -352,14 +352,14 @@ function SortSelect({ sort, onChange }: { sort: PeerSort; onChange: (sort: PeerS
       <label htmlFor={id} className="text-muted-foreground">
         Sort by
       </label>
-      <select
+      <NativeSelect
         id={id}
         value={`${sort.key}:${sort.direction}`}
         onChange={(event) => {
           const [key, direction] = event.target.value.split(":");
           onChange({ key: key as SortKey, direction: direction === "asc" ? "asc" : "desc" });
         }}
-        className="h-8 min-w-0 rounded-md border bg-background px-2 text-xs"
+        size="sm"
       >
         {SORT_OPTIONS.flatMap((option) => [
           <option key={`${option.key}:desc`} value={`${option.key}:desc`}>
@@ -369,7 +369,7 @@ function SortSelect({ sort, onChange }: { sort: PeerSort; onChange: (sort: PeerS
             {option.label}, low to high
           </option>,
         ])}
-      </select>
+      </NativeSelect>
     </div>
   );
 }

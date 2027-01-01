@@ -2,10 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Search } from "lucide-react";
 import { type ReactNode, useContext, useId, useMemo, useState } from "react";
-
 import { StatusDot } from "@/components/shell/StatusDot";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import {
   type EngineRequestError,
   engineRequest,
@@ -212,17 +212,17 @@ function GroupSelect({
       <label htmlFor={id} className="shrink-0 text-sm text-muted-foreground">
         Group
       </label>
-      <select
+      <NativeSelect
         id={id}
         value={current}
         onChange={(event) => onSelect(event.target.value)}
-        className="h-9 min-w-0 flex-1 rounded-md border border-input bg-panel2 px-2 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+        className="flex-1"
       >
         {engineItems.length > 0 ? (
           <optgroup label={engineLabel}>{engineItems.map(option)}</optgroup>
         ) : null}
         <optgroup label="Dashboard">{option(dashboardItem)}</optgroup>
-      </select>
+      </NativeSelect>
     </div>
   );
 }

@@ -58,8 +58,11 @@ export function mockApi(): Plugin {
       return;
     }
     const method = req.method ?? "GET";
-    // Property writes read their JSON body; nothing else here needs one.
-    if ((method === "PATCH" || method === "POST") && /^\/e\/[^/]+\/properties/.test(path)) {
+    // Property and list writes read their JSON body; nothing else here needs one.
+    if (
+      (method === "PATCH" || method === "POST") &&
+      /^\/e\/[^/]+\/(?:properties|lists)/.test(path)
+    ) {
       let body = "";
       req.on("data", (chunk) => {
         body += String(chunk);

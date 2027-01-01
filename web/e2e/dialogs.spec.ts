@@ -41,6 +41,52 @@ for (const viewport of viewports) {
   test.describe(`dialogs ${viewport.name} ${viewport.width}px`, () => {
     test.use({ viewport: { width: viewport.width, height: viewport.height } });
 
+    test("the list rename and remove dialogs fit", async ({ page }) => {
+      const list = {
+        id: "0123456789abcdef",
+        name: `Synthetic ${"x".repeat(118)}`,
+        channels: 0,
+        unsupported: 3,
+        remote: true,
+        failed: false,
+      };
+      await page.route("**/e/home/lists", (route) => route.fulfill({ json: [list] }));
+      await page.goto("/lists?engine=home");
+      await page.getByLabel("Channel list").selectOption(list.id);
+      for (const [button, role] of [
+        ["Rename", "dialog"],
+        ["Remove", "alertdialog"],
+      ] as const) {
+        await page.getByRole("button", { name: button, exact: true }).click();
+        const dialog = page.getByRole(role);
+        await expect(dialog).toBeVisible();
+        await expectDialogFits(page);
+        await dialog.getByRole("button", { name: "Cancel" }).click();
+        await expect(dialog).toBeHidden();
+        // The button that opened it takes the focus back.
+        await expect(page.getByRole("button", { name: button, exact: true })).toBeFocused();
+      }
+
+      // After a rename, too; after a removal the button is gone, so the selector takes it.
+      await page.route(`**/e/home/lists/${list.id}`, async (route) => {
+        if (route.request().method() === "DELETE") {
+          await page.route("**/e/home/lists", (all) => all.fulfill({ json: [] }));
+          return route.fulfill({ status: 204 });
+        }
+        list.name = route.request().postDataJSON().name;
+        return route.fulfill({ json: list });
+      });
+      await page.getByRole("button", { name: "Rename", exact: true }).click();
+      await page.getByRole("dialog").getByLabel("List name").fill("Synthetic renamed");
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("dialog")).toBeHidden();
+      await expect(page.getByRole("button", { name: "Rename", exact: true })).toBeFocused();
+      await page.getByRole("button", { name: "Remove", exact: true }).click();
+      await page.getByRole("button", { name: "Remove list" }).click();
+      await expect(page.getByRole("alertdialog")).toBeHidden();
+      await expect(page.getByLabel("Channel list")).toBeFocused();
+    });
+
     test("the kill dialog wraps and clamps a long stream title", async ({ page }) => {
       const streams = [
         {
