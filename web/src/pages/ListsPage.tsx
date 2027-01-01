@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Download, Link, Play, Plus, RefreshCw, Search } from "lucide-react";
+import { Download, Play, Plus, RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CopyButton } from "@/components/player/CopyButton";
 import { usePlayer } from "@/components/player/PlayerProvider";
 import {
   AlertDialog,
@@ -518,15 +519,7 @@ function Library({ engine }: { engine: Engine }) {
               <Download />
               Download M3U
             </Button>
-            {link && (
-              <Button
-                variant="outline"
-                onClick={() => void run(() => navigator.clipboard.writeText(link))}
-              >
-                <Link />
-                Copy M3U URL
-              </Button>
-            )}
+            {link && <CopyButton text={link} label="Copy M3U URL" size="default" />}
           </div>
           {result.isPending ? (
             <p>Loading channels…</p>
