@@ -58,7 +58,7 @@ async function expectDocumentDoesNotScroll(page: Page) {
   expect(scrollHeight).toBeLessThanOrEqual(height);
 }
 
-/** Pages on the shared layout: see "The page is the surface" in AGENTS.md. */
+/** Pages on the shared layout: see "Headed sections are panels" in AGENTS.md. */
 const surfaceRoutes = [
   "/play",
   "/search",
@@ -71,8 +71,8 @@ const surfaceRoutes = [
 ];
 
 /**
- * Boxes in the page's content. Only controls, warnings, errors and media may have a border on every side
- * or a fill; everything else is structured with headings, spacing and hairlines.
+ * Boxes that break the layout rule. Only panels, controls, warnings, errors and media may have a
+ * border on every side or a fill, and a panel never holds another panel.
  */
 function boxes(page: Page) {
   return page.evaluate(() =>
@@ -84,6 +84,9 @@ function boxes(page: Page) {
           )
         ) {
           return false;
+        }
+        if (element.matches("[data-panel]")) {
+          return element.parentElement?.closest("[data-panel]") != null;
         }
         const style = getComputedStyle(element);
         const framed = ["Top", "Right", "Bottom", "Left"].every(
@@ -102,7 +105,7 @@ function boxes(page: Page) {
 for (const viewport of viewports) {
   test.describe(`${viewport.name} ${viewport.width}px`, () => {
     for (const route of surfaceRoutes) {
-      test(`content sits on the page without boxes on ${route}`, async ({ page }) => {
+      test(`content has one level of panels on ${route}`, async ({ page }) => {
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
         await page.goto(`${route}${route.includes("?") ? "&" : "?"}engine=home`);
         await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
@@ -118,6 +121,7 @@ for (const viewport of viewports) {
             .or(page.locator("#main").getByRole("button", { name: "Watch", exact: true }).first())
             .first(),
         ).toBeVisible();
+        await expect(page.locator("#main [data-panel]")).not.toHaveCount(0);
         expect(await boxes(page)).toEqual([]);
       });
     }
@@ -1065,7 +1069,6 @@ test("phone list import and downloaded playlist use the selected engine", async 
   await expect(page.getByRole("button", { name: "Watch", exact: true })).toBeEnabled();
   await expectNoHorizontalOverflow(page);
   const event = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export M3U" }).click();
   await page.getByText("Download M3U").click();
   const stream = await (await event).createReadStream();
   let text = "";
@@ -1073,7 +1076,7 @@ test("phone list import and downloaded playlist use the selected engine", async 
   expect(text).toContain(`${new URL(page.url()).origin}/e/nas/streams/ace/${cid}`);
 });
 
-test("the address dialog opens from the export menu and leaves it open", async ({
+test("the address menu and dialog open from the copy button", async ({
   page,
   context,
   baseURL,
@@ -1083,7 +1086,6 @@ test("the address dialog opens from the export menu and leaves it open", async (
   ]);
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto("/lists?engine=home");
-  await page.getByRole("button", { name: "Export M3U" }).click();
   await page.getByRole("button", { name: "Choose address" }).click();
   await expectNoHorizontalOverflow(page);
   await page.getByRole("menuitem", { name: /Add or remove addresses/ }).click();

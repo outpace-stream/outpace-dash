@@ -160,6 +160,8 @@ function pendingText(pending: PendingChange): string {
 function RowDetail({ row, id }: { row: SettingRow; id: string }) {
   const planned = plannedText(row);
   const effective = row.effectiveLayer;
+  // One layer only repeats the value and source the row already shows.
+  const layered = row.layers.length > 1;
   return (
     <div id={id} className="flex min-w-0 flex-col gap-2 pt-2 pb-1 pl-[1.125rem] text-xs">
       {row.doc ? <p className="text-sm text-muted-foreground">{row.doc}</p> : null}
@@ -206,17 +208,19 @@ function RowDetail({ row, id }: { row: SettingRow; id: string }) {
           </DetailItem>
         ) : null}
       </dl>
-      {row.layers.length > 0 ? (
+      {layered ? (
         <div className="min-w-0">
-          <p className="mb-1 text-muted-foreground">Layers, lowest to highest</p>
-          <ol className="flex min-w-0 flex-col gap-0.5" aria-label={`Layers of ${row.id}`}>
+          <p className="mb-1 text-muted-foreground">
+            Set in more than one place; the last one wins
+          </p>
+          <ol className="flex min-w-0 flex-col gap-1" aria-label={`Layers of ${row.id}`}>
             {row.layers.map((layer, index) => (
               <li
                 key={layer.source.raw}
                 data-effective={index === effective || undefined}
                 className={cn(
-                  "grid min-w-0 grid-cols-[3.5rem_minmax(0,1fr)] items-baseline gap-x-3 rounded px-1 py-0.5",
-                  index === effective && "bg-muted",
+                  "grid min-w-0 grid-cols-[6rem_minmax(0,1fr)] gap-x-3",
+                  index !== effective && "text-muted-foreground",
                 )}
               >
                 <span className="text-muted-foreground" title={sourceLabel(layer.source).title}>
@@ -230,9 +234,7 @@ function RowDetail({ row, id }: { row: SettingRow; id: string }) {
                   {layer.source.env ? (
                     <span className="text-muted-foreground"> from {layer.source.env}</span>
                   ) : null}
-                  {index === effective && index > 0 ? (
-                    <span className="sr-only"> (in effect)</span>
-                  ) : null}
+                  {index === effective ? <span className="font-medium">, in use</span> : null}
                 </span>
               </li>
             ))}

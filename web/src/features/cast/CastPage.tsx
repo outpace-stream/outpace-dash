@@ -251,7 +251,7 @@ function EngineCast({ engineId }: { engineId: string }) {
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-9">
+    <div className="flex min-w-0 flex-col gap-5">
       {available && data && data.targets.length > 0 ? (
         <CastForm engineId={engineId} targets={data.targets} />
       ) : null}

@@ -75,6 +75,15 @@ describe("Settings", () => {
     expect(items.map((item) => item.firstChild?.textContent)).toEqual(["default", "file", "env"]);
     expect(items[1]).toHaveTextContent("(line 7)");
     expect(items[2]).toHaveAttribute("data-effective", "true");
+    expect(items[2]).toHaveTextContent("in use");
+  });
+
+  it("lists layers only when more than one place sets the value", async () => {
+    stubApi();
+    renderApp("/settings?engine=home");
+    fireEvent.click(await screen.findByRole("button", { name: "stream.prebuffer.max_bytes" }));
+    expect(row("stream.prebuffer.max_bytes")).toHaveTextContent("Default128.0 MiB");
+    expect(screen.queryByRole("list", { name: /^Layers of/ })).toBeNull();
   });
 
   it("spells out how a change applies and the planned class in the expanded row", async () => {

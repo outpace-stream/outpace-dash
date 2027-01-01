@@ -386,7 +386,7 @@ function EngineSettings({
           {filtering ? "No setting matches the filter." : "This engine reports no settings."}
         </SectionText>
       ) : (
-        <div className="flex min-w-0 flex-col gap-9">
+        <div className="flex min-w-0 flex-col gap-5">
           {visible.map((group) => (
             <GroupSection key={group.id} group={group} />
           ))}

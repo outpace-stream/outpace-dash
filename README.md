@@ -700,7 +700,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
     delay and reason; Start (or Restart after an error) and Stop, with a confirmation step for Stop.
   - **Engine** (`/engine`): one page for the engine and its network. The line at the top shows
     health, uptime, sessions against the admission limit, viewers, inbound peers accepted since
-    start and cached DHT nodes. Below, in two columns on a wide screen: the engine (version,
+    start and cached DHT nodes. Below, in panels, in two columns on a wide screen: the engine (version,
     platform, build, running streams, networks), listen addresses (with copy buttons), network
     policy (peer mode, allowlist size, outbound proxy mode and path, provider networks), memory
     counters, inbound reachability, port mapping state, DHT health and, for engines with direct
@@ -739,7 +739,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   restart** (it stays pending until the next start). Expanding a row shows its
   description, default, variable, type, how a change applies, the registry's **planned** class
   (`live`, `reload` or `restart`, how later engine versions will apply it), and the value each
-  layer sets, with the one in effect highlighted. Engines that predate `meta.applies` say nothing
+  layer sets when there is more than one, with the one in use marked. Engines that predate `meta.applies` say nothing
   about that on the row, only in a notice and the planned class in the expanded row. The config file path and revision are
   shown above the list. Engines without `/properties` (404, older releases) show their
   `GET /engine` configuration summary in the same rows instead, read-only.
@@ -846,9 +846,9 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   (1 MiB including the JSON wrapper). The engine stores subscription URLs, including any
   query tokens. Anyone with dashboard access can manage them. Pick a list beside the channels
   (from a menu above them on narrower screens); the menu next to its name refreshes, renames or
-  removes it. Filter channels by name as you type and by group, then choose Watch. **Export M3U**
-  holds both exports: Download M3U saves the filtered selection, and Copy M3U URL gives IPTV
-  clients the live export. Both use the [address](#link-addresses) picked from the copy button's
+  removes it. Filter channels by name as you type and by group, then choose Watch. On a wide
+  screen the channels flow into two or three columns. **Download M3U** saves the filtered
+  selection, and **Copy M3U URL** gives IPTV clients the live export. Both use the [address](#link-addresses) picked from the copy button's
   arrow, for the export itself and for every link in it (the engine's `base_url` parameter). Pick
   one those clients can reach.
 - **Search** (`/search`): stream names from the AceStream search service, through the selected

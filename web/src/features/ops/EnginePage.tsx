@@ -252,15 +252,15 @@ function EngineDetails({ engineId }: { engineId: string }) {
       ) : (
         <RequestError error={summary.error} />
       )}
-      <div className="grid min-w-0 grid-cols-1 gap-x-12 gap-y-9 lg:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-9">
+      <div className="grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-5">
           <IdentitySection summary={data} fallbackVersion={fallbackVersion} />
           {ready ? <ListenSection summary={data} /> : null}
           {/* An unreachable engine fails every request; the summary's error says so once. */}
           {errorKind === "unreachable" ? null : <PolicySection engineId={engineId} />}
           {data?.memory ? <MemorySection memory={data.memory} /> : null}
         </div>
-        <div className="flex min-w-0 flex-col gap-9">
+        <div className="flex min-w-0 flex-col gap-5">
           {ready ? (
             <>
               <InboundSection
@@ -298,7 +298,7 @@ export function EngineView() {
   return (
     <EngineGroups>
       {(engineId) => (
-        <div className="flex min-w-0 flex-col gap-9">
+        <div className="flex min-w-0 flex-col gap-5">
           <EngineDetails engineId={engineId} />
         </div>
       )}

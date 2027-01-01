@@ -17,8 +17,8 @@ export function PageHeader({ path, children }: { path: SectionPath; children?: R
 }
 
 /**
- * A section page. The page itself is the surface: content sits directly on it, and headings,
- * spacing and hairlines give it structure (see "UI Rules" in AGENTS.md).
+ * A section page. Headed sections are panels; the title, filters, forms and side lists sit
+ * directly on the page (see "UI Rules" in AGENTS.md).
  */
 export function Page({
   path,
@@ -30,14 +30,17 @@ export function Page({
   children: ReactNode;
 }) {
   return (
-    <div className="flex w-full min-w-0 max-w-7xl flex-col gap-5">
+    <div className="flex w-full min-w-0 flex-col gap-5">
       <PageHeader path={path}>{actions}</PageHeader>
-      <div className="flex min-w-0 flex-col gap-9">{children}</div>
+      <div className="flex min-w-0 flex-col gap-5">{children}</div>
     </div>
   );
 }
 
-/** A headed part of a page: title, count, actions and a hairline, then the content. */
+/** The one box of the layout. Mark it with `data-panel`, and never put a panel in a panel. */
+export const panelClass = "min-w-0 rounded-xl border bg-card px-4 sm:px-5";
+
+/** A headed panel: title, count, actions and a hairline, then the content, split by hairlines. */
 export function Section({
   title,
   count,
@@ -62,7 +65,12 @@ export function Section({
   children: ReactNode;
 }) {
   return (
-    <section aria-label={label ?? title} data-testid={testId} className={cn("min-w-0", className)}>
+    <section
+      data-panel
+      aria-label={label ?? title}
+      data-testid={testId}
+      className={cn(panelClass, "pt-2 pb-3", className)}
+    >
       <div className="flex min-h-10 min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b pb-2">
         <div className="min-w-0 flex-1 basis-24">
           <div className="flex min-w-0 items-baseline gap-2">
