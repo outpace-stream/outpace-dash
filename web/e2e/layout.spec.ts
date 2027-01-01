@@ -988,9 +988,11 @@ test("phone list import and downloaded playlist use the selected engine", async 
   await page.route("**/e/nas/**channels", (route) =>
     route.fulfill({ json: [{ name: "A", network: "ace", id: cid, group: "B" }] }),
   );
-  await page.route("**/e/nas/**playlist.m3u", (route) =>
-    route.fulfill({ body: `#EXTM3U\n#EXTINF:-1,A\nhttp://internal:6878/streams/ace/${cid}\n` }),
-  );
+  // As the engine does: links start with the address the dashboard asks for.
+  await page.route("**/e/nas/**playlist.m3u*", (route) => {
+    const base = new URL(route.request().url()).searchParams.get("base_url");
+    return route.fulfill({ body: `#EXTM3U\n#EXTINF:-1,A\n${base}/streams/ace/${cid}\n` });
+  });
   await page.goto("/lists?engine=nas");
   await page.getByText("Add list", { exact: true }).click();
   await expectNoHorizontalOverflow(page);

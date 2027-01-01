@@ -14,8 +14,8 @@ import {
  *
  * - `GET /cast/targets[?refresh=1]`: renderers found by SSDP, cached by the engine for 60 s.
  * - `POST /cast/targets/{target}/play` with `{"network","id"}`: the engine starts the stream
- *   and hands the renderer its own `/cast/s/{token}.ts` URL. The dashboard never sends a URL, so
- *   a renderer never sees the dashboard's proxy.
+ *   and hands the renderer its own `/cast/s/{token}.ts` URL, on the address that routes to the
+ *   renderer or under `"base_url"` when the viewer picked one.
  * - `POST /cast/targets/{target}/stop` (204) and `GET /cast/targets/{target}/status`.
  *
  * With casting off the routes are not mounted, and an engine that predates casting has none:
@@ -136,6 +136,7 @@ const CAST_ERROR_TEXT: Record<string, string> = {
   unknown_network:
     "This engine does not have that network on. TVBus needs tvbus.enabled and an engine restart.",
   invalid_id: "The engine cannot cast this stream id.",
+  invalid_base_url: "The engine refused the address for the TV.",
   cross_origin: "The engine refused the request as cross-origin.",
   unknown_target: "The engine no longer knows this renderer. Refresh the list.",
   no_peers: "No peers were found for this stream.",
@@ -272,17 +273,19 @@ export interface CastRequest {
   targetId: string;
   network: string;
   id: string;
+  /** Where the renderer fetches the stream from; null or absent leaves it to the engine. */
+  baseUrl?: string | null;
 }
 
-/** Tells a renderer to play a stream. Only `network` and `id` are sent, never a URL. */
+/** Tells a renderer to play a stream. */
 export function useCastPlay(engineId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ targetId, network, id }: CastRequest) =>
+    mutationFn: async ({ targetId, network, id, baseUrl }: CastRequest) =>
       parseStarted(
         await castRequest(engineId, targetPath(targetId, "play"), {
           method: "POST",
-          json: { network, id },
+          json: { network, id, ...(baseUrl ? { base_url: baseUrl } : {}) },
         }),
       ),
     onSettled: (_data, _error, request) =>

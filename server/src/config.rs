@@ -31,6 +31,8 @@ pub const MAX_FILE_BYTES: u64 = 256 * 1024;
 pub const MAX_ENGINES: usize = 64;
 const MAX_ID_LEN: usize = 63;
 const MAX_NAME_LEN: usize = 100;
+/// Most entries in one engine's `addresses`.
+const MAX_ADDRESSES: usize = 16;
 
 /// An engine credential. Accepted in the file for the future proxy, never serialized, and
 /// redacted in `Debug` output, so it cannot reach an API response or a log line.
@@ -159,12 +161,21 @@ pub struct Engine {
     pub url: EngineUrl,
     /// What a viewer's player or browser can reach, for Copy URL and Open in VLC.
     pub public_url: Option<EngineUrl>,
+    /// More addresses a viewer can pick for those links, such as a VPN or NAT address.
+    pub addresses: Vec<NamedAddress>,
     /// Accepted for future engine auth; unused today.
     pub token: Option<Token>,
     /// The browser loads this engine's HLS straight from `public_url` instead of through the
     /// proxy. Needs `public_url`, and the engine must list the dashboard's origin in
     /// `OUTPACE_MEDIA_CORS_ORIGINS`.
     pub direct_video: bool,
+}
+
+/// One entry of an engine's `addresses`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedAddress {
+    pub name: String,
+    pub url: EngineUrl,
 }
 
 /// Where the active engine list came from.
@@ -250,9 +261,18 @@ struct RawEngine {
     url: String,
     public_url: Option<String>,
     #[serde(default)]
+    addresses: Vec<RawAddress>,
+    #[serde(default)]
     direct_video: bool,
     // Any TOML type, checked by hand: serde's type-mismatch errors quote the value.
     token: Option<toml::Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawAddress {
+    name: String,
+    url: String,
 }
 
 /// Parses and validates a config file. Errors name the line and column but never quote the
@@ -302,21 +322,7 @@ fn validate_engine(raw: RawEngine) -> Result<Engine, String> {
     validate_id(&raw.id)?;
     let id = raw.id;
     let name = match raw.name {
-        Some(name) => {
-            let name = name.trim();
-            if name.is_empty() {
-                return Err(format!("engine '{id}': name is empty"));
-            }
-            if name.chars().count() > MAX_NAME_LEN {
-                return Err(format!(
-                    "engine '{id}': name is longer than {MAX_NAME_LEN} characters"
-                ));
-            }
-            if name.chars().any(char::is_control) {
-                return Err(format!("engine '{id}': name contains control characters"));
-            }
-            name.to_owned()
-        }
+        Some(name) => validate_name(&name).map_err(|err| format!("engine '{id}': name {err}"))?,
         None => id.clone(),
     };
     let url = EngineUrl::parse(&raw.url).map_err(|err| format!("engine '{id}': url {err}"))?;
@@ -325,6 +331,22 @@ fn validate_engine(raw: RawEngine) -> Result<Engine, String> {
         .map(|value| EngineUrl::parse(&value))
         .transpose()
         .map_err(|err| format!("engine '{id}': public_url {err}"))?;
+    if raw.addresses.len() > MAX_ADDRESSES {
+        return Err(format!(
+            "engine '{id}': more than {MAX_ADDRESSES} addresses"
+        ));
+    }
+    let addresses = raw
+        .addresses
+        .into_iter()
+        .map(|entry| {
+            Ok(NamedAddress {
+                name: validate_name(&entry.name).map_err(|err| format!("name {err}"))?,
+                url: EngineUrl::parse(&entry.url).map_err(|err| format!("url {err}"))?,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()
+        .map_err(|err| format!("engine '{id}': addresses: {err}"))?;
     if raw.direct_video && public_url.is_none() {
         return Err(format!(
             "engine '{id}': direct_video needs public_url, the address the browser loads video from"
@@ -343,9 +365,25 @@ fn validate_engine(raw: RawEngine) -> Result<Engine, String> {
         name,
         url,
         public_url,
+        addresses,
         token,
         direct_video: raw.direct_video,
     })
+}
+
+/// Trims a display name. The error completes "name ...".
+pub(crate) fn validate_name(name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("is empty".to_owned());
+    }
+    if name.chars().count() > MAX_NAME_LEN {
+        return Err(format!("is longer than {MAX_NAME_LEN} characters"));
+    }
+    if name.chars().any(char::is_control) {
+        return Err("contains control characters".to_owned());
+    }
+    Ok(name.to_owned())
 }
 
 fn validate_id(id: &str) -> Result<(), String> {
@@ -397,6 +435,7 @@ pub fn shortcut_engine(raw: &str) -> Result<Engine, String> {
         name: url.authority().to_owned(),
         url,
         public_url: None,
+        addresses: Vec::new(),
         token: None,
         direct_video: false,
     })
@@ -513,6 +552,41 @@ url = "https://engine.example.test/prefix"
             "id = \"a\"\nurl = \"http://x\"\npublic_url = \"http://y\"\ndirect_video = \"yes\"",
         ));
         assert!(err.contains("line 5") && err.contains("boolean"), "{err}");
+    }
+
+    #[test]
+    fn named_addresses_are_validated_like_the_other_urls() {
+        let file = |addresses: &str| {
+            engine_file(&format!(
+                "id = \"a\"\nurl = \"http://x\"\naddresses = {addresses}"
+            ))
+        };
+        let config = parse_file(&file(
+            r#"[{ name = " Tailscale ", url = "http://100.64.0.10:6878/" }]"#,
+        ))
+        .unwrap();
+        let addresses = &config.engine("a").unwrap().addresses;
+        assert_eq!(addresses.len(), 1);
+        assert_eq!(addresses[0].name, "Tailscale");
+        assert_eq!(addresses[0].url.as_str(), "http://100.64.0.10:6878");
+
+        let many = vec![r#"{ name = "n", url = "http://y" }"#; MAX_ADDRESSES + 1].join(", ");
+        for (value, expected) in [
+            (r#"[{ name = "", url = "http://y" }]"#, "name is empty"),
+            (
+                r#"[{ name = "n", url = "http://u:hunter2@y" }]"#,
+                "credentials",
+            ),
+            (r#"[{ name = "n", url = "y:1" }]"#, "url"),
+            (&format!("[{many}]"), "more than"),
+        ] {
+            let err = error_of(&file(value));
+            assert!(
+                err.contains("engine 'a'") && err.contains(expected),
+                "{err}"
+            );
+            assert!(!err.contains("hunter2"), "{err}");
+        }
     }
 
     #[test]

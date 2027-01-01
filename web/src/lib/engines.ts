@@ -13,6 +13,8 @@ export interface Engine {
   name: string;
   /** Engine URL as viewers reach it, for Copy URL / Open in VLC. */
   publicUrl: string | null;
+  /** More addresses viewers can pick, from `addresses` in the config file. */
+  addresses: { name: string; url: string }[];
   /**
    * The browser loads this engine's video straight from `publicUrl` instead of through the
    * dashboard proxy (`direct_video` in the config file; it requires `public_url`).
@@ -41,6 +43,14 @@ function optionalString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
+function parseAddresses(value: unknown): Engine["addresses"] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry: { name?: unknown; url?: unknown } | null) => {
+    const url = optionalString(entry?.url);
+    return url ? [{ name: optionalString(entry?.name) ?? url, url }] : [];
+  });
+}
+
 /**
  * Validates the `/api/engines` body. This is the single place to adapt when the server's shape
  * changes; unknown fields are ignored, and malformed entries and repeated ids are dropped.
@@ -65,6 +75,7 @@ export function parseEngines(body: unknown): EngineList {
       id: item.id,
       name: optionalString(item.name) ?? item.id,
       publicUrl: optionalString(item.public_url),
+      addresses: parseAddresses(item.addresses),
       directVideo: item.direct_video === true && optionalString(item.public_url) !== null,
       reachable: item.reachable === true,
       version: optionalString(item.version),

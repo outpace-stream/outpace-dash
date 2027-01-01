@@ -186,7 +186,11 @@ it("exports what the search box shows, even before the filter applies", async ()
   const download = await screen.findByRole("button", { name: "Download M3U" });
   fireEvent.change(screen.getByLabelText("Find channels"), { target: { value: " abc " } });
   fireEvent.click(download);
-  expect(requested("/e/home/playlist.m3u?q=abc")).toBe(true);
+  expect(
+    requested(
+      `/e/home/playlist.m3u?q=abc&base_url=${encodeURIComponent("http://192.168.1.10:6878")}`,
+    ),
+  ).toBe(true);
   expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 500");
 });
 
@@ -237,7 +241,9 @@ it("copies the M3U URL on plain HTTP, where the Clipboard API is missing", async
     renderApp("/lists?engine=home");
     fireEvent.click(await screen.findByRole("button", { name: "Copy M3U URL" }));
     expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
-    expect(copied).toMatch(/^http.*\/playlist\.m3u$/);
+    expect(copied).toBe(
+      `http://192.168.1.10:6878/playlist.m3u?base_url=${encodeURIComponent("http://192.168.1.10:6878")}`,
+    );
     expect(screen.queryByRole("alert")).toBeNull();
   } finally {
     Reflect.deleteProperty(document, "execCommand");

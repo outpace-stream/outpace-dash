@@ -116,7 +116,7 @@ impl EngineStatus {
 }
 
 /// The response body. Flat on purpose: the web app's parser (`web/src/lib/engines.ts`) reads
-/// `engines[].{id,name,public_url,direct_video,reachable,version}` and `config_error`; the rest is detail.
+/// `engines[].{id,name,public_url,addresses,direct_video,reachable,version}` and `config_error`; the rest is detail.
 #[derive(Serialize)]
 struct EnginesResponse<'a> {
     engines: Vec<EngineView<'a>>,
@@ -140,10 +140,18 @@ struct EngineView<'a> {
     id: &'a str,
     name: &'a str,
     public_url: Option<&'a str>,
+    /// More addresses a viewer can pick, in config order.
+    addresses: Vec<AddressView<'a>>,
     /// The browser loads HLS from `public_url` directly instead of through the proxy.
     direct_video: bool,
     #[serde(flatten)]
     status: EngineStatus,
+}
+
+#[derive(Serialize)]
+struct AddressView<'a> {
+    name: &'a str,
+    url: &'a str,
 }
 
 impl EnginesApi {
@@ -240,6 +248,14 @@ impl EnginesApi {
                     id: &engine.id,
                     name: &engine.name,
                     public_url: engine.public_url.as_ref().map(|url| url.as_str()),
+                    addresses: engine
+                        .addresses
+                        .iter()
+                        .map(|address| AddressView {
+                            name: &address.name,
+                            url: address.url.as_str(),
+                        })
+                        .collect(),
                     direct_video: engine.direct_video,
                     status: cache
                         .entries
@@ -557,6 +573,7 @@ id = "up"
 name = "Up"
 url = "{up}"
 public_url = "http://192.168.1.10:6878"
+addresses = [{{ name = "VPN", url = "http://100.64.0.10:6878" }}]
 direct_video = true
 token = "s3cret-token-value"
 
@@ -582,7 +599,6 @@ url = "https://localhost:{tls_port}"
         assert!(!text.contains("s3cret"), "{text}");
         assert!(!text.contains("token"), "{text}");
         assert!(!text.contains(&up), "connection URLs stay private: {text}");
-        assert!(!text.contains("\"url\""), "{text}");
 
         assert!(json["config_error"].is_null());
         assert_eq!(json["config"]["source"], "file");
@@ -594,6 +610,11 @@ url = "https://localhost:{tls_port}"
         assert_eq!(up["name"], "Up");
         assert_eq!(up["public_url"], "http://192.168.1.10:6878");
         assert_eq!(up["direct_video"], true);
+        assert_eq!(
+            up["addresses"],
+            serde_json::json!([{ "name": "VPN", "url": "http://100.64.0.10:6878" }])
+        );
+        assert!(up["url"].is_null(), "the connection URL stays private");
         assert_eq!(up["reachable"], true);
         assert_eq!(up["version"], "1.6.0");
         // The stub listens on loopback, so the engine would see the dashboard as 127.0.0.1.

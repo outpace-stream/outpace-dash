@@ -3,6 +3,7 @@
 //! engine), the engine proxy, the merged event feed ([`events`]) and the play history
 //! ([`history`]), over an accept loop with a header-read timeout ([`serve`]).
 
+pub mod addresses;
 pub mod app;
 pub mod assets;
 pub mod cli;
