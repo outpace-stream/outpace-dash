@@ -1,13 +1,13 @@
 import { useRouterState } from "@tanstack/react-router";
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
-
+import { Notice } from "@/components/layout/Notice";
 import { Page } from "@/components/layout/Page";
 import { HistoryPane } from "@/components/play/HistoryPane";
 import { StartPanel } from "@/components/play/StartPanel";
 import { type StreamAction, StreamActions } from "@/components/play/StreamActions";
 import { TvbusOff } from "@/components/play/TvbusOff";
 import { usePlayer } from "@/components/player/PlayerProvider";
-import { Notice } from "@/features/ops/components";
+
 import { PLAY_INPUT_ID } from "@/lib/play/search";
 import { DEFAULT_NETWORK, describeKind, isBareHex, parseSelector } from "@/lib/play/selector";
 import { type StreamTarget as Target, useHeadlessStart } from "@/lib/play/start";

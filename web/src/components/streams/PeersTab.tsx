@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, TriangleAlert } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { CountryFlag, CountryProvider, GeoAttribution } from "@/components/CountryFlag";
+import { Message } from "@/components/streams/detail-parts";
 import { NativeSelect } from "@/components/ui/native-select";
 import { formatBytes, formatCount, formatMs, formatRate, NONE } from "@/lib/format";
 import { LIST_INTERVAL_MS, peersKey, SELECTED_INTERVAL_MS, type StreamRow } from "@/lib/monitor";
@@ -192,13 +193,13 @@ function PeersTable({
         <thead className="sticky top-0 z-10 bg-card shadow-[inset_0_-1px_0_var(--color-border)]">
           <tr>
             {COLUMNS.slice(0, 2).map((column) => (
-              <SortHeader key={column.key} column={column} sort={sort} onSort={onSort} />
+              <PeerSortHeader key={column.key} column={column} sort={sort} onSort={onSort} />
             ))}
             <th scope="col" className={cn(th, "text-left")} title="Choke and interest flags">
               Flags
             </th>
             {COLUMNS.slice(2).map((column) => (
-              <SortHeader key={column.key} column={column} sort={sort} onSort={onSort} />
+              <PeerSortHeader key={column.key} column={column} sort={sort} onSort={onSort} />
             ))}
           </tr>
         </thead>
@@ -252,12 +253,13 @@ function PeersTable({
   );
 }
 
-function SortHeader({
+/** A peer table's sortable column header. */
+export function PeerSortHeader({
   column,
   sort,
   onSort,
 }: {
-  column: Column;
+  column: { key: SortKey; label: string; numeric?: boolean; show?: string; title?: string };
   sort: PeerSort;
   onSort: (key: SortKey) => void;
 }) {
@@ -286,7 +288,8 @@ function SortHeader({
   );
 }
 
-function CardField({ label, value }: { label: string; value: ReactNode }) {
+/** A label and its value in a peer's card. */
+export function CardField({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="flex min-w-0 justify-between gap-2">
       <dt className="shrink-0 text-muted-foreground">{label}</dt>
@@ -372,10 +375,6 @@ function SortSelect({ sort, onChange }: { sort: PeerSort; onChange: (sort: PeerS
       </NativeSelect>
     </div>
   );
-}
-
-function Message({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-muted-foreground">{children}</p>;
 }
 
 /**

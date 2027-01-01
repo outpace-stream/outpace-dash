@@ -1,9 +1,13 @@
 import type { ReactNode } from "react";
 
-/** Small pieces shared by the lazily loaded detail tabs (Pieces, Log). */
+/** Small pieces shared by the detail tabs (Peers, Pieces, Log) and the served-peers list. */
 
-export function Message({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-muted-foreground">{children}</p>;
+export function Message({ children, testId }: { children: ReactNode; testId?: string }) {
+  return (
+    <p data-testid={testId} className="text-sm text-muted-foreground">
+      {children}
+    </p>
+  );
 }
 
 /** An engine that predates a per-stream route (a bare 404 while `/status` knows the stream). */

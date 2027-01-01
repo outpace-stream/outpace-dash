@@ -9,9 +9,8 @@ import {
   Router,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-
+import { CopyButton } from "@/components/CopyButton";
 import { TvbusOff } from "@/components/play/TvbusOff";
-import { CopyButton } from "@/components/player/CopyButton";
 import { PlaybackFallback } from "@/components/player/PlaybackFallback";
 import { Button } from "@/components/ui/button";
 import type { Engine } from "@/lib/engines";

@@ -1,7 +1,7 @@
-import { ArrowDown, ArrowUp, ChevronsUpDown, MoreHorizontalIcon, Trash2Icon } from "lucide-react";
-import type { ReactNode } from "react";
+import { ArrowDown, ArrowUp, MoreHorizontalIcon, Trash2Icon } from "lucide-react";
 
 import { BroadcastPills, CopyValue, SourceNote } from "@/components/broadcasts/parts";
+import { SortHeader } from "@/components/SortHeader";
 import { SortPicker } from "@/components/SortPicker";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,7 +18,6 @@ import {
 } from "@/lib/broadcast-sort";
 import type { Broadcast } from "@/lib/broadcasts";
 import { formatBytes, formatMs, formatRate, NONE } from "@/lib/format";
-import { cn } from "@/lib/utils";
 
 export type BroadcastAction =
   | "ingest"
@@ -196,54 +195,6 @@ interface ListProps {
   sort: BroadcastSort;
 }
 
-function SortHeader({
-  column,
-  sort,
-  onSort,
-  align = "left",
-  className,
-  title,
-  children,
-}: {
-  column: BroadcastSortColumn;
-  sort: BroadcastSort;
-  onSort: (column: BroadcastSortColumn) => void;
-  align?: "left" | "right";
-  className?: string;
-  title?: string;
-  children: ReactNode;
-}) {
-  const active = sort.column === column;
-  const Icon = !active ? ChevronsUpDown : sort.direction === "asc" ? ArrowUp : ArrowDown;
-  return (
-    <th
-      scope="col"
-      aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : undefined}
-      className={cn("p-0 font-medium", className)}
-      title={title}
-    >
-      <button
-        type="button"
-        onClick={() => onSort(column)}
-        className={cn(
-          "group flex w-full min-w-0 items-center gap-1 px-3 py-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-          align === "right" && "flex-row-reverse text-right",
-          active && "text-foreground",
-        )}
-      >
-        <span className="min-w-0">{children}</span>
-        <Icon
-          aria-hidden
-          className={cn(
-            "size-3 shrink-0",
-            !active && "opacity-0 group-hover:opacity-60 group-focus-visible:opacity-60",
-          )}
-        />
-      </button>
-    </th>
-  );
-}
-
 /** The table; hidden while its `@container` is too narrow, where stacked rows take over. */
 export function BroadcastTable({
   broadcasts,
@@ -257,10 +208,17 @@ export function BroadcastTable({
         <caption className="sr-only">Broadcasts</caption>
         <thead className="text-left text-xs text-muted-foreground">
           <tr>
-            <SortHeader column="name" sort={sort} onSort={onSort} className="w-[15%]">
+            <SortHeader
+              buttonClassName="px-3"
+              column="name"
+              sort={sort}
+              onSort={onSort}
+              className="w-[15%]"
+            >
               Name
             </SortHeader>
             <SortHeader
+              buttonClassName="px-3"
               column="status"
               sort={sort}
               onSort={onSort}
@@ -276,6 +234,7 @@ export function BroadcastTable({
               Traffic
             </th>
             <SortHeader
+              buttonClassName="px-3"
               column="peers"
               sort={sort}
               onSort={onSort}

@@ -1,10 +1,10 @@
-import { Check, Copy, Info, TriangleAlert } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
+import { CopyIconButton } from "@/components/CopyButton";
+import { Notice } from "@/components/layout/Notice";
 import { Button } from "@/components/ui/button";
 import { useEngines } from "@/lib/engines";
 import { useEngineScope } from "@/lib/scope";
-import { cn } from "@/lib/utils";
 
 import type { EngineRequestError } from "./api";
 import { formatAbsolute, formatRelative } from "./format";
@@ -13,8 +13,6 @@ import { formatAbsolute, formatRelative } from "./format";
 export function flagText(value: boolean | null, on = "on", off = "off"): string {
   return value === null ? "unknown" : value ? on : off;
 }
-
-export type Tone = "ok" | "warn" | "bad" | "neutral" | "info";
 
 /** "3 min ago", with the absolute time on hover. */
 export function RelativeTime({ unix }: { unix: number | null }) {
@@ -28,102 +26,14 @@ export function RelativeTime({ unix }: { unix: number | null }) {
   );
 }
 
-/**
- * Copies text to the clipboard. The Clipboard API needs a secure context, and dashboards often run
- * on plain http inside a LAN, so this falls back to a hidden textarea and `execCommand`.
- */
-export async function copyText(text: string): Promise<boolean> {
-  try {
-    if (window.isSecureContext && navigator.clipboard) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fall through to the legacy path.
-  }
-  try {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand("copy");
-    area.remove();
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
-export function CopyButton({ value, label }: { value: string; label: string }) {
-  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      className="size-7 shrink-0"
-      aria-label={state === "copied" ? `Copied ${label}` : `Copy ${label}`}
-      title={state === "failed" ? "Copy failed: select the text instead" : `Copy ${label}`}
-      onClick={async () => {
-        const ok = await copyText(value);
-        setState(ok ? "copied" : "failed");
-        clearTimeout(timer.current);
-        timer.current = setTimeout(() => setState("idle"), 1500);
-      }}
-    >
-      {state === "copied" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-    </Button>
-  );
-}
-
 /** A monospace address with a copy button; long values wrap instead of overflowing. */
 export function Address({ value, label }: { value: string | null; label: string }) {
   if (!value) return <span className="text-muted-foreground">not set</span>;
   return (
     <span className="inline-flex min-w-0 max-w-full items-center gap-1">
       <code className="min-w-0 break-all font-mono text-xs">{value}</code>
-      <CopyButton value={value} label={label} />
+      <CopyIconButton text={value} label={`Copy ${label}`} />
     </span>
-  );
-}
-
-/** A message on the page: warnings and errors in a box, information as plain text. */
-export function Notice({
-  tone = "info",
-  children,
-  role,
-}: {
-  tone?: "info" | "warn" | "bad";
-  children: ReactNode;
-  role?: "status" | "alert";
-}) {
-  const Icon = tone === "info" ? Info : TriangleAlert;
-  return (
-    <div
-      role={role}
-      data-notice={tone}
-      className={cn(
-        "flex min-w-0 items-start gap-2 text-sm",
-        tone === "info" && "text-muted-foreground",
-        tone !== "info" && "rounded-lg border px-3 py-2",
-        tone === "warn" && "border-warning/30 bg-warning/10 text-foreground",
-        tone === "bad" && "border-destructive/30 bg-destructive/10 text-foreground",
-      )}
-    >
-      <Icon
-        className={cn(
-          "mt-0.5 size-4 shrink-0",
-          tone === "warn" && "text-warning",
-          tone === "bad" && "text-destructive",
-        )}
-      />
-      <div className="min-w-0 break-words">{children}</div>
-    </div>
   );
 }
 

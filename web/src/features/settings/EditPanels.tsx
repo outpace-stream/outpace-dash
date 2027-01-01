@@ -1,6 +1,6 @@
 import { Save, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
-
+import { Notice } from "@/components/layout/Notice";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -11,7 +11,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Notice } from "@/features/ops/components";
+
 import { cn } from "@/lib/utils";
 
 import { parseInput, shadowSource, skipReason } from "./edit";

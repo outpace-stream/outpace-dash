@@ -1,6 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowDown, ArrowUp, ChevronsUpDown, Settings2 } from "lucide-react";
-import type { KeyboardEvent, ReactNode } from "react";
+import { Settings2 } from "lucide-react";
+import type { KeyboardEvent } from "react";
+import { Pill } from "@/components/Pill";
+import { SortHeader } from "@/components/SortHeader";
 
 import { formatLag, StatePill, StreamActions, StreamBuffer } from "@/components/streams/parts";
 import { Button } from "@/components/ui/button";
@@ -54,15 +56,9 @@ export function activitySubtitle(row: ActivityRow): string {
 
 export function KindPill({ kind }: { kind: ActivityRow["kind"] }) {
   return (
-    <span
-      data-kind={kind}
-      className={cn(
-        "inline-flex items-center rounded-full border px-1.5 py-0.5 text-[11px] font-medium",
-        kind === "broadcast" ? "border-primary/30 text-primary" : "text-muted-foreground",
-      )}
-    >
+    <Pill tone={kind === "broadcast" ? "accent" : "muted"} className="px-1.5">
       {KIND_LABEL[kind]}
-    </span>
+    </Pill>
   );
 }
 
@@ -105,56 +101,6 @@ function moveFocus(event: KeyboardEvent<HTMLButtonElement>) {
 }
 
 const th = "px-2 py-2 text-left font-medium text-muted-foreground";
-const thSortable = "p-0 text-left font-medium text-muted-foreground";
-
-/** A column header that sorts the table: the whole cell is the button, with the order's arrow. */
-function SortHeader({
-  column,
-  sort,
-  onSort,
-  align = "left",
-  className,
-  title,
-  children,
-}: {
-  column: SortColumn;
-  sort: StreamSort | null;
-  onSort: (column: SortColumn) => void;
-  align?: "left" | "right";
-  className?: string;
-  title?: string;
-  children: ReactNode;
-}) {
-  const active = sort?.column === column;
-  const Icon = !active ? ChevronsUpDown : sort.direction === "asc" ? ArrowUp : ArrowDown;
-  return (
-    <th
-      scope="col"
-      aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : undefined}
-      className={cn(thSortable, className)}
-      title={title}
-    >
-      <button
-        type="button"
-        onClick={() => onSort(column)}
-        className={cn(
-          "group flex w-full min-w-0 items-center gap-1 px-2 py-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-          align === "right" && "flex-row-reverse text-right",
-          active && "text-foreground",
-        )}
-      >
-        <span className="min-w-0 leading-tight">{children}</span>
-        <Icon
-          aria-hidden
-          className={cn(
-            "size-3 shrink-0",
-            !active && "opacity-0 group-hover:opacity-60 group-focus-visible:opacity-60",
-          )}
-        />
-      </button>
-    </th>
-  );
-}
 const td = "truncate px-2 py-2";
 /** Columns shown only on wide screens, so the name keeps room next to the Kind column. */
 const WIDE = "hidden 2xl:table-cell";
@@ -221,7 +167,7 @@ export function ActivityTable({
         <thead className="sticky top-0 z-20 bg-card shadow-[inset_0_-1px_0_var(--color-border)]">
           <tr>
             {header("name", "Name", "")}
-            {header("kind", "Kind", "w-[5.25rem]")}
+            {header("kind", "Kind", "w-[5.5rem]")}
             {header("state", "State", "w-24")}
             {header("in", "In", "w-[4.75rem]", {
               align: "right",

@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
 
-import type { Tone } from "@/features/ops/components";
 import { cn } from "@/lib/utils";
 
 import { panelClass } from "./Page";
-import { TONE_DOT } from "./Status";
+import { TONE_DOT, type Tone } from "./Status";
 
 /** One headline number: label, value and an optional short hint. */
 export interface Stat {

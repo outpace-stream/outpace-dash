@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 
-import type { Tone } from "@/features/ops/components";
 import { cn } from "@/lib/utils";
+
+export type Tone = "ok" | "warn" | "bad" | "neutral" | "info";
 
 /** Dot color of each tone. */
 export const TONE_DOT: Record<Tone, string> = {

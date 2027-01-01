@@ -1,11 +1,11 @@
-import { ArrowDown, ArrowUp } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 
 import { ErrorText } from "@/components/broadcasts/dialogs";
 import { useBroadcastPeers } from "@/components/broadcasts/queries";
 import { CountryProvider, GeoAttribution } from "@/components/CountryFlag";
 import { SortPicker, type SortPickerOption } from "@/components/SortPicker";
-import { AddressText, Flags } from "@/components/streams/PeersTab";
+import { Message } from "@/components/streams/detail-parts";
+import { AddressText, CardField, Flags, PeerSortHeader } from "@/components/streams/PeersTab";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -48,39 +48,6 @@ const PICKER_OPTIONS: SortPickerOption<SortKey>[] = [
 const th = "px-2 py-1.5 font-medium text-muted-foreground whitespace-nowrap";
 const td = "px-2 py-1.5 whitespace-nowrap";
 
-function SortHeader({
-  column,
-  sort,
-  onSort,
-}: {
-  column: (typeof COLUMNS)[number];
-  sort: PeerSort;
-  onSort: (key: SortKey) => void;
-}) {
-  const active = sort.key === column.key;
-  const Arrow = sort.direction === "asc" ? ArrowUp : ArrowDown;
-  return (
-    <th
-      scope="col"
-      aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}
-      className={cn(th, column.numeric ? "text-right" : "text-left", column.show)}
-    >
-      <button
-        type="button"
-        onClick={() => onSort(column.key)}
-        className={cn(
-          "inline-flex items-center gap-1 rounded outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring",
-          active && "text-foreground",
-          column.numeric && "flex-row-reverse",
-        )}
-      >
-        {column.label}
-        {active ? <Arrow aria-hidden className="size-3" /> : <span className="size-3" />}
-      </button>
-    </th>
-  );
-}
-
 const HIDDEN_TITLE = "Not reported: private peer mode, or an IPv6 peer";
 
 /** Sortable table from the `sm` breakpoint up; cards take over on phones. */
@@ -99,12 +66,12 @@ function ServedTable({
       <table aria-label="Served peers" className="w-full border-collapse text-xs">
         <thead className="sticky top-0 z-10 bg-popover shadow-[inset_0_-1px_0_var(--color-border)]">
           <tr>
-            {first ? <SortHeader column={first} sort={sort} onSort={onSort} /> : null}
+            {first ? <PeerSortHeader column={first} sort={sort} onSort={onSort} /> : null}
             <th scope="col" className={cn(th, "text-left")} title="Choke and interest flags">
               Flags
             </th>
             {rest.map((column) => (
-              <SortHeader key={column.key} column={column} sort={sort} onSort={onSort} />
+              <PeerSortHeader key={column.key} column={column} sort={sort} onSort={onSort} />
             ))}
           </tr>
         </thead>
@@ -138,15 +105,6 @@ function ServedTable({
   );
 }
 
-function CardField({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="flex min-w-0 justify-between gap-2">
-      <dt className="shrink-0 text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 truncate text-right tabular-nums">{value}</dd>
-    </div>
-  );
-}
-
 function ServedCards({ peers }: { peers: Peer[] }) {
   return (
     <ul
@@ -170,14 +128,6 @@ function ServedCards({ peers }: { peers: Peer[] }) {
         </li>
       ))}
     </ul>
-  );
-}
-
-function Message({ children, testId }: { children: ReactNode; testId?: string }) {
-  return (
-    <p data-testid={testId} className="text-sm text-muted-foreground">
-      {children}
-    </p>
   );
 }
 

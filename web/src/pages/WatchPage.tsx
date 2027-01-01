@@ -1,10 +1,11 @@
 import { Link, useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
 import { Maximize2, PlayCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Notice } from "@/components/layout/Notice";
 import { panelClass } from "@/components/layout/Page";
 import { PlayerSlot, usePlayer } from "@/components/player/PlayerProvider";
 import { Button } from "@/components/ui/button";
-import { Notice } from "@/features/ops/components";
+
 import { useEngines } from "@/lib/engines";
 import { streamFullName, streamLabel } from "@/lib/play/label";
 import { isNetworkName, PLAY_INPUT_ID, type WatchSearch } from "@/lib/play/search";

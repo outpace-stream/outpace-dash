@@ -30,7 +30,7 @@
 <p align="center">
   <img alt="Overview page with traffic totals, a table of played streams and broadcasts, and the details of the selected stream" src="docs/assets/screenshot-overview.png" width="640">
   &nbsp;&nbsp;
-  <img alt="The same page on a phone, with streams as cards and a bottom tab bar" src="docs/assets/screenshot-overview-phone.png" width="185">
+  <img alt="The same page on a phone, with streams as rows and a bottom tab bar" src="docs/assets/screenshot-overview-phone.png" width="185">
 </p>
 
 <p align="center"><sub>Demo data, not real streams.</sub></p>
