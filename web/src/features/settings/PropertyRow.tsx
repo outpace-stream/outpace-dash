@@ -10,11 +10,13 @@ import {
   type PropertySource,
   type SettingRow,
   sourceLabel,
+  sourcePhrase,
   type ValueDisplay,
 } from "./model";
 
 /**
- * One setting: name, value, source and how a change applies on a line (stacked on narrow cards), with the
+ * One setting: its name over a line that says where the value comes from and how a change applies,
+ * with the value beside them (below them while an editor is open on a narrow page), and the
  * description, default, variable and per-layer values in a disclosure below. The value cell is
  * its own slot (`renderValue`) so an editor can replace it with an input and a pending marker
  * without touching the rest of the row.
@@ -86,28 +88,17 @@ export function ValueText({ value }: { value: ValueDisplay }) {
   }
 }
 
-/** Where the value comes from. Defaults stay quiet; anything set above them stands out. */
-export function SourceBadge({
-  source,
-  saved = false,
-}: {
-  source: PropertySource;
-  saved?: boolean;
-}) {
-  const label = sourceLabel(source, saved);
+/** Where the value comes from, in words. Defaults stay quiet; anything set above them stands out. */
+export function SourceText({ source, saved = false }: { source: PropertySource; saved?: boolean }) {
+  const unsaved = source.layer === "api" && !saved;
   return (
     <span
-      title={label.title}
+      title={sourceLabel(source, saved).title}
       data-source={source.layer}
-      className={cn(
-        "inline-flex min-w-12 shrink-0 justify-center rounded-full border px-1.5 py-px text-[11px] font-medium leading-4",
-        source.layer === "default" && "border-transparent text-muted-foreground",
-        source.layer !== "default" && "border-primary/30 bg-primary/10 text-primary",
-        source.layer === "api" && !saved && "border-warning/30 bg-warning/10 text-warning",
-      )}
+      className={cn(source.layer !== "default" && "text-foreground", unsaved && "text-warning")}
     >
-      <span className="sr-only">Source: </span>
-      {label.text}
+      {sourcePhrase(source)}
+      {unsaved ? ", not saved" : null}
     </span>
   );
 }
@@ -121,8 +112,8 @@ export function plannedText(row: Pick<SettingRow, "apply" | "applyNote">): strin
 }
 
 const APPLIES_LABEL: Record<Applies, string> = {
-  now: "Applies now",
-  restart: "Needs restart",
+  now: "applies now",
+  restart: "applies on restart",
 };
 
 const APPLIES_TITLE: Record<Applies, string> = {
@@ -131,24 +122,16 @@ const APPLIES_TITLE: Record<Applies, string> = {
 };
 
 /**
- * What a change does on this engine (`meta.applies`): now or restart. Most properties need a
- * restart, so that tag stays quiet and the few that apply at once stand out. The planned class
- * is in the title and the expanded row.
+ * What a change does on this engine (`meta.applies`): now or on restart. The planned class is in
+ * the title and the expanded row.
  */
-export function AppliesTag({ applies, planned }: { applies: Applies; planned: string | null }) {
+export function AppliesText({ applies, planned }: { applies: Applies; planned: string | null }) {
   return (
     <span
       title={planned ? `${APPLIES_TITLE[applies]}. Planned: ${planned}.` : APPLIES_TITLE[applies]}
       data-applies={applies}
-      className={cn(
-        "inline-flex min-w-14 shrink-0 justify-center rounded border px-1 text-[10px] font-medium uppercase leading-4 tracking-wide",
-        applies === "now"
-          ? "border-success/40 text-success"
-          : "border-border text-muted-foreground",
-      )}
     >
-      <span className="sr-only">{APPLIES_LABEL[applies]}</span>
-      <span aria-hidden>{applies}</span>
+      {APPLIES_LABEL[applies]}
     </span>
   );
 }
@@ -178,7 +161,7 @@ function RowDetail({ row, id }: { row: SettingRow; id: string }) {
   const planned = plannedText(row);
   const effective = row.effectiveLayer;
   return (
-    <div id={id} className="flex min-w-0 flex-col gap-2 pb-2.5 pl-6 text-xs">
+    <div id={id} className="flex min-w-0 flex-col gap-2 pt-2 pb-1 pl-[1.125rem] text-xs">
       {row.doc ? <p className="text-sm text-muted-foreground">{row.doc}</p> : null}
       <dl className="flex min-w-0 flex-col gap-1">
         <DetailItem label="Property">
@@ -289,7 +272,7 @@ export function PropertyRow({
   row: SettingRow;
   /** The value cell; an editor replaces this. */
   renderValue?: (row: SettingRow) => ReactNode;
-  /** On narrow cards, give the value cell the whole width (an open editor), badges below. */
+  /** On a narrow page, give the value cell its own line (an open editor). */
   wideValue?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -309,57 +292,58 @@ export function PropertyRow({
     </>
   );
   return (
-    <li data-property={row.id} className="min-w-0 border-b border-border/60 last:border-b-0">
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 py-1.5 @2xl:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_auto]">
-        {expandable ? (
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={open ? detailId : undefined}
-            aria-label={row.id}
-            onClick={() => setOpen((value) => !value)}
-            className="col-span-2 flex min-w-0 items-start gap-1 rounded text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring @2xl:col-span-1"
-          >
-            {name}
-          </button>
-        ) : (
-          <div className="col-span-2 flex min-w-0 items-start gap-1 @2xl:col-span-1">{name}</div>
-        )}
+    <li data-property={row.id} className="min-w-0 py-2">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,45%)] items-center gap-x-4 gap-y-1.5 @2xl:grid-cols-2">
+        <div className={cn("min-w-0", wideValue && "col-span-2 @2xl:col-span-1")}>
+          {expandable ? (
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={open ? detailId : undefined}
+              aria-label={row.id}
+              onClick={() => setOpen((value) => !value)}
+              className="flex w-full min-w-0 items-start gap-1 rounded text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+            >
+              {name}
+            </button>
+          ) : (
+            <div className="flex min-w-0 items-start gap-1">{name}</div>
+          )}
+          {row.source || row.applies || row.pending ? (
+            <p className="pl-[1.125rem] text-xs text-muted-foreground">
+              {row.source ? <SourceText source={row.source} saved={row.saved} /> : null}
+              {row.source && row.applies ? ", " : null}
+              {row.applies ? (
+                <AppliesText applies={row.applies} planned={plannedText(row)} />
+              ) : null}
+              {row.pending ? (
+                <>
+                  {row.source || row.applies ? ", " : null}
+                  <span
+                    data-pending={row.pending.needs}
+                    className="font-medium text-warning"
+                    title={
+                      row.pending.blockedBy.length > 0
+                        ? `Pending: held until ${row.pending.blockedBy.join(", ")} apply, at the next engine restart`
+                        : `Pending: kept, runs after an engine ${row.pending.needs}`
+                    }
+                  >
+                    pending
+                  </span>
+                </>
+              ) : null}
+            </p>
+          ) : null}
+        </div>
         <div
           className={cn(
-            "min-w-0 pl-[1.125rem] text-sm @2xl:pl-0",
-            wideValue && "col-span-2 @2xl:col-span-1",
+            "min-w-0 text-sm",
+            wideValue && "col-span-2 pl-[1.125rem] @2xl:col-span-1 @2xl:pl-0",
           )}
           data-slot="value"
         >
           {renderValue(row)}
         </div>
-        {row.source || row.applies || row.pending ? (
-          <div
-            className={cn(
-              "flex shrink-0 items-center justify-end gap-1.5",
-              wideValue && "col-span-2 @2xl:col-span-1",
-            )}
-          >
-            {row.pending ? (
-              <span
-                data-pending={row.pending.needs}
-                className="rounded-full border border-warning/30 bg-warning/10 px-1.5 text-[11px] leading-4 text-warning"
-                title={
-                  row.pending.blockedBy.length > 0
-                    ? `Pending: held until ${row.pending.blockedBy.join(", ")} apply, at the next engine restart`
-                    : `Pending: kept, runs after an engine ${row.pending.needs}`
-                }
-              >
-                pending
-              </span>
-            ) : null}
-            {row.source ? <SourceBadge source={row.source} saved={row.saved} /> : null}
-            {row.applies ? <AppliesTag applies={row.applies} planned={plannedText(row)} /> : null}
-          </div>
-        ) : (
-          <span />
-        )}
       </div>
       {open ? <RowDetail row={row} id={detailId} /> : null}
     </li>

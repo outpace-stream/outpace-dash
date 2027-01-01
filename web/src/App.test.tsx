@@ -207,7 +207,7 @@ describe("App shell", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent);
     expect(group("System")).toEqual(["Overview", "Engine", "Settings"]);
-    expect(group("Watch")).toEqual(["Play", "Search", "Lists", "Cast devices", "Origin HLS"]);
+    expect(group("Watch")).toEqual(["Play", "Search", "Lists", "Cast devices"]);
     expect(group("Broadcast & seed")).toEqual(["Broadcasts", "Support sources"]);
   });
 
@@ -247,8 +247,7 @@ describe("App shell", () => {
     );
     expect(within(nav).getByRole("link", { name: "Play" })).toBeInTheDocument();
     expect(within(nav).queryByRole("link", { name: "Broadcasts" })).toBeNull();
-    // NAS does not report managed HLS or support sources, so those stay enabled.
-    expect(within(nav).getByRole("link", { name: "Origin HLS" })).toBeInTheDocument();
+    // NAS does not report support sources, so that entry stays enabled.
     expect(within(nav).getByRole("link", { name: "Support sources" })).toBeInTheDocument();
     // The phone tab bar disables Broadcast and Search too.
     const tabs = screen.getByRole("navigation", { name: "Tabs" });
@@ -266,7 +265,7 @@ describe("App shell", () => {
     stubApi();
     renderApp("/overview?engine=office");
     const nav = await screen.findByRole("navigation", { name: "Sections" });
-    await waitFor(() => expect(within(nav).getAllByRole("link")).toHaveLength(10));
+    await waitFor(() => expect(within(nav).getAllByRole("link")).toHaveLength(9));
     expect(nav.querySelector("[data-section-disabled]")).toBeNull();
   });
 

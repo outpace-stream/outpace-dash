@@ -16,7 +16,6 @@ const routes = [
   "/broadcasts",
   "/support",
   "/cast",
-  "/origin-hls",
   "/engine",
   "/settings",
   "/settings?group=dashboard",
@@ -60,17 +59,30 @@ async function expectDocumentDoesNotScroll(page: Page) {
 }
 
 /** Pages on the shared layout: see "The page is the surface" in AGENTS.md. */
-const surfaceRoutes = ["/play", "/search", "/lists", "/cast"];
+const surfaceRoutes = [
+  "/play",
+  "/search",
+  "/lists",
+  "/cast",
+  "/support",
+  "/engine",
+  "/settings",
+  "/settings?group=dashboard",
+];
 
 /**
- * Boxes in the page's content. Only controls, notices and media may have a border on every side
+ * Boxes in the page's content. Only controls, warnings, errors and media may have a border on every side
  * or a fill; everything else is structured with headings, spacing and hairlines.
  */
 function boxes(page: Page) {
   return page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>("#main *")]
       .filter((element) => {
-        if (element.closest("button, a, input, select, textarea, video, [data-notice]")) {
+        if (
+          element.closest(
+            'button, a, input, select, textarea, video, [data-notice="warn"], [data-notice="bad"]',
+          )
+        ) {
           return false;
         }
         const style = getComputedStyle(element);
@@ -92,7 +104,7 @@ for (const viewport of viewports) {
     for (const route of surfaceRoutes) {
       test(`content sits on the page without boxes on ${route}`, async ({ page }) => {
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
-        await page.goto(`${route}?engine=home`);
+        await page.goto(`${route}${route.includes("?") ? "&" : "?"}engine=home`);
         await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
         if (route === "/search") {
           await page.getByRole("searchbox").fill("synthetic");

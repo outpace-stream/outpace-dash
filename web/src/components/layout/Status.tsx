@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 import type { Tone } from "@/features/ops/components";
 import { cn } from "@/lib/utils";
 
-const DOT: Record<Tone, string> = {
+/** Dot color of each tone. */
+export const TONE_DOT: Record<Tone, string> = {
   ok: "bg-success",
   warn: "bg-warning",
   bad: "bg-destructive",
@@ -27,7 +28,7 @@ export function Status({
       title={title}
       className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-sm"
     >
-      <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", DOT[tone])} />
+      <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", TONE_DOT[tone])} />
       <span>{children}</span>
     </span>
   );

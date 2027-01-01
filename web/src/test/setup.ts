@@ -19,7 +19,6 @@ beforeAll(async () => {
     import("@/pages/BroadcastsPage"),
     import("@/features/ops/SupportPage"),
     import("@/features/cast/CastPage"),
-    import("@/features/ops/OriginHlsPage"),
     import("@/features/ops/EnginePage"),
     import("@/components/streams/PeersTab"),
   ]);

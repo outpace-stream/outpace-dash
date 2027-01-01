@@ -59,7 +59,9 @@ describe("Settings editor", () => {
     );
     expect(screen.queryByTestId("review-bar")).toBeNull();
     await waitFor(() =>
-      expect(row("engine.max_sessions").querySelector("[data-source]")).toHaveTextContent("api"),
+      expect(row("engine.max_sessions").querySelector("[data-source]")).toHaveTextContent(
+        "From API",
+      ),
     );
     expect(row("engine.max_sessions")).toHaveTextContent("4");
     expect(screen.getByTestId("settings-snapshot")).toHaveTextContent("Revision 4");

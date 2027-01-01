@@ -25,18 +25,20 @@ describe("Settings", () => {
     expect(window.querySelector("[data-source]")).toHaveAttribute("data-source", "env");
     // The tag says what a change does on this engine, not the planned class.
     expect(window.querySelector("[data-applies]")).toHaveAttribute("data-applies", "restart");
-    expect(window.querySelector("[data-applies]")).toHaveTextContent("Needs restart");
+    expect(window.querySelector("[data-applies]")).toHaveTextContent("applies on restart");
     expect(window.querySelector("[data-applies]")).toHaveAttribute(
       "title",
       "Needs restart: a change waits for the next engine start. Planned: live, new HLS packagers.",
     );
     expect(row("store.seed.max_bytes").querySelector("[data-applies]")).toHaveTextContent(
-      "Needs restart",
+      "applies on restart",
     );
     expect(row("engine.max_sessions").querySelector("[data-applies]")).toHaveTextContent(
-      "Applies now",
+      "applies now",
     );
-    expect(row("tvbus.enabled").querySelector("[data-applies]")).toHaveTextContent("Needs restart");
+    expect(row("tvbus.enabled").querySelector("[data-applies]")).toHaveTextContent(
+      "applies on restart",
+    );
     expect(row("http.bind").querySelector("[data-applies]")).toHaveAttribute(
       "data-applies",
       "restart",
@@ -44,11 +46,11 @@ describe("Settings", () => {
     expect(screen.queryByTestId("applies-unknown")).toBeNull();
     expect(row("stream.prebuffer.max_bytes")).toHaveTextContent("128.0 MiB");
     expect(row("stream.prebuffer.max_bytes").querySelector("[data-source]")).toHaveTextContent(
-      "default",
+      "Default",
     );
     expect(row("proxy.url")).toHaveTextContent("Set");
     expect(row("relay.tokens")).toHaveTextContent("Not set");
-    expect(row("store.seed.ttl_secs").querySelector("[data-source]")).toHaveTextContent("api");
+    expect(row("store.seed.ttl_secs").querySelector("[data-source]")).toHaveTextContent("From API");
 
     const nav = screen.getByRole("navigation", { name: "Settings groups" });
     expect(within(nav).getByRole("link", { name: /^All/ })).toHaveAttribute("aria-current", "page");
@@ -169,14 +171,14 @@ describe("Settings", () => {
   it("lists the dashboard's engines with their status", async () => {
     stubApi();
     renderApp("/settings?engine=home&group=dashboard");
-    const card = await screen.findByTestId("settings-dashboard");
-    await waitFor(() => expect(card.querySelectorAll("[data-engine]")).toHaveLength(3));
-    const home = card.querySelector('[data-engine="home"]') as HTMLElement;
+    const section = await screen.findByTestId("settings-dashboard");
+    await waitFor(() => expect(section.querySelectorAll("[data-engine]")).toHaveLength(3));
+    const home = section.querySelector('[data-engine="home"]') as HTMLElement;
     expect(home).toHaveTextContent("Home server");
     expect(home).toHaveTextContent("v1.5.0");
     expect(home).toHaveTextContent("http://192.168.1.10:6878");
     expect(home).toHaveTextContent("selected");
-    expect(card.querySelector('[data-engine="office"]')).toHaveTextContent("unreachable");
+    expect(section.querySelector('[data-engine="office"]')).toHaveTextContent("unreachable");
     expect(screen.queryByRole("searchbox", { name: "Filter settings" })).toBeNull();
   });
 });

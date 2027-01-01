@@ -585,8 +585,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
 ## Using the dashboard
 
 - **Sections:** grouped as **System** (Overview, Engine, Settings), **Watch** (Play, Search,
-  Lists, Cast devices, Origin HLS) and **Broadcast & seed** (Broadcasts, Support sources), in that
-  order. Opening the dashboard (`/`) lands on Overview. On a phone, Overview, Play, Search and
+  Lists, Cast devices) and **Broadcast & seed** (Broadcasts, Support sources), in that order. Opening the dashboard (`/`) lands on Overview. On a phone, Overview, Play, Search and
   Broadcast are in the bottom tab bar and the rest are under More, in the same groups.
 - **Collapsible sidebar:** on tablets and desktops, the **Collapse** button at the bottom of the
   sidebar shrinks it to an icon rail and **Expand sidebar** brings it back. In the rail, labels
@@ -600,8 +599,8 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   An entry is disabled, with the setting that turns it on, when the selected engine's
   `GET /engine` summary reports its feature off: Search (`search`,
   `OUTPACE_COMPAT_ACESTREAM_SERVICES=1`), Broadcasts (`broadcasts`), Support sources
-  (`support_sources`, set `OUTPACE_SUPPORT_SOURCES`), Cast devices (`cast`,
-  `OUTPACE_ENABLE_CAST=1`) and Origin HLS (`managed_hls`, `OUTPACE_MANAGED_HLS=1`). Engines that
+  (`support_sources`, set `OUTPACE_SUPPORT_SOURCES`) and Cast devices (`cast`,
+  `OUTPACE_ENABLE_CAST=1`). Engines that
   don't report a flag keep the entry, and its page explains what it finds. The navigation
   rechecks the flags every minute.
 - **Overview** (`/overview`, also where `/` lands): traffic KPIs, then one activity table of
@@ -697,21 +696,20 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   is visible (every 15 seconds while the engine's last request failed). Sections for a feature an engine reports as off (in its
   `GET /engine` summary) show a notice instead; engines older than that summary show what their
   other routes report and mark the rest "not reported by this engine version".
-  - **Support sources:** state, reason, attempts, emitted bytes and retry delay per declaration;
-    Start (or Restart after an error) and Stop, with a confirmation step for Stop.
-  - **Origin HLS:** whether the managed relay is on and its active viewer count. The engine never
-    lists relay tokens, so stopping a viewer takes its token or `stop_url`, pasted in, with a
-    confirmation step.
-  - **Engine** (`/engine`): one page for the engine and its network. A row of tiles shows
+  - **Support sources:** one row per declaration with its state, attempts, emitted bytes, retry
+    delay and reason; Start (or Restart after an error) and Stop, with a confirmation step for Stop.
+  - **Engine** (`/engine`): one page for the engine and its network. The line at the top shows
     health, uptime, sessions against the admission limit, viewers, inbound peers accepted since
-    start and cached DHT nodes. Below, cards of equal height per row show the engine (version,
-    platform, build, running streams, networks), listen addresses (with copy buttons), DHT
-    health, network policy (peer mode, allowlist size, outbound proxy mode and path, provider
-    networks), inbound reachability, port mapping state, memory counters and, for engines with
-    direct video, its CORS state, with relative times such as "3 min ago". An on/off list of the
-    engine's features closes the grid. Cards that only say a feature is off or not reported
-    stack together, and an unreachable engine shows its error once. Its configuration is under
-    Settings.
+    start and cached DHT nodes. Below, in two columns on a wide screen: the engine (version,
+    platform, build, running streams, networks), listen addresses (with copy buttons), network
+    policy (peer mode, allowlist size, outbound proxy mode and path, provider networks), memory
+    counters, inbound reachability, port mapping state, DHT health and, for engines with direct
+    video, its CORS state, with relative times such as "3 min ago". An on/off list of the
+    engine's features closes the page. An unreachable engine shows its error once. Its
+    configuration is under Settings.
+    While the managed origin HLS relay is on (`OUTPACE_MANAGED_HLS=1`), an **Origin HLS relay**
+    section shows its active viewer count. The engine never lists relay tokens, so stopping a
+    viewer takes its token or `stop_url`, pasted in, with a confirmation step.
   - **Cast devices:** the DLNA/UPnP renderers each engine found on its own network
     (`GET /cast/targets`, needs `OUTPACE_ENABLE_CAST=1` on the engine), with their transport
     state and the stream each one is casting. Each renderer's status refreshes every 5 seconds;
@@ -734,14 +732,15 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   phones (`?group=<scope>` links straight to one). The filter matches the property path, its
   `OUTPACE_*` variable and its description; **Changed only** hides properties still at their
   built-in default. Each row shows the value formatted by type and unit (byte sizes, durations,
-  on/off; secrets only as Set or Not set), where it comes from (`default`, `image` for the image
-  defaults file, `file`, `env`, `cli` or `api`) and what a change does on this engine version,
-  from `meta.applies` (outpace-stream/outpace-engine#778): **now** (it applies when Apply
-  returns) or **restart** (it stays pending until the next start). Expanding a row shows its
+  on/off; secrets only as Set or Not set) and, under the name, where it comes from (the built-in
+  default, the image defaults file, the config file, the environment, the command line or the API)
+  and what a change does on this engine version, from `meta.applies`
+  (outpace-stream/outpace-engine#778): **applies now** (when Apply returns) or **applies on
+  restart** (it stays pending until the next start). Expanding a row shows its
   description, default, variable, type, how a change applies, the registry's **planned** class
   (`live`, `reload` or `restart`, how later engine versions will apply it), and the value each
-  layer sets, with the one in effect highlighted. Engines that predate `meta.applies` get no now
-  or restart tag, only a notice and the planned class in the expanded row. The config file path and revision are
+  layer sets, with the one in effect highlighted. Engines that predate `meta.applies` say nothing
+  about that on the row, only in a notice and the planned class in the expanded row. The config file path and revision are
   shown above the list. Engines without `/properties` (404, older releases) show their
   `GET /engine` configuration summary in the same rows instead, read-only.
 
@@ -974,7 +973,7 @@ OUTPACE_MEDIA_CORS_ORIGINS=https://dash.example.com
 ```
 
 - This needs an engine with media CORS (`OUTPACE_MEDIA_CORS_ORIGINS`). The Engine page shows a
-  Direct video card for these engines and warns when the engine reports no allowed origin, or
+  Direct video section for these engines and warns when the engine reports no allowed origin, or
   does not report the setting at all.
 - The viewer's browser must reach `public_url` itself, so the engine cannot stay on a private
   Docker network for these viewers. A public host name also needs `OUTPACE_ALLOWED_HOSTS` on the
@@ -997,7 +996,7 @@ OUTPACE_MEDIA_CORS_ORIGINS=https://dash.example.com
   playback fallback with the same **Play through the dashboard instead** action.
 - A dashboard on `https://` cannot load video from an `http://` engine (browsers block mixed
   content), so the player uses the proxy automatically and says why, and the Engine page's Direct
-  video card says so too. Put the engine behind `https://` to use direct video there. Loopback
+  video section says so too. Put the engine behind `https://` to use direct video there. Loopback
   engines (`http://localhost`, `127.0.0.0/8`, `[::1]`) are exempt, as browsers allow them.
 - The engine then sees each viewer's own address instead of the dashboard's.
 
