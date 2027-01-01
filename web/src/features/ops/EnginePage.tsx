@@ -145,14 +145,14 @@ function FeaturesSection({ features }: { features: Record<string, boolean> }) {
   const on = entries.filter(([, value]) => value).length;
   return (
     <Section testId="engine-features" title="Features" count={`${on} of ${entries.length} on`}>
-      <ul className="grid min-w-0 grid-cols-1 gap-x-12 pt-1 sm:grid-cols-2 xl:grid-cols-3">
+      <ul className="grid min-w-0 grid-cols-1 -mt-px gap-x-12 sm:grid-cols-2 xl:grid-cols-3">
         {entries.map(([key, value]) => (
           <li
             key={key}
             data-feature={key}
             data-on={value}
             className={cn(
-              "flex min-h-9 min-w-0 items-center justify-between gap-3 text-sm",
+              "flex min-h-9 min-w-0 items-center justify-between gap-3 border-t text-sm",
               !value && "text-muted-foreground",
             )}
           >
@@ -221,6 +221,16 @@ function DirectVideoSection({
   );
 }
 
+/**
+ * One grid of panels: panels in a row share its height, and the last one takes the columns its
+ * row has left. The order pairs panels with the same number of facts.
+ */
+const gridClass = cn(
+  "grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-2 2xl:grid-cols-3",
+  "lg:max-2xl:[&>:last-child:nth-child(odd)]:col-span-2",
+  "2xl:[&>:last-child:nth-child(3n+1)]:col-span-3 2xl:[&>:last-child:nth-child(3n+2)]:col-span-2",
+);
+
 function EngineDetails({ engineId }: { engineId: string }) {
   const engines = useEngines();
   const health = useEngineHealth(engineId);
@@ -252,33 +262,29 @@ function EngineDetails({ engineId }: { engineId: string }) {
       ) : (
         <RequestError error={summary.error} />
       )}
-      <div className="grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-5">
-          <IdentitySection summary={data} fallbackVersion={fallbackVersion} />
-          {ready ? <ListenSection summary={data} /> : null}
-          {/* An unreachable engine fails every request; the summary's error says so once. */}
-          {errorKind === "unreachable" ? null : <PolicySection engineId={engineId} />}
-          {data?.memory ? <MemorySection memory={data.memory} /> : null}
-        </div>
-        <div className="flex min-w-0 flex-col gap-5">
-          {ready ? (
-            <>
-              <InboundSection
-                inbound={network?.inbound ?? null}
-                feature={featureState(data, "inbound")}
-              />
-              <PortMappingSection
-                mapping={network?.portMapping ?? null}
-                feature={featureState(data, "port_mapping")}
-              />
-              <DhtSection dht={network?.dht ?? null} />
-            </>
-          ) : null}
-          {ready || unsupported ? (
-            <OriginHlsSection engineId={engineId} feature={featureState(data, "managed_hls")} />
-          ) : null}
-          {directVideo}
-        </div>
+      <div data-engine-grid className={gridClass}>
+        <IdentitySection summary={data} fallbackVersion={fallbackVersion} />
+        {ready ? <ListenSection summary={data} /> : null}
+        {data?.memory ? <MemorySection memory={data.memory} /> : null}
+        {ready ? (
+          <>
+            <DhtSection dht={network?.dht ?? null} />
+            <InboundSection
+              inbound={network?.inbound ?? null}
+              feature={featureState(data, "inbound")}
+            />
+            <PortMappingSection
+              mapping={network?.portMapping ?? null}
+              feature={featureState(data, "port_mapping")}
+            />
+          </>
+        ) : null}
+        {/* An unreachable engine fails every request; the summary's error says so once. */}
+        {errorKind === "unreachable" ? null : <PolicySection engineId={engineId} />}
+        {ready || unsupported ? (
+          <OriginHlsSection engineId={engineId} feature={featureState(data, "managed_hls")} />
+        ) : null}
+        {directVideo}
       </div>
       {data?.features ? <FeaturesSection features={data.features} /> : null}
       {ready ? (

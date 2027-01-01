@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useId, useState } from "react";
 
-import { Fact, Facts } from "@/components/layout/Facts";
+import { Fact } from "@/components/layout/Facts";
 import { Section, SectionText } from "@/components/layout/Page";
 import { Button } from "@/components/ui/button";
 
@@ -165,9 +165,9 @@ function Relay({ engineId, known }: { engineId: string; known: boolean }) {
         <SectionText>Loading relay status…</SectionText>
       ) : status.data ? (
         <>
-          <Facts>
+          <dl className="-mt-px">
             <Fact label="Active relay viewers">{status.data.activeSessions ?? "–"}</Fact>
-          </Facts>
+          </dl>
           <p className="pb-3 text-xs text-muted-foreground">
             Relay viewers do not appear in Overview. The engine never lists their tokens or origin
             URLs.

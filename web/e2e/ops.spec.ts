@@ -144,29 +144,40 @@ async function routeDirectVideo(page: Page) {
 
 test.describe("engine layout", () => {
   for (const width of [1280, 1440, 1920]) {
-    test(`stats on one line above two columns at ${width}px`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/engine?engine=home");
-      await waitForSettled(page);
-      await expect(page.getByTestId("engine-features")).toBeVisible();
+    for (const engine of ["home", "nas", "office"]) {
+      test(`panels line up in full rows for ${engine} at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(`/engine?engine=${engine}`);
+        await waitForSettled(page);
+        await expect(page.getByTestId("engine-overview")).toBeVisible();
+        if (engine !== "office") await expect(page.getByTestId("dht-section")).toBeVisible();
+        if (engine === "home") await expect(page.getByTestId("origin-hls-section")).toBeVisible();
 
-      const stats = await page
-        .locator("[data-stat]")
-        .evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)));
-      expect(stats).toHaveLength(6);
-      expect(new Set(stats).size).toBe(1);
+        const stats = await page
+          .locator("[data-stat]")
+          .evaluateAll((items) =>
+            items.map((item) => Math.round(item.getBoundingClientRect().top)),
+          );
+        expect(stats).toHaveLength(6);
+        expect(new Set(stats).size).toBe(1);
 
-      // Both columns start on one line, and Features spans them below.
-      const left = await page.getByTestId("engine-overview").boundingBox();
-      const right = await page.getByTestId("inbound-section").boundingBox();
-      const features = await page.getByTestId("engine-features").boundingBox();
-      if (!left || !right || !features) throw new Error("a section has no box");
-      expect(Math.round(right.y)).toBe(Math.round(left.y));
-      expect(right.x).toBeGreaterThan(left.x + left.width);
-      expect(Math.round(features.x)).toBe(Math.round(left.x));
-      expect(Math.round(features.x + features.width)).toBe(Math.round(right.x + right.width));
-      await expectNoHorizontalOverflow(page);
-    });
+        // Panels of a row share its top and height, and every row spans the whole grid.
+        const { grid, panels } = await page.locator("[data-engine-grid]").evaluate((element) => {
+          const box = (item: Element) => {
+            const { left, right, top, height } = item.getBoundingClientRect();
+            return { left, right, top: Math.round(top), height: Math.round(height) };
+          };
+          return { grid: box(element), panels: [...element.children].map(box) };
+        });
+        for (const top of new Set(panels.map((panel) => panel.top))) {
+          const row = panels.filter((panel) => panel.top === top);
+          expect(new Set(row.map((panel) => panel.height)).size).toBe(1);
+          expect(Math.min(...row.map((panel) => panel.left))).toBeCloseTo(grid.left, 0);
+          expect(Math.max(...row.map((panel) => panel.right))).toBeCloseTo(grid.right, 0);
+        }
+        await expectNoHorizontalOverflow(page);
+      });
+    }
   }
 
   for (const width of [360, 1280]) {

@@ -700,11 +700,12 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
     delay and reason; Start (or Restart after an error) and Stop, with a confirmation step for Stop.
   - **Engine** (`/engine`): one page for the engine and its network. The line at the top shows
     health, uptime, sessions against the admission limit, viewers, inbound peers accepted since
-    start and cached DHT nodes. Below, in panels, in two columns on a wide screen: the engine (version,
-    platform, build, running streams, networks), listen addresses (with copy buttons), network
-    policy (peer mode, allowlist size, outbound proxy mode and path, provider networks), memory
-    counters, inbound reachability, port mapping state, DHT health and, for engines with direct
-    video, its CORS state, with relative times such as "3 min ago". An on/off list of the
+    start and cached DHT nodes. Below, panels in even rows (two across on a
+    desktop, three on a wide screen) show the engine (version, platform, build, running streams,
+    networks), listen addresses (with copy buttons), memory counters, DHT health, inbound
+    reachability, port mapping state, network policy (peer mode, allowlist size, outbound proxy
+    mode and path, provider networks) and, for engines with direct video, its CORS state, with
+    relative times such as "3 min ago". An on/off list of the
     engine's features closes the page. An unreachable engine shows its error once. Its
     configuration is under Settings.
     While the managed origin HLS relay is on (`OUTPACE_MANAGED_HLS=1`), an **Origin HLS relay**
