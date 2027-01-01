@@ -1,5 +1,6 @@
 import { type ComponentType, lazy, type ReactNode, Suspense } from "react";
 
+import { Pill } from "@/components/Pill";
 import { formatLag, rowBadge, StatePill, StreamActions } from "@/components/streams/parts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -330,13 +331,14 @@ function Viewers({ row }: { row: StreamRow }) {
                   {viewer.address ?? "unknown address"}
                 </span>
                 {own !== null && viewer.address === own ? (
-                  <span
+                  <Pill
                     data-own-viewer
-                    className="shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary"
+                    tone="accent"
+                    className="shrink-0"
                     title="Playing through this dashboard (the engine sees the dashboard server's address)"
                   >
                     this dashboard
-                  </span>
+                  </Pill>
                 ) : null}
               </span>
               <span className="shrink-0 text-xs text-muted-foreground" title={time.absolute}>

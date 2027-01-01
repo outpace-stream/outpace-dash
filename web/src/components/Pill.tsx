@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -13,28 +13,16 @@ const TONES: Record<PillTone, string> = {
 };
 
 /** A short state or kind in a tinted pill. The word carries the meaning, not the color. */
-export function Pill({
-  tone,
-  title,
-  className,
-  children,
-}: {
-  tone: PillTone;
-  title?: string;
-  className?: string;
-  children: ReactNode;
-}) {
+export function Pill({ tone, className, ...props }: ComponentProps<"span"> & { tone: PillTone }) {
   return (
     <span
       data-tone={tone}
-      title={title}
       className={cn(
         "inline-block max-w-full truncate align-middle rounded-full px-2 py-0.5 text-[11px] font-medium",
         TONES[tone],
         className,
       )}
-    >
-      {children}
-    </span>
+      {...props}
+    />
   );
 }

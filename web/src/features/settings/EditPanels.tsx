@@ -1,6 +1,7 @@
 import { Save, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Notice } from "@/components/layout/Notice";
+import { Pill } from "@/components/Pill";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -366,9 +367,9 @@ export function SaveAction({
         <Save className="size-3.5" />
         {editor.saving ? "Saving…" : "Save to config file"}
         {pending.count > 0 ? (
-          <span className="rounded-full bg-warning/15 px-1.5 text-[11px] text-warning">
+          <Pill tone="warn" className="px-1.5 py-0">
             {pending.count}
-          </span>
+          </Pill>
         ) : null}
       </Button>
       <AlertDialog open={open} onOpenChange={setOpen}>

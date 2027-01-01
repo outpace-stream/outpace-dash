@@ -3,6 +3,7 @@ import { LoaderCircle, Search } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
 import { rowClass, Section, SectionText } from "@/components/layout/Page";
+import { Pill } from "@/components/Pill";
 import { type StreamAction, StreamActions } from "@/components/play/StreamActions";
 import { Button } from "@/components/ui/button";
 import type { Engine } from "@/lib/engines";
@@ -146,9 +147,9 @@ export function SearchPanel({
                         <p className="truncate text-sm font-medium" title={name}>
                           {name}
                           {item.disabled ? (
-                            <span className="ml-2 rounded-full border px-2 py-0.5 text-xs font-normal text-muted-foreground">
+                            <Pill tone="muted" className="ml-2">
                               disabled
-                            </span>
+                            </Pill>
                           ) : null}
                         </p>
                         <p
