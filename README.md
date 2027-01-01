@@ -857,8 +857,8 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   (`OUTPACE_COMPAT_ACESTREAM_SERVICES=1`, reported by `GET /engine`), and the page says so when
   opened anyway. Every result has the same three actions as Play: **Watch in browser** opens the
   stream on the Now playing page (on the same engine), **Start headless** follows the start
-  on the Search page, and **Open in VLC**. The results list has the same size as the Play history
-  (on a phone both flow with the page).
+  on the Search page, and **Open in VLC**. The results appear with the
+  first search and, like the Play history, flow with the page.
 - **Pop-up player:** playback belongs to the dashboard, not to a page, and one stream plays
   at a time. Leaving the Now playing page while a stream plays (sidebar, phone tab bar, More sheet, or
   **Pop out** in the player's header, the way out of the full-screen player on a phone) moves the

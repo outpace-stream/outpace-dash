@@ -287,3 +287,19 @@ it("switches lists from the side list", async () => {
   await waitFor(() => expect(requested(`/e/home/lists/${second}/channels`)).toBe(true));
   expect(screen.getByRole("heading", { level: 2, name: "Second" })).toBeInTheDocument();
 });
+
+it("marks a list whose refresh failed in the side list", async () => {
+  const list = { channels: 1, unsupported: 0, remote: true };
+  stubTwoLists((_, url) =>
+    url === "/e/home/lists"
+      ? Response.json([
+          { ...list, id: "0123456789abcdef", name: "Good", failed: false },
+          { ...list, id: "fedcba9876543210", name: "Broken", failed: true },
+        ])
+      : undefined,
+  );
+  renderApp("/lists?engine=home");
+  const side = within(await screen.findByRole("navigation", { name: "Lists" }));
+  expect(side.getByRole("button", { name: /^Broken/ })).toHaveTextContent("Refresh failed");
+  expect(side.getByRole("button", { name: /^Good/ })).not.toHaveTextContent("Refresh failed");
+});

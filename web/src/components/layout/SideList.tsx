@@ -1,3 +1,4 @@
+import { TriangleAlert } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 
 import { cn } from "@/lib/utils";
@@ -6,6 +7,8 @@ export interface SideListItem {
   id: string;
   label: string;
   count?: ReactNode;
+  /** Something is wrong with this one, in a few words. */
+  warning?: string;
 }
 
 /**
@@ -37,7 +40,7 @@ export function SideList({
               ref={item.id === current ? currentRef : undefined}
               aria-current={item.id === current ? "true" : undefined}
               disabled={disabled}
-              title={item.label}
+              title={item.warning ? `${item.label}: ${item.warning}` : item.label}
               onClick={() => onSelect(item.id)}
               className={cn(
                 "flex min-h-9 w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring disabled:pointer-events-none",
@@ -46,7 +49,13 @@ export function SideList({
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              <span className="min-w-0 truncate">{item.label}</span>
+              <span className="min-w-0 flex-1 truncate">{item.label}</span>
+              {item.warning ? (
+                <>
+                  <TriangleAlert aria-hidden className="size-3.5 shrink-0 text-warning" />
+                  <span className="sr-only">{item.warning}</span>
+                </>
+              ) : null}
               {item.count !== undefined ? (
                 <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                   {item.count}

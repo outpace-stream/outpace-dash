@@ -63,10 +63,10 @@ async function expectDocumentDoesNotScroll(page: Page) {
 const surfaceRoutes = ["/play", "/search", "/lists", "/cast"];
 
 /**
- * Framed boxes in the page's content. Only controls, notices and media may have a border on every
- * side; everything else is structured with headings, spacing and hairlines.
+ * Boxes in the page's content. Only controls, notices and media may have a border on every side
+ * or a fill; everything else is structured with headings, spacing and hairlines.
  */
-function framedBoxes(page: Page) {
+function boxes(page: Page) {
   return page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>("#main *")]
       .filter((element) => {
@@ -78,7 +78,10 @@ function framedBoxes(page: Page) {
           (side) =>
             Number.parseFloat(style.getPropertyValue(`border-${side.toLowerCase()}-width`)) > 0,
         );
-        return framed && element.getBoundingClientRect().height > 32;
+        const { backgroundColor, backgroundImage } = style;
+        const clear = /^(transparent|rgba\(0, 0, 0, 0\))$/.test(backgroundColor);
+        const filled = !clear || backgroundImage !== "none";
+        return (framed || filled) && element.getBoundingClientRect().height > 32;
       })
       .map((element) => `${element.tagName.toLowerCase()}.${element.className}`.slice(0, 120)),
   );
@@ -103,7 +106,7 @@ for (const viewport of viewports) {
             .or(page.locator("#main").getByRole("button", { name: "Watch", exact: true }).first())
             .first(),
         ).toBeVisible();
-        expect(await framedBoxes(page)).toEqual([]);
+        expect(await boxes(page)).toEqual([]);
       });
     }
 

@@ -485,7 +485,12 @@ function Library({ engine }: { engine: Engine }) {
             onSelect={choose}
             items={[
               { id: "", label: "All channels" },
-              ...lists.data.map((l) => ({ id: l.id, label: l.name, count: l.channels })),
+              ...lists.data.map((l) => ({
+                id: l.id,
+                label: l.name,
+                count: l.channels,
+                warning: l.failed ? "Refresh failed" : undefined,
+              })),
             ]}
           />
           <div className="flex min-w-0 flex-1 flex-col gap-4">
