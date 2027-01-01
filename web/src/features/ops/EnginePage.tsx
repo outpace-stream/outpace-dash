@@ -85,7 +85,8 @@ function engineStats(
         ? {
             key: "health",
             label: "Health",
-            value: unreachable ? "unreachable" : "unhealthy",
+            // One short word: the tile is narrow, and the error below says the rest.
+            value: unreachable ? "offline" : "unhealthy",
             tone: "bad",
             title: health.error.message,
           }
