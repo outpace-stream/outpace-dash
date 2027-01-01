@@ -4,6 +4,8 @@
 //! - **Recording.** [`recorder`] keeps one `/events` subscription per configured engine, always
 //!   on (independent of the browser feed), and turns `stream_started` events and snapshot stream
 //!   lists into [`Change`]s. Plays from VLC or any other client are recorded too.
+//! - **Names.** An engine has no title for some streams (every TVBus channel). [`names`] fills
+//!   those rows in from the engine's channel lists.
 //! - **Storage.** The configured dashboard backend provides a [`HistoryStore`]. Changes go
 //!   through a bounded queue to one writer that awaits batches, so a slow database never stalls
 //!   an engine feed.
@@ -16,6 +18,7 @@
 //!   clears every engine at once. Like the proxy's state-changing requests it must come from the
 //!   dashboard's own origin ([`crate::guard::same_origin`]).
 
+mod names;
 pub mod recorder;
 
 use std::future::Future;
@@ -50,7 +53,7 @@ pub struct Sighting {
     pub engine: String,
     pub network: String,
     pub id: String,
-    /// The descriptor title, once the engine knows it.
+    /// The descriptor title, once the engine knows it, or a channel list's name.
     pub name: Option<String>,
     /// Unix milliseconds.
     pub at_ms: i64,
@@ -64,6 +67,9 @@ pub enum Change {
     /// The stream is running: insert it if it is missing (it started while the dashboard was
     /// down), otherwise only fill in its name. Never moves `last_played`.
     Seen(Sighting),
+    /// A name from the engine's channel lists: fills in a row that has none. Never inserts a
+    /// row or replaces a name, and `at_ms` is ignored.
+    Named(Sighting),
 }
 
 /// One history row.
@@ -131,6 +137,14 @@ impl History {
         match &self.inner {
             Ok((_, tx)) => tx.try_send(change).is_ok(),
             Err(_) => false,
+        }
+    }
+
+    /// Applies `changes` at once, past the queue, so a large batch cannot crowd out plays.
+    async fn apply(&self, mut changes: Vec<Change>) -> Result<(), String> {
+        match &self.inner {
+            Ok((store, _)) => store.apply(&mut changes).await,
+            Err(reason) => Err(reason.clone()),
         }
     }
 

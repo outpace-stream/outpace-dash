@@ -286,6 +286,12 @@ dashboard, VLC, a TV or any other client), and serves it on `GET /api/history` f
   played, and later snapshots fill in the descriptor title once the engine knows it. Engines
   without `/events` are not recorded; the server says so in its log and asks again every 5
   minutes. Reconnects back off from 1 second to 1 minute.
+- **Names.** An engine has no title for some streams: every TVBus channel, for example. When such
+  a stream plays, and each time the server connects to the engine, entries without a name take the
+  one in the engine's [channel lists](https://github.com/outpace-stream/outpace-engine/pull/925)
+  (`GET /channels`), if lists are on and hold that stream. The name is saved with the entry, so it
+  stays after the list is removed. A title from the engine always wins. Nothing is requested when
+  every entry has a name.
 - **Engine cost.** An engine does no snapshot work while nobody subscribes to its feed. With the
   recorder it builds one snapshot per second for as long as the dashboard runs, and the
   subscription takes one of its 32 feed connections.
@@ -892,9 +898,10 @@ nothing to the engine. While that answer is loading or unavailable the page make
 the engine decides.
 
 A TVBus stream shows up in Overview, the history and Now playing like any other. It has no title,
-so its id stands in for the name. The Peers and Pieces tabs and the live position need engine
-v1.9.0 or newer; with an older one the tabs say so and the live position shows as a dash. Search is
-for Ace streams only.
+so its id stands in for the name, except when it is played from Lists or from a history entry that
+took its name from a channel list (see [Play history](#play-history)). The Peers and Pieces tabs
+and the live position need engine v1.9.0 or newer; with an older one the tabs say so and the live
+position shows as a dash. Search is for Ace streams only.
 
 ### Link addresses
 
