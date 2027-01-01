@@ -180,7 +180,7 @@ function SavedDialog({
           {saved.length ? (
             <ul
               aria-label="Saved addresses"
-              className="grid max-h-[40vh] min-w-0 gap-2 overflow-y-auto"
+              className="-m-1 grid max-h-[40vh] min-w-0 gap-2 overflow-y-auto p-1"
             >
               {saved.map(({ name, url }) => (
                 <li key={url} className="flex min-w-0 items-center justify-between gap-2">
