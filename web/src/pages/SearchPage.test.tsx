@@ -122,6 +122,34 @@ describe("Search page", () => {
     expect(screen.getByRole("button", { name: "Load more" })).toBeDisabled();
   });
 
+  it("still loads more after a page with no streams", async () => {
+    stubApi({
+      engine: (_method, url) => {
+        if (!url.includes("/search/streams")) return undefined;
+        const last = url.includes("cursor=next");
+        const item = {
+          source: "acestream",
+          network: "ace",
+          id: "ih:0123456789abcdef0123456789abcdef01234567",
+          name: "Second page",
+        };
+        return Response.json({
+          results: last ? [item] : [],
+          sources: [{ id: "acestream", name: "AceStream", more: !last }],
+          next: last ? null : "next",
+        });
+      },
+    });
+    renderApp("/search?engine=home");
+    fireEvent.change(await screen.findByRole("searchbox", { name: "Search stream names" }), {
+      target: { value: "synthetic" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByText("No streams on this page.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(await screen.findByTestId("search-result")).toHaveTextContent("Second page");
+  });
+
   it("keeps the picker and works on an engine with only the old route", async () => {
     stubApi({
       engine: (_method, url) => {

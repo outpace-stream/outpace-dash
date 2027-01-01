@@ -304,3 +304,19 @@ export function selectedSources(sources: SearchSource[], skipped: string[]): str
   const kept = enabled.filter((id) => !skipped.includes(id));
   return kept.length ? kept : enabled;
 }
+
+/**
+ * The ids to save as skipped once `chosen` is picked. Sources that are off or gone keep their saved
+ * choice, so they come back the way the viewer left them.
+ */
+export function skippedAfter(
+  sources: SearchSource[],
+  skipped: string[],
+  chosen: string[],
+): string[] {
+  const enabled = sources.filter((source) => source.enabled).map((source) => source.id);
+  return [
+    ...skipped.filter((id) => !enabled.includes(id)),
+    ...enabled.filter((id) => !chosen.includes(id)),
+  ];
+}

@@ -8,6 +8,7 @@ import {
   type SearchSource,
   searchStreams,
   selectedSources,
+  skippedAfter,
 } from "@/lib/play/stream-search";
 
 const ID = "0123456789abcdef0123456789abcdef01234567";
@@ -133,5 +134,10 @@ describe("selectedSources", () => {
     expect(selectedSources(sources, [])).toEqual(["a", "b"]);
     expect(selectedSources(sources, ["a"])).toEqual(["b"]);
     expect(selectedSources(sources, ["a", "b"])).toEqual(["a", "b"]);
+  });
+  it("keeps the saved choice of a source that is off or gone", () => {
+    const sources = [source("a"), source("b"), source("off", false)];
+    expect(skippedAfter(sources, ["off", "gone"], ["b"])).toEqual(["off", "gone", "a"]);
+    expect(skippedAfter(sources, ["a", "off"], ["a", "b"])).toEqual(["off"]);
   });
 });

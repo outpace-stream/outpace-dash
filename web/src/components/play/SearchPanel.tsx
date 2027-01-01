@@ -15,6 +15,7 @@ import {
   saveSkippedSources,
   searchStreams,
   selectedSources,
+  skippedAfter,
 } from "@/lib/play/stream-search";
 
 function formatBitrate(bits: number | null): string | null {
@@ -54,7 +55,7 @@ export function SearchPanel({
   const selected = selectedSources(sources, skipped);
 
   const choose = (next: string[]) => {
-    const skip = sources.filter((s) => s.enabled && !next.includes(s.id)).map((s) => s.id);
+    const skip = skippedAfter(sources, skipped, next);
     setSkipped(skip);
     saveSkippedSources(engine.id, skip);
   };
@@ -175,83 +176,83 @@ export function SearchPanel({
                 ? "Search for a stream name to list matches here."
                 : failed.length === statuses.size
                   ? "No source answered."
-                  : "No streams found."}
+                  : search.hasNextPage
+                    ? "No streams on this page."
+                    : "No streams found."}
           </p>
         ) : (
-          <>
-            <ul aria-label="Matching streams" className="flex min-w-0 flex-col">
-              {results.map((item, index) => {
-                const name = item.name || "Unnamed stream";
-                const facts = [item.categories.join(", "), formatBitrate(item.bitrate)].filter(
-                  Boolean,
-                );
-                const id = `${item.network}/${item.selector}`;
-                return (
-                  <ListRow
-                    // Results can repeat streams and are only ever appended.
-                    // biome-ignore lint/suspicious/noArrayIndexKey: see above
-                    key={index}
-                    testId="search-result"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium" title={name}>
-                        {name}
-                        {item.disabled ? (
-                          <span className="ml-2 rounded-full border px-2 py-0.5 text-xs font-normal text-muted-foreground">
-                            disabled
-                          </span>
-                        ) : null}
-                      </p>
-                      <p className="truncate font-mono text-xs text-muted-foreground" title={id}>
-                        {id}
-                      </p>
-                    </div>
-                    <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground sm:w-64">
-                      <span
-                        data-testid="result-source"
-                        title={`Found in ${sourceName(item.source)}`}
-                        className="max-w-32 shrink-0 truncate rounded-full border px-2 py-0.5"
-                      >
-                        {sourceName(item.source)}
-                      </span>
-                      <span className="truncate">{facts.join(" · ")}</span>
-                    </div>
-                    <StreamActions
-                      compact
-                      label={name}
-                      engine={engine}
-                      network={item.network}
-                      selector={item.selector}
-                      disabled={item.disabled}
-                      startDisabled={startPending}
-                      className="shrink-0"
-                      onAction={(action) =>
-                        onPick(
-                          { engine, network: item.network, selector: item.selector, title: name },
-                          action,
-                        )
-                      }
-                    />
-                  </ListRow>
-                );
-              })}
-            </ul>
-            {search.hasNextPage ? (
-              <div className="p-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full"
-                  disabled={busy || continuing.every((status) => cooling(status.id))}
-                  onClick={() => void search.fetchNextPage()}
+          <ul aria-label="Matching streams" className="flex min-w-0 flex-col">
+            {results.map((item, index) => {
+              const name = item.name || "Unnamed stream";
+              const facts = [item.categories.join(", "), formatBitrate(item.bitrate)].filter(
+                Boolean,
+              );
+              const id = `${item.network}/${item.selector}`;
+              return (
+                <ListRow
+                  // Results can repeat streams and are only ever appended.
+                  // biome-ignore lint/suspicious/noArrayIndexKey: see above
+                  key={index}
+                  testId="search-result"
                 >
-                  {busy ? <LoaderCircle aria-hidden className="animate-spin" /> : null}
-                  Load more
-                </Button>
-              </div>
-            ) : null}
-          </>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium" title={name}>
+                      {name}
+                      {item.disabled ? (
+                        <span className="ml-2 rounded-full border px-2 py-0.5 text-xs font-normal text-muted-foreground">
+                          disabled
+                        </span>
+                      ) : null}
+                    </p>
+                    <p className="truncate font-mono text-xs text-muted-foreground" title={id}>
+                      {id}
+                    </p>
+                  </div>
+                  <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground sm:w-64">
+                    <span
+                      data-testid="result-source"
+                      title={`Found in ${sourceName(item.source)}`}
+                      className="max-w-32 shrink-0 truncate rounded-full border px-2 py-0.5"
+                    >
+                      {sourceName(item.source)}
+                    </span>
+                    <span className="truncate">{facts.join(" · ")}</span>
+                  </div>
+                  <StreamActions
+                    compact
+                    label={name}
+                    engine={engine}
+                    network={item.network}
+                    selector={item.selector}
+                    disabled={item.disabled}
+                    startDisabled={startPending}
+                    className="shrink-0"
+                    onAction={(action) =>
+                      onPick(
+                        { engine, network: item.network, selector: item.selector, title: name },
+                        action,
+                      )
+                    }
+                  />
+                </ListRow>
+              );
+            })}
+          </ul>
         )}
+        {search.hasNextPage ? (
+          <div className="p-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              disabled={busy || continuing.every((status) => cooling(status.id))}
+              onClick={() => void search.fetchNextPage()}
+            >
+              {busy ? <LoaderCircle aria-hidden className="animate-spin" /> : null}
+              Load more
+            </Button>
+          </div>
+        ) : null}
       </ListPane>
     </>
   );
