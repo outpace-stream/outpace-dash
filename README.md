@@ -507,10 +507,10 @@ one origin elect a leader over a `BroadcastChannel`, and only that tab holds `/a
 for the union of every tab's streams and relaying each message to the others (a tab that joins
 gets the current link states and the last snapshots at once). When the leader closes, is hidden
 or crashes, another tab takes over (at once, or after three missed one-second heartbeats). The
-tabs that notice first ask for a leader and wait a random 150 to 300 ms, so only one takes over,
-and a leader that was only stalled (a blocked tab, a laptop waking up) answers and keeps the
-lead; the new leader waits one short settle before opening, so it asks for every tab's streams
-at once. A tab
+tabs that notice first ask for a leader and wait a random 150 to 300 ms. A stalled leader
+can answer during that window and keep the lead. If two tabs take over together, all tabs
+follow the one with the lower tab ID, regardless of which heartbeat arrives first. The new
+leader waits briefly before opening so it can ask for every tab's streams at once. A tab
 hidden for 5 seconds gives up its share and takes it back when shown; when every tab is hidden
 there is no feed at all. Browsers without `BroadcastChannel` get one feed per visible tab. Tabs
 of different dashboard builds use differently versioned channels and do not share a feed.
