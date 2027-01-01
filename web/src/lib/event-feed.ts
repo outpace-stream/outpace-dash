@@ -630,10 +630,9 @@ export class EventFeed {
         if (this.role === "leader") this.post({ t: "beat", from: this.tabId });
         break;
       case "beat":
-        // The lower id wins when two tabs lead at once.
-        if (this.role === "joining" || this.role === "follower") {
-          this.follow(message.from);
-        } else if (this.role === "leader" && message.from < this.tabId) {
+        // A leader compares against its own id, a follower against its leader's.
+        // Accept equal ids to refresh the current leader, but ignore a late beat from the loser.
+        if (this.role === "joining" || message.from <= (this.leaderId ?? this.tabId)) {
           this.follow(message.from);
         }
         break;

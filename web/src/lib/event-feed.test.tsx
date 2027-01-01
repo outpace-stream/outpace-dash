@@ -437,6 +437,22 @@ describe("EventFeed across tabs", () => {
     }
   });
 
+  it.each([
+    ["a", "b"],
+    ["b", "a"],
+  ])("follows the winning leader when beats arrive from %s then %s", async (first, second) => {
+    const { list, bus } = tabs(1);
+    const follower = list[0]?.feed;
+    follower?.retain([]);
+    const channel = bus.open(CHANNEL_NAME);
+    // Both tabs claimed at once. Only the lower id keeps leading.
+    channel.postMessage({ t: "beat", from: first });
+    channel.postMessage({ t: "beat", from: second });
+    channel.postMessage({ t: "state", from: "a", state: { connection: "open", engines: {} } });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(follower?.getState().connection).toBe("open");
+  });
+
   it("a tab that joins later gets the current state and the last snapshot", async () => {
     const bus = new FakeBus();
     const sources: FakeSource[] = [];
