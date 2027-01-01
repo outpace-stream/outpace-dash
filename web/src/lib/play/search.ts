@@ -36,3 +36,6 @@ export function validateWatchSearch(search: Record<string, unknown>): WatchSearc
   }
   return result;
 }
+
+/** The Now playing page, where a player docks. */
+export const WATCH_PATH = "/watch";

@@ -1,9 +1,10 @@
 import type { Engine } from "@/lib/engines";
 
 /**
- * State of the shared player: one stream at a time, owned by the app shell. A page that wants
- * the player inline registers a slot; with no slot (or after Pop out) the player floats in a
- * pop-up. The player itself, its `<video>` and hls.js, survive every change of mode.
+ * State of the shared players, owned by the app shell: any number of open streams, each in its
+ * own window. At most one is docked, shown inline in the slot a page registers (the Now playing
+ * page); the others, and the docked one while no page shows a slot, float as pop-ups. A player,
+ * its `<video>` and hls.js, survive every change of mode.
  */
 export interface PlayRequest {
   engine: Engine;
@@ -13,89 +14,153 @@ export interface PlayRequest {
   title?: string;
 }
 
-export interface CurrentStream extends PlayRequest {
-  /** Changes only when a different stream starts: the player is keyed on it. */
+/** Where focus goes when a player closes. */
+export type ReturnFocus = () => HTMLElement | null;
+
+export interface OpenPlayer extends PlayRequest {
+  /** The window. Replacing its stream keeps it, with its place and size. */
+  id: number;
+  /** Changes when a different stream starts in the window: the player is keyed on it. */
   token: number;
+  /** The player's heading for the stream (its status title once known). */
+  heading: string | null;
+  returnFocus: ReturnFocus | null;
 }
 
 export interface PlayerState {
-  current: CurrentStream | null;
+  /** Open streams, oldest first. */
+  players: OpenPlayer[];
+  /** Window ids, back to front. */
+  stack: number[];
+  /**
+   * The window that shows in the slot while a page mounts one. It stays set while the viewer is on
+   * another page (the player floats there), and is null after Pop out.
+   */
+  docked: number | null;
   /** The mounted inline slot, if a page shows one. */
   slot: HTMLElement | null;
-  /**
-   * The player stays in the pop-up even though the Now playing page mounts a slot: after Pop
-   * out there. Expand, starting playback and coming back to the page dock it again.
-   */
-  poppedOut: boolean;
-  nextToken: number;
-  /**
-   * The player's heading for the current stream (its status title once known), for the Now
-   * playing entry.
-   */
-  heading: string | null;
+  /** The next window id and stream token. */
+  next: number;
 }
 
+/** What opening a stream does: start docked, take over window `replace`, or add a pop-up. */
+export type OpenTarget = "docked" | "popup" | { replace: number };
+
 export type PlayerAction =
-  | { type: "play"; request: PlayRequest }
-  | { type: "close" }
+  | {
+      type: "open";
+      request: PlayRequest;
+      target: OpenTarget;
+      returnFocus?: ReturnFocus | null;
+    }
+  | { type: "close"; id: number }
   | { type: "slot"; element: HTMLElement }
   | { type: "unslot"; element: HTMLElement }
-  | { type: "popOut" }
-  | { type: "dock" }
+  | { type: "popOut"; id: number }
+  /** Docks window `id`; without one, the front window when none is docked. */
+  | { type: "dock"; id?: number }
+  | { type: "raise"; id: number }
   | { type: "heading"; token: number; heading: string };
 
-export type PlayerMode = "none" | "inline" | "popup";
-
 export const initialPlayerState: PlayerState = {
-  current: null,
+  players: [],
+  stack: [],
+  docked: null,
   slot: null,
-  poppedOut: false,
-  nextToken: 1,
-  heading: null,
+  next: 1,
 };
 
 export function sameStream(a: PlayRequest, b: PlayRequest): boolean {
   return a.engine.id === b.engine.id && a.network === b.network && a.selector === b.selector;
 }
 
+/** The open player of a stream, if it has one. */
+export function findPlayer(state: PlayerState, request: PlayRequest): OpenPlayer | null {
+  return state.players.find((player) => sameStream(player, request)) ?? null;
+}
+
+function toFront(stack: number[], id: number): number[] {
+  return stack.at(-1) === id ? stack : [...stack.filter((item) => item !== id), id];
+}
+
 export function playerReducer(state: PlayerState, action: PlayerAction): PlayerState {
   switch (action.type) {
-    case "play": {
-      const { current } = state;
-      // Playing the stream already on screen keeps it (no reload); another one replaces it.
-      if (current && sameStream(current, action.request)) {
+    case "open": {
+      const { request, target } = action;
+      const returnFocus = action.returnFocus ?? null;
+      const open = findPlayer(state, request);
+      if (open) {
+        // A stream already open keeps its player (no reload).
         return {
           ...state,
-          current: { ...current, ...action.request, token: current.token },
-          poppedOut: false,
+          players: state.players.map((player) =>
+            player === open ? { ...player, ...request, returnFocus } : player,
+          ),
+          stack: toFront(state.stack, open.id),
+          docked: target === "docked" ? open.id : state.docked,
         };
       }
+      const replaced =
+        typeof target === "object"
+          ? state.players.find((player) => player.id === target.replace)
+          : undefined;
+      const token = state.next;
+      const player: OpenPlayer = {
+        ...request,
+        id: replaced?.id ?? token,
+        token,
+        heading: null,
+        returnFocus,
+      };
       return {
         ...state,
-        current: { ...action.request, token: state.nextToken },
-        nextToken: state.nextToken + 1,
-        poppedOut: false,
-        heading: null,
+        players: replaced
+          ? state.players.map((item) => (item === replaced ? player : item))
+          : [...state.players, player],
+        stack: toFront(state.stack, player.id),
+        docked: target === "docked" ? player.id : state.docked,
+        next: token + 1,
       };
     }
     case "close":
-      return { ...state, current: null, poppedOut: false, heading: null };
+      return {
+        ...state,
+        players: state.players.filter((player) => player.id !== action.id),
+        stack: state.stack.filter((id) => id !== action.id),
+        docked: state.docked === action.id ? null : state.docked,
+      };
     case "slot":
       return state.slot === action.element ? state : { ...state, slot: action.element };
     case "unslot":
       return state.slot === action.element ? { ...state, slot: null } : state;
     case "popOut":
-      return state.current ? { ...state, poppedOut: true } : state;
-    case "dock":
-      return { ...state, poppedOut: false };
-    case "heading":
-      return state.current?.token === action.token && state.heading !== action.heading
-        ? { ...state, heading: action.heading }
-        : state;
+      return {
+        ...state,
+        docked: state.docked === action.id ? null : state.docked,
+        stack: toFront(state.stack, action.id),
+      };
+    case "dock": {
+      const id = action.id ?? state.docked ?? state.stack.at(-1) ?? null;
+      return id === state.docked ? state : { ...state, docked: id };
+    }
+    case "raise": {
+      const stack = toFront(state.stack, action.id);
+      return stack === state.stack ? state : { ...state, stack };
+    }
+    case "heading": {
+      const target = state.players.find((player) => player.token === action.token);
+      if (!target || target.heading === action.heading) return state;
+      return {
+        ...state,
+        players: state.players.map((player) =>
+          player === target ? { ...player, heading: action.heading } : player,
+        ),
+      };
+    }
   }
 }
 
-export function playerMode(state: PlayerState): PlayerMode {
-  if (!state.current) return "none";
-  return state.slot && !state.poppedOut ? "inline" : "popup";
+/** Whether window `id` shows in the page rather than as a pop-up. */
+export function isInline(state: PlayerState, id: number): boolean {
+  return state.slot !== null && state.docked === id;
 }

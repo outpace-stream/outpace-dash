@@ -1,4 +1,4 @@
-import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { useRouterState } from "@tanstack/react-router";
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { Page } from "@/components/layout/Page";
@@ -24,7 +24,6 @@ export function PlayPage() {
   const { play: playShared } = usePlayer();
   const { started, outcome, pending, start, abandon: abandonStart } = useHeadlessStart();
   const inputRef = useRef<HTMLInputElement>(null);
-  const navigate = useNavigate();
   // Fetch the shared player's and the watch page's chunks while the viewer picks a stream, so
   // Watch does not wait for them before hls.js.
   useEffect(() => {
@@ -42,7 +41,6 @@ export function PlayPage() {
   // watch page; it shows docked on the watch page.
   const play = useCallback(
     (target: Target) => {
-      abandonStart();
       playShared(
         {
           engine: target.engine,
@@ -50,11 +48,10 @@ export function PlayPage() {
           selector: target.selector,
           title: target.title,
         },
-        { returnFocus: () => document.getElementById(PLAY_INPUT_ID) },
+        { returnFocus: () => document.getElementById(PLAY_INPUT_ID), onOpen: abandonStart },
       );
-      void navigate({ to: "/watch" });
     },
-    [abandonStart, playShared, navigate],
+    [abandonStart, playShared],
   );
 
   const bare = isBareHex(text);

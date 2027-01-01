@@ -1,8 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { Cast, Play, X } from "lucide-react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, MouseEvent } from "react";
 
+import { usePlayer } from "@/components/player/PlayerProvider";
 import { Button } from "@/components/ui/button";
+import { useEngines } from "@/lib/engines";
 import { formatMs, NONE } from "@/lib/format";
 import type { StreamRow } from "@/lib/monitor";
 import { type Lag, type StateBadge, type StreamStatus, stateBadge } from "@/lib/streams";
@@ -119,9 +121,10 @@ export interface StreamRef {
 }
 
 /**
- * Play, Cast and Kill. Play links to the Now playing page, which opens the player for this
- * stream on its engine; Cast opens the renderer picker and is left out when `onCast` is not given (the
- * engine reports casting off).
+ * Play, Cast and Kill. Play links to the Now playing page with this stream, so it can open in a
+ * new tab; a plain click plays it here, which asks first while another stream is open. Cast
+ * opens the renderer picker and is left out when `onCast` is not given (the engine reports
+ * casting off).
  */
 export function StreamActions({
   name,
@@ -141,6 +144,14 @@ export function StreamActions({
 }) {
   const size = labels ? "sm" : "icon";
   const iconClass = labels ? undefined : "size-7";
+  const { play } = usePlayer();
+  const engine = useEngines().data?.engines.find((item) => item.id === stream.engineId);
+  const playHere = (event: MouseEvent) => {
+    // A modified click is the browser's (a new tab); an unknown engine is the page's to explain.
+    if (!engine || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    play({ engine, network: stream.network, selector: stream.id });
+  };
   return (
     <div className={cn("flex shrink-0 items-center gap-1", className)}>
       <Button asChild variant="ghost" size={size} className={iconClass}>
@@ -149,6 +160,7 @@ export function StreamActions({
           search={{ engine: stream.engineId, network: stream.network, id: stream.id }}
           aria-label={labels ? undefined : `Play ${name}`}
           title="Play in the browser"
+          onClick={playHere}
         >
           <Play />
           {labels ? "Play" : null}
