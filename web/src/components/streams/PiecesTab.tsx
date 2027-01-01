@@ -214,7 +214,7 @@ function Bounds({ window }: { window: PieceWindow }) {
     ["Window", range(window.from, window.to), "Pieces described by the strip"],
     ["Playback position", piece(window.pos), "The next piece Outpace outputs"],
     ["Ready after it", `${readyAhead(window)} pc`, "Contiguous held pieces from the position"],
-    ["Delivered", piece(window.delivered), "The last piece handed to viewers"],
+    ["Delivered", piece(window.delivered), "The next piece not fully handed to viewers"],
     ["Live head", piece(window.head), "The corroborated live head"],
     ["Request head", piece(window.last), "The highest piece Outpace may request"],
     ["Peers advertise", range(window.liveFirst, window.liveLast), "Range the unchoked peers hold"],
