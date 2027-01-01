@@ -59,8 +59,54 @@ async function expectDocumentDoesNotScroll(page: Page) {
   expect(scrollHeight).toBeLessThanOrEqual(height);
 }
 
+/** Pages on the shared layout: see "The page is the surface" in AGENTS.md. */
+const surfaceRoutes = ["/play", "/search", "/lists", "/cast"];
+
+/**
+ * Framed boxes in the page's content. Only controls, notices and media may have a border on every
+ * side; everything else is structured with headings, spacing and hairlines.
+ */
+function framedBoxes(page: Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("#main *")]
+      .filter((element) => {
+        if (element.closest("button, a, input, select, textarea, video, [data-notice]")) {
+          return false;
+        }
+        const style = getComputedStyle(element);
+        const framed = ["Top", "Right", "Bottom", "Left"].every(
+          (side) =>
+            Number.parseFloat(style.getPropertyValue(`border-${side.toLowerCase()}-width`)) > 0,
+        );
+        return framed && element.getBoundingClientRect().height > 32;
+      })
+      .map((element) => `${element.tagName.toLowerCase()}.${element.className}`.slice(0, 120)),
+  );
+}
+
 for (const viewport of viewports) {
   test.describe(`${viewport.name} ${viewport.width}px`, () => {
+    for (const route of surfaceRoutes) {
+      test(`content sits on the page without boxes on ${route}`, async ({ page }) => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+        await page.goto(`${route}?engine=home`);
+        await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+        if (route === "/search") {
+          await page.getByRole("searchbox").fill("synthetic");
+          await page.getByRole("searchbox").press("Enter");
+        }
+        await expect(
+          page
+            .locator("#main")
+            .getByRole("listitem")
+            .first()
+            .or(page.locator("#main").getByRole("button", { name: "Watch", exact: true }).first())
+            .first(),
+        ).toBeVisible();
+        expect(await framedBoxes(page)).toEqual([]);
+      });
+    }
+
     test.use({ viewport: { width: viewport.width, height: viewport.height } });
 
     for (const route of routes) {
@@ -1002,6 +1048,7 @@ test("phone list import and downloaded playlist use the selected engine", async 
   await expect(page.getByRole("button", { name: "Watch", exact: true })).toBeEnabled();
   await expectNoHorizontalOverflow(page);
   const event = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export M3U" }).click();
   await page.getByText("Download M3U").click();
   const stream = await (await event).createReadStream();
   let text = "";

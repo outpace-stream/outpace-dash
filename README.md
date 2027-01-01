@@ -710,9 +710,10 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
     state and the stream each one is casting. Each renderer's status refreshes every 5 seconds;
     the renderer list does not poll, because a list request after the engine's 60-second cache
     can start a new network search: Refresh searches again. Stop asks for confirmation and
-    stops whatever the renderer is playing; it stays available when the status cannot be read.
-    The form casts a pasted id or link, `tvbus://` included (a bare hash can be treated as an
-    infohash), to a chosen renderer.
+    stops whatever the renderer is playing; it shows while the renderer may be playing something,
+    which includes a status that cannot be read.
+    The form above the list casts a pasted id or link, `tvbus://` included (a bare hash can be
+    treated as an infohash), to a chosen renderer.
     The proxy waits up to 90 seconds for a cast play. A cold stream can outlast even that; the
     dashboard then asks you to check the renderer's status and retry if nothing plays. The dashboard sends the engine only the
     stream's network and id; the engine gives the renderer its own stream URL, so renderers
@@ -806,8 +807,8 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   VLC registers the handler on iOS and Android, desktop installs usually do not). Below the Play
   form is the **History**: every stream the dashboard's engines played (see
   [Play history](#play-history)), newest first, with its name, engine, when it was last played and
-  how often, refreshed every 10 seconds. A row of an engine no longer configured keeps its place
-  but has no actions. Each row has a remove button (its accessible name is "Remove <stream> from
+  how often, refreshed every 10 seconds (40 rows at first, more with **Show more**). A row of an
+  engine no longer configured keeps its place but has no actions. Each row has a remove button (its accessible name is "Remove <stream> from
   history"), and **Clear history** beside the list header (shown whenever an engine is selected)
   clears that engine's entries after a confirmation that names the engine and how many entries
   go. Focus moves to the next row after a removal, and to the list heading after a clear. The list
@@ -836,10 +837,11 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   Set `OUTPACE_ENABLE_LISTS=1` on a compatible engine and restart it. Search services can
   stay off. Add a public HTTP(S) subscription or upload M3U, W3U, CSV or plain text
   (1 MiB including the JSON wrapper). The engine stores subscription URLs, including any
-  query tokens. Anyone with dashboard access can manage them. Select a list to rename,
-  refresh or remove it. Filter channels by name as you type and by group, then choose Watch.
-  Download M3U exports the filtered selection with playback URLs using the engine’s
-  `public_url`, or this dashboard’s proxy if unset. With `public_url`, Copy M3U URL
+  query tokens. Anyone with dashboard access can manage them. Pick a list beside the channels
+  (from a menu above them on narrower screens); the menu next to its name refreshes, renames or
+  removes it. Filter channels by name as you type and by group, then choose Watch. **Export M3U**
+  holds both exports: Download M3U saves the filtered selection with playback URLs using the
+  engine’s `public_url`, or this dashboard’s proxy if unset. With `public_url`, Copy M3U URL
   also gives IPTV clients the engine’s live export address. Keep the chosen host reachable
   from those clients. The engine generates HTTP playback URLs, so TLS-only proxies may need
   to rewrite the live export.

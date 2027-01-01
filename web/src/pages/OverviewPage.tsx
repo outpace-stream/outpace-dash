@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { useBroadcasts } from "@/components/broadcasts/queries";
+import { PageHeader } from "@/components/layout/Page";
 import { ActivityCards } from "@/components/overview/ActivityCards";
 import { ActivityTable } from "@/components/overview/ActivityTable";
 import { BroadcastDetail } from "@/components/overview/BroadcastDetail";
@@ -33,7 +34,6 @@ import { StreamHistory, StreamHistoryContext, sampleFromStatus } from "@/lib/str
 import { sortRows, useStreamSort } from "@/lib/stream-sort";
 import { streamName } from "@/lib/streams";
 import { cn } from "@/lib/utils";
-import { PageHeader, sectionFor } from "@/pages/SectionPage";
 
 const FALLBACK_TITLE =
   "This engine does not report traffic totals: the value is the sum of the activity rows below.";
@@ -492,7 +492,6 @@ function Monitor({
 export function OverviewPage() {
   // Sparkline history per engine, kept while this page is open (bounded: one entry per engine).
   const historyStore = useRef(new Map<string, TotalsHistory>());
-  const section = sectionFor("/overview");
   const engines = useEngines();
   const { engine } = useEngineScope();
 
@@ -540,7 +539,7 @@ export function OverviewPage() {
     <div className="flex min-w-0 flex-col gap-4 xl:min-h-0 xl:flex-1 xl:gap-3">
       <div className="flex min-w-0 shrink-0 flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <div className="min-w-0 flex-[1_1_16rem]">
-          <PageHeader section={section} />
+          <PageHeader path="/overview" />
         </div>
         <div ref={setChipSlot} className="empty:hidden" />
       </div>

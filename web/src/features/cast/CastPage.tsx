@@ -1,16 +1,10 @@
 import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { Page, rowClass, Section, SectionText } from "@/components/layout/Page";
+import { Status } from "@/components/layout/Status";
 import { TvbusOff } from "@/components/play/TvbusOff";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
-import {
-  ConfirmButton,
-  EngineGroups,
-  Notice,
-  RequestError,
-  SectionCard,
-  StatusPill,
-} from "@/features/ops/components";
-import { OpsPage } from "@/features/ops/OpsPage";
+import { ConfirmButton, EngineGroups, Notice, RequestError } from "@/features/ops/components";
 import { useEngines } from "@/lib/engines";
 import { describeKind, isBareHex, parseSelector } from "@/lib/play/selector";
 import { useTvbusOff } from "@/lib/play/tvbus";
@@ -48,52 +42,48 @@ function TargetItem({ engineId, target }: { engineId: string; target: CastTarget
   const detail = targetDetail(target);
 
   return (
-    <li
-      data-cast-target={target.id}
-      className="flex min-w-0 flex-col gap-2 rounded-lg border bg-background/40 p-3"
-    >
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="break-words text-sm font-medium">{target.name}</p>
-          {detail ? <p className="break-all text-xs text-muted-foreground">{detail}</p> : null}
-        </div>
-        {status.data ? (
-          <StatusPill tone={transportTone(state)} title={status.data.transportStatus ?? undefined}>
-            {transportLabel(state)}
-          </StatusPill>
+    <li data-cast-target={target.id} className={rowClass}>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <p className="break-words text-sm font-medium">{target.name}</p>
+        {detail ? <p className="break-words text-xs text-muted-foreground">{detail}</p> : null}
+        {status.isPending ? (
+          <p className="text-xs text-muted-foreground">Reading status…</p>
+        ) : status.isError ? (
+          <RequestError error={status.error} />
+        ) : cast ? (
+          <p className="min-w-0 break-all text-xs">
+            <span className="text-muted-foreground">Casting </span>
+            <code className="font-mono">
+              {cast.network}/{cast.id}
+            </code>
+            <span className="text-muted-foreground">
+              {status.data.fetching
+                ? `, fetching (${cast.streamConnections ?? 1} ${cast.streamConnections === 1 ? "connection" : "connections"})`
+                : ", not fetching the stream"}
+            </span>
+          </p>
+        ) : (
+          <p className="text-xs text-muted-foreground">Not casting from this engine.</p>
+        )}
+        {stop.isError ? (
+          <p role="alert" className="min-w-0 break-words text-xs text-destructive">
+            Stop failed: {stop.error.message}
+          </p>
         ) : null}
       </div>
-      {status.isPending ? (
-        <p className="text-xs text-muted-foreground">Reading status…</p>
-      ) : status.isError ? (
-        <RequestError error={status.error} />
-      ) : cast ? (
-        <p className="min-w-0 break-all text-xs">
-          <span className="text-muted-foreground">Casting </span>
-          <code className="font-mono">
-            {cast.network}/{cast.id}
-          </code>
-          <span className="text-muted-foreground">
-            {status.data.fetching
-              ? `, fetching (${cast.streamConnections ?? 1} ${cast.streamConnections === 1 ? "connection" : "connections"})`
-              : ", not fetching the stream"}
-          </span>
-        </p>
-      ) : (
-        <p className="text-xs text-muted-foreground">Not casting from this engine.</p>
-      )}
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <ConfirmButton
-          label="Stop"
-          confirmLabel={`Stop whatever ${target.name} is playing`}
-          disabled={!stoppable}
-          pending={stop.isPending}
-          onConfirm={() => stop.mutate(target.id)}
-        />
-        {stop.isError ? (
-          <span role="alert" className="min-w-0 break-words text-xs text-destructive">
-            Stop failed: {stop.error.message}
-          </span>
+      <div className="flex min-w-0 flex-wrap items-center gap-3">
+        {status.data ? (
+          <Status tone={transportTone(state)} title={status.data.transportStatus ?? undefined}>
+            {transportLabel(state)}
+          </Status>
+        ) : null}
+        {stoppable ? (
+          <ConfirmButton
+            label="Stop"
+            confirmLabel={`Stop whatever ${target.name} is playing`}
+            pending={stop.isPending}
+            onConfirm={() => stop.mutate(target.id)}
+          />
         ) : null}
       </div>
     </li>
@@ -125,7 +115,7 @@ function CastForm({ engineId, targets }: { engineId: string; targets: CastTarget
     <form
       onSubmit={submit}
       aria-label="Cast a stream"
-      className="flex min-w-0 flex-col gap-2 border-t pt-3"
+      className="flex min-w-0 max-w-4xl flex-col gap-2"
     >
       <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,14rem)_auto] sm:items-end">
         <label
@@ -221,7 +211,7 @@ function EngineCast({ engineId }: { engineId: string }) {
   if (gate.off) {
     body = <CastOffNotice />;
   } else if (gate.loading) {
-    body = <Notice>Loading renderers…</Notice>;
+    body = <SectionText>Loading renderers…</SectionText>;
   } else if (gate.unsupported) {
     body = <CastUnsupportedNotice />;
   } else if (gate.targets.isError) {
@@ -232,37 +222,41 @@ function EngineCast({ engineId }: { engineId: string }) {
     );
   } else if (!data || data.targets.length === 0) {
     body = (
-      <Notice>
+      <SectionText>
         No renderers found. Renderers must be on the engine's local network and offer AVTransport
         (DLNA/UPnP); Refresh searches again.
-      </Notice>
+      </SectionText>
     );
   } else {
     body = (
-      <>
-        <ul className="flex min-w-0 flex-col gap-2" aria-label="Renderers">
-          {data.targets.map((target) => (
-            <TargetItem key={target.id} engineId={engineId} target={target} />
-          ))}
-        </ul>
-        <CastForm engineId={engineId} targets={data.targets} />
-      </>
+      <ul className="flex min-w-0 flex-col divide-y" aria-label="Renderers">
+        {data.targets.map((target) => (
+          <TargetItem key={target.id} engineId={engineId} target={target} />
+        ))}
+      </ul>
     );
   }
 
   return (
-    <SectionCard
-      testId="cast-card"
-      title={
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-          <span>Renderers</span>
-          {data && available ? <Discovered data={data} /> : null}
-        </span>
-      }
-      action={available ? <RefreshTargets engineId={engineId} /> : null}
-    >
-      {body}
-    </SectionCard>
+    <div className="flex min-w-0 flex-col gap-9">
+      {available && data && data.targets.length > 0 ? (
+        <CastForm engineId={engineId} targets={data.targets} />
+      ) : null}
+      <Section
+        title="Renderers"
+        count={available ? data?.targets.length : null}
+        actions={
+          available ? (
+            <>
+              {data ? <Discovered data={data} /> : null}
+              <RefreshTargets engineId={engineId} />
+            </>
+          ) : null
+        }
+      >
+        {body}
+      </Section>
+    </div>
   );
 }
 
@@ -273,8 +267,8 @@ export function CastView() {
 /** The /cast route's page; loaded on demand by the router. */
 export function CastPage() {
   return (
-    <OpsPage path="/cast">
+    <Page path="/cast">
       <CastView />
-    </OpsPage>
+    </Page>
   );
 }

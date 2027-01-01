@@ -212,22 +212,6 @@ for (const viewport of viewports) {
       await expect(streamInput(page)).toBeVisible();
     });
 
-    test("search and history lists have the same size", async ({ page }) => {
-      await page.goto("/play?engine=home");
-      const history = page.getByRole("region", { name: "Play history" });
-      await expect(history.getByTestId("history-row")).toHaveCount(3);
-      await expectNoHorizontalOverflow(page);
-      const historyBox = await history.boundingBox();
-      await page.goto("/search?engine=home");
-      const results = page.getByRole("region", { name: "Search results" });
-      await expect(results).toBeVisible();
-      const resultsBox = await results.boundingBox();
-      if (viewport.width >= 640) {
-        expect(resultsBox?.height).toBe(historyBox?.height);
-        expect(resultsBox?.width).toBe(historyBox?.width);
-      }
-    });
-
     test("removes a history entry and clears the engine's history", async ({ page, baseURL }) => {
       // Its own mock session, so the other tests still see the full history.
       await page.context().addCookies([

@@ -50,7 +50,6 @@ export interface Section {
   /** Shorter label for the phone tab bar. */
   shortLabel?: string;
   icon: React.ComponentType<{ className?: string }>;
-  description: string;
   /** Shown in the phone tab bar instead of the More sheet. */
   phoneTab?: boolean;
 }
@@ -62,8 +61,6 @@ export const sections: Section[] = [
     group: "system",
     label: "Overview",
     icon: Activity,
-    description:
-      "Traffic totals and everything active on the selected engine: played streams and broadcasts.",
     phoneTab: true,
   },
   {
@@ -71,24 +68,18 @@ export const sections: Section[] = [
     group: "system",
     label: "Engine",
     icon: Cpu,
-    description:
-      "Health, sessions, network policy, listeners, NAT and port mapping, DHT, memory and features.",
   },
   {
     path: "/settings",
     group: "system",
     label: "Settings",
     icon: Settings,
-    description:
-      "The selected engine's properties, where each value comes from and when it applies, and the dashboard's engines.",
   },
   {
     path: "/play",
     group: "watch",
     label: "Play",
     icon: PlayCircle,
-    description:
-      "Paste a content id, acestream:// or tvbus:// link, magnet or infohash, or replay one.",
     phoneTab: true,
   },
   {
@@ -97,7 +88,6 @@ export const sections: Section[] = [
     feature: { key: "search", hint: "set OUTPACE_COMPAT_ACESTREAM_SERVICES=1" },
     label: "Search",
     icon: Search,
-    description: "Find streams by name and play, start or open them.",
     phoneTab: true,
   },
   {
@@ -105,7 +95,6 @@ export const sections: Section[] = [
     group: "watch",
     label: "Lists",
     icon: ListVideo,
-    description: "Browse channels, manage subscriptions and export M3U playlists.",
   },
   {
     path: "/cast",
@@ -113,7 +102,6 @@ export const sections: Section[] = [
     feature: { key: "cast", hint: "set OUTPACE_ENABLE_CAST=1" },
     label: "Cast devices",
     icon: Cast,
-    description: "Renderers on the network: play, stop and status.",
   },
   {
     path: "/origin-hls",
@@ -121,7 +109,6 @@ export const sections: Section[] = [
     feature: { key: "managed_hls", hint: "set OUTPACE_MANAGED_HLS=1" },
     label: "Origin HLS",
     icon: Tv,
-    description: "Origin HLS status and stop.",
   },
   {
     path: "/broadcasts",
@@ -130,7 +117,6 @@ export const sections: Section[] = [
     label: "Broadcasts",
     shortLabel: "Broadcast",
     icon: Radio,
-    description: "Create broadcasts, set pull sources and show RTMP and SRT ingest URLs.",
     phoneTab: true,
   },
   {
@@ -139,6 +125,11 @@ export const sections: Section[] = [
     feature: { key: "support_sources", hint: "set OUTPACE_SUPPORT_SOURCES to declare some" },
     label: "Support sources",
     icon: Waves,
-    description: "List, start and stop support sources.",
   },
 ];
+
+export function sectionFor(path: SectionPath): Section {
+  const section = sections.find((item) => item.path === path);
+  if (!section) throw new Error(`unknown section ${path}`);
+  return section;
+}

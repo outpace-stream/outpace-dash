@@ -2,6 +2,16 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderApp, stubApi } from "@/test/render";
 
+/** Opens the selected list's menu and picks an action. */
+async function pick(list: string, action: string) {
+  fireEvent.keyDown(screen.getByRole("button", { name: `Manage ${list}` }), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: action }));
+}
+
+async function openExport() {
+  fireEvent.click(await screen.findByRole("button", { name: "Export M3U" }));
+}
+
 beforeEach(() => {
   window.localStorage.clear();
   vi.stubGlobal("matchMedia", () => ({
@@ -101,7 +111,7 @@ it("renames and removes a list in dialogs, and keeps a failed rename open", asyn
   await screen.findByRole("option", { name: "Local (0)" });
   fireEvent.change(screen.getByLabelText("Channel list"), { target: { value: id } });
 
-  fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+  await pick("Local", "Rename");
   const dialog = within(await screen.findByRole("dialog"));
   const input = dialog.getByLabelText("List name");
   expect(input).toHaveValue("Local");
@@ -115,11 +125,11 @@ it("renames and removes a list in dialogs, and keeps a failed rename open", asyn
   await screen.findByRole("option", { name: "Renamed (0)" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-  fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+  await pick("Renamed", "Remove");
   const confirm = within(await screen.findByRole("alertdialog", { name: "Remove Renamed?" }));
   fireEvent.click(confirm.getByRole("button", { name: "Cancel" }));
   expect(name).toBe("Renamed");
-  fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+  await pick("Renamed", "Remove");
   fireEvent.click(await screen.findByRole("button", { name: "Remove list" }));
   await screen.findByText(/Add a list to browse/);
   expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -183,8 +193,9 @@ it("exports what the search box shows, even before the filter applies", async ()
     url.includes("playlist.m3u") ? new Response(null, { status: 500 }) : undefined,
   );
   renderApp("/lists?engine=home");
+  fireEvent.change(await screen.findByLabelText("Find channels"), { target: { value: " abc " } });
+  await openExport();
   const download = await screen.findByRole("button", { name: "Download M3U" });
-  fireEvent.change(screen.getByLabelText("Find channels"), { target: { value: " abc " } });
   fireEvent.click(download);
   expect(requested("/e/home/playlist.m3u?q=abc")).toBe(true);
   expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 500");
@@ -215,7 +226,7 @@ it("says so on the page when the list was already removed elsewhere", async () =
   renderApp("/lists?engine=home");
   await screen.findByRole("option", { name: "First (1)" });
   fireEvent.change(screen.getByLabelText("Channel list"), { target: { value: id } });
-  fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+  await pick("First", "Remove");
   fireEvent.click(await screen.findByRole("button", { name: "Remove list" }));
   await screen.findByText(/Add a list to browse/);
   expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -235,6 +246,7 @@ it("copies the M3U URL on plain HTTP, where the Clipboard API is missing", async
   });
   try {
     renderApp("/lists?engine=home");
+    await openExport();
     fireEvent.click(await screen.findByRole("button", { name: "Copy M3U URL" }));
     expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
     expect(copied).toMatch(/^http.*\/playlist\.m3u$/);
@@ -242,4 +254,30 @@ it("copies the M3U URL on plain HTTP, where the Clipboard API is missing", async
   } finally {
     Reflect.deleteProperty(document, "execCommand");
   }
+});
+
+it("keeps a refused import open with its error", async () => {
+  stubTwoLists((method, url) =>
+    method === "POST" && url === "/e/home/lists" ? new Response(null, { status: 409 }) : undefined,
+  );
+  renderApp("/lists?engine=home");
+  await screen.findByRole("option", { name: "First (1)" });
+  fireEvent.click(screen.getByRole("button", { name: "Add list" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Add list" }));
+  fireEvent.change(dialog.getByLabelText("List name"), { target: { value: "Third" } });
+  fireEvent.change(dialog.getByLabelText("Subscription URL"), {
+    target: { value: "https://example.org/a" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Import" }));
+  expect(await dialog.findByRole("alert")).toHaveTextContent("Another list is updating");
+  expect(dialog.getByLabelText("List name")).toHaveValue("Third");
+});
+
+it("switches lists from the side list", async () => {
+  const { second, requested } = stubTwoLists();
+  renderApp("/lists?engine=home");
+  const side = within(await screen.findByRole("navigation", { name: "Lists" }));
+  fireEvent.click(side.getByRole("button", { name: /^Second/ }));
+  await waitFor(() => expect(requested(`/e/home/lists/${second}/channels`)).toBe(true));
+  expect(screen.getByRole("heading", { level: 2, name: "Second" })).toBeInTheDocument();
 });

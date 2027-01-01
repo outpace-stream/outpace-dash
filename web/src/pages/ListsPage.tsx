@@ -1,7 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Download, Play, Plus, RefreshCw, Search } from "lucide-react";
+import { ChevronDown, Download, MoreHorizontal, Play, Plus, RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Page, rowClass, Section, SectionText } from "@/components/layout/Page";
+import { SideList } from "@/components/layout/SideList";
 import { CopyButton } from "@/components/player/CopyButton";
 import { usePlayer } from "@/components/player/PlayerProvider";
 import {
@@ -23,13 +25,20 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { Engine } from "@/lib/engines";
 import { proxyUrl, publicUrl } from "@/lib/play/api";
 import { parseSelector } from "@/lib/play/selector";
 import { useEngineScope } from "@/lib/scope";
-import { PageHeader, sectionFor } from "@/pages/SectionPage";
+import { cn } from "@/lib/utils";
 
 type List = {
   id: string;
@@ -121,6 +130,61 @@ function RenameDialog({
               Cancel
             </Button>
             <Button disabled={busy}>{busy ? "Renaming…" : "Rename"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Stays open until the engine answers, so a failure keeps what was entered. */
+function AddDialog({
+  open,
+  onClose,
+  busy,
+  error,
+  onCloseAutoFocus,
+  onAdd,
+}: Omit<ListDialogProps, "name"> & { onAdd: (form: FormData) => void }) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && !busy && onClose()}>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
+        <form
+          className="grid min-w-0 gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!busy) onAdd(new FormData(e.currentTarget));
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Add list</DialogTitle>
+            <DialogDescription>Subscribe to a URL, or upload a file once.</DialogDescription>
+          </DialogHeader>
+          <Input
+            name="name"
+            required
+            maxLength={128}
+            autoComplete="off"
+            placeholder="List name"
+            aria-label="List name"
+          />
+          <Input
+            name="url"
+            type="url"
+            autoComplete="off"
+            placeholder="Public HTTP(S) subscription URL"
+            aria-label="Subscription URL"
+          />
+          <label htmlFor="list-file" className="grid min-w-0 gap-2 text-sm">
+            Or upload M3U, W3U, CSV or text
+            <Input id="list-file" name="file" type="file" />
+          </label>
+          <DialogError error={error} />
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+              Cancel
+            </Button>
+            <Button disabled={busy}>{busy ? "Importing…" : "Import"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -257,20 +321,31 @@ function Library({ engine }: { engine: Engine }) {
   // The opener is gone once its list is, and everything is disabled while busy: then the list
   // selector takes the focus, as soon as it can.
   const selectorRef = useRef<HTMLSelectElement>(null);
-  const renameRef = useRef<HTMLButtonElement>(null);
-  const removeRef = useRef<HTMLButtonElement>(null);
-  const focusSelector = useRef(false);
+  const sideRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLButtonElement>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
+  const focusLater = useRef<{ opener: HTMLElement | null } | null>(null);
+  /**
+   * Only one of the two list pickers is displayed; focusing the other does nothing. Without lists
+   * there is neither, so Add list takes the focus.
+   */
+  const focusOn = useCallback((opener: HTMLElement | null) => {
+    for (const element of [opener, selectorRef.current, sideRef.current, addRef.current]) {
+      element?.focus();
+      if (element && document.activeElement === element) return;
+    }
+  }, []);
   function returnFocus(event: Event, opener: HTMLButtonElement | null) {
     event.preventDefault();
-    if (opener) return opener.focus();
-    if (selectorRef.current?.disabled) focusSelector.current = true;
-    else selectorRef.current?.focus();
+    if (busy) focusLater.current = { opener };
+    else focusOn(opener);
   }
   useEffect(() => {
-    if (busy || !focusSelector.current) return;
-    focusSelector.current = false;
-    selectorRef.current?.focus();
-  }, [busy]);
+    if (busy || !focusLater.current) return;
+    const { opener } = focusLater.current;
+    focusLater.current = null;
+    focusOn(opener);
+  }, [busy, focusOn]);
   /** Resolves to whether the action succeeded, once the page is no longer busy. */
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -320,130 +395,275 @@ function Library({ engine }: { engine: Engine }) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
+  async function add(form: FormData) {
+    const name = String(form.get("name")).trim();
+    const url = String(form.get("url")).trim();
+    const file = form.get("file");
+    const uploaded = file instanceof File && !!file.name;
+    if (!name || !!url === uploaded)
+      throw new Error("Enter a name and choose either a URL or a file.");
+    if (uploaded && file.size > 1048576) throw new Error("Choose a file smaller than 1 MiB.");
+    await change("POST", "lists", uploaded ? { name, content: await file.text() } : { name, url });
+  }
   // An open dialog shows its own error. Without its list (removed elsewhere) none is open.
   const openDialog = current ? dialog : null;
-  const message = (!openDialog && error) || lists.error?.message || result.error?.message;
+  const message =
+    (!openDialog && !adding && error) || lists.error?.message || result.error?.message;
+  const count = result.data && !stale ? result.data.length : null;
+  const notes = current
+    ? [
+        current.failed && "Refresh failed, showing saved channels.",
+        current.unsupported > 0 && `${current.unsupported} unsupported skipped.`,
+      ]
+        .filter(Boolean)
+        .join(" ")
+    : "";
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <NativeSelect
-          ref={selectorRef}
-          className="w-64 flex-1 sm:max-w-sm"
-          aria-label="Channel list"
-          value={current?.id ?? ""}
-          onChange={(e) => choose(e.target.value)}
-          disabled={busy}
-        >
-          <option value="">All channels</option>
-          {lists.data?.map((l) => (
-            <option key={l.id} value={l.id}>
-              {l.name} ({l.channels}){l.failed ? " · Refresh failed" : ""}
-            </option>
-          ))}
-        </NativeSelect>
-        <Button
-          variant="outline"
-          size="icon"
-          aria-label="Reload library"
-          title="Reload library"
-          disabled={busy}
-          onClick={() => void client.invalidateQueries({ queryKey: key })}
-        >
-          <RefreshCw />
-        </Button>
-        <Button
-          className="sm:ml-auto"
-          disabled={!lists.data || busy}
-          onClick={() => setAdding(!adding)}
-        >
-          <Plus />
-          Add list
-        </Button>
-      </div>
+    <Page
+      path="/lists"
+      actions={
+        <>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Reload library"
+            title="Reload library"
+            disabled={busy}
+            onClick={() => void client.invalidateQueries({ queryKey: key })}
+          >
+            <RefreshCw />
+          </Button>
+          <Button
+            ref={addRef}
+            disabled={!lists.data || busy}
+            onClick={() => {
+              setError("");
+              setAdding(true);
+            }}
+          >
+            <Plus />
+            Add list
+          </Button>
+        </>
+      }
+    >
+      <AddDialog
+        open={adding}
+        onClose={() => {
+          setError("");
+          setAdding(false);
+        }}
+        busy={busy}
+        error={error}
+        onCloseAutoFocus={(event) => returnFocus(event, addRef.current)}
+        onAdd={(form) => void run(() => add(form))}
+      />
       {message && (
         <p role="alert" className="text-sm text-destructive">
           {message}
         </p>
       )}
-      {adding && (
-        <form
-          className="grid gap-3 rounded-xl border bg-card p-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const form = new FormData(e.currentTarget);
-            void run(async () => {
-              const name = String(form.get("name")).trim();
-              const url = String(form.get("url")).trim();
-              const file = form.get("file");
-              const uploaded = file instanceof File && !!file.name;
-              if (!name || !!url === uploaded)
-                throw new Error("Enter a name and choose either a URL or a file.");
-              if (uploaded && file.size > 1048576)
-                throw new Error("Choose a file smaller than 1 MiB.");
-              await change(
-                "POST",
-                "lists",
-                uploaded ? { name, content: await file.text() } : { name, url },
-              );
-            });
-          }}
-        >
-          <Input
-            name="name"
-            required
-            maxLength={128}
-            placeholder="List name"
-            aria-label="List name"
+      {lists.isPending ? (
+        <SectionText>Loading lists…</SectionText>
+      ) : lists.data?.length === 0 ? (
+        <SectionText>Add a list to browse channels on {engine.name}.</SectionText>
+      ) : null}
+      {!!lists.data?.length && (
+        <div className="flex min-w-0 gap-8">
+          <SideList
+            label="Lists"
+            current={current?.id ?? ""}
+            currentRef={sideRef}
+            disabled={busy}
+            onSelect={choose}
+            items={[
+              { id: "", label: "All channels" },
+              ...lists.data.map((l) => ({ id: l.id, label: l.name, count: l.channels })),
+            ]}
           />
-          <Input
-            name="url"
-            type="url"
-            autoComplete="off"
-            placeholder="Public HTTP(S) subscription URL"
-            aria-label="Subscription URL"
-          />
-          <label htmlFor="list-file" className="grid min-w-0 gap-2 text-sm">
-            Or upload M3U, W3U, CSV or text
-            <Input id="list-file" name="file" type="file" />
-          </label>
-          <div className="flex gap-2">
-            <Button disabled={busy}>Import</Button>
-            <Button type="button" variant="outline" onClick={() => setAdding(false)}>
-              Cancel
-            </Button>
+          <div className="flex min-w-0 flex-1 flex-col gap-4">
+            <form
+              className="flex min-w-0 flex-wrap gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                applyText();
+              }}
+            >
+              <NativeSelect
+                ref={selectorRef}
+                className="w-full lg:hidden"
+                aria-label="Channel list"
+                value={current?.id ?? ""}
+                onChange={(e) => choose(e.target.value)}
+                disabled={busy}
+              >
+                <option value="">All channels</option>
+                {lists.data.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name} ({l.channels}){l.failed ? " · Refresh failed" : ""}
+                  </option>
+                ))}
+              </NativeSelect>
+              <div className="relative min-w-0 flex-1 basis-56">
+                <Search
+                  aria-hidden
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  type="search"
+                  placeholder="Find channels"
+                  aria-label="Find channels"
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  className="pl-8"
+                />
+              </div>
+              {groups.some(Boolean) && (
+                <NativeSelect
+                  className="w-full sm:w-64"
+                  aria-label="Group"
+                  value={group === null ? "" : `=${group}`}
+                  onChange={(e) => {
+                    setGroup(e.target.value ? e.target.value.slice(1) : null);
+                    setLimit(40);
+                  }}
+                >
+                  <option value="">All groups</option>
+                  {groups.map((g) => (
+                    <option key={g} value={`=${g}`}>
+                      {g || "Ungrouped"}
+                    </option>
+                  ))}
+                </NativeSelect>
+              )}
+            </form>
+            <Section
+              title={current?.name ?? "All channels"}
+              count={count}
+              description={notes || undefined}
+              actions={
+                <>
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button size="sm" variant="outline">
+                        Export M3U
+                        <ChevronDown />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent
+                      align="end"
+                      className="flex w-auto flex-col items-stretch gap-2 p-2"
+                    >
+                      <Button variant="outline" disabled={busy} onClick={() => void run(download)}>
+                        <Download />
+                        Download M3U
+                      </Button>
+                      {link && <CopyButton text={link} label="Copy M3U URL" size="default" />}
+                    </PopoverContent>
+                  </Popover>
+                  {current && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          ref={menuRef}
+                          size="sm"
+                          variant="ghost"
+                          className="px-2"
+                          aria-label={`Manage ${current.name}`}
+                          disabled={busy}
+                        >
+                          <MoreHorizontal />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        {current.remote && (
+                          <DropdownMenuItem
+                            onSelect={() => void run(() => change("POST", `${prefix}refresh`))}
+                          >
+                            Refresh
+                          </DropdownMenuItem>
+                        )}
+                        <DropdownMenuItem onSelect={() => open("rename")}>Rename</DropdownMenuItem>
+                        <DropdownMenuItem variant="destructive" onSelect={() => open("remove")}>
+                          Remove
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+                </>
+              }
+            >
+              <p role="status" className="sr-only">
+                {count === null ? "" : `${count} ${count === 1 ? "channel" : "channels"}`}
+              </p>
+              {result.isPending ? (
+                <SectionText>Loading channels…</SectionText>
+              ) : result.data?.length === 0 && !stale ? (
+                <SectionText>No matching channels.</SectionText>
+              ) : null}
+              <div
+                aria-busy={stale}
+                className="divide-y transition-opacity empty:hidden aria-busy:opacity-60"
+              >
+                {result.data?.slice(0, limit).map((c, i) => {
+                  const target = parseSelector(
+                    c.network === "tvbus" ? `tvbus://${c.id}` : `cid:${c.id}`,
+                  );
+                  return (
+                    <div
+                      // biome-ignore lint/suspicious/noArrayIndexKey: individual lists preserve identical duplicate rows without local state.
+                      key={`${c.network}-${c.id}-${i}`}
+                      className={cn(rowClass, "flex-row items-center justify-between gap-3")}
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">{c.name}</p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {[c.group, c.network].filter(Boolean).join(" · ")}
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="shrink-0"
+                        disabled={!target.ok}
+                        onClick={() => {
+                          if (target.ok) {
+                            player.play({
+                              engine,
+                              network: target.network,
+                              selector: target.selector,
+                              title: c.name,
+                            });
+                            void navigate({ to: "/watch" });
+                          }
+                        }}
+                      >
+                        <Play />
+                        Watch
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+              {(result.data?.length ?? 0) > limit && (
+                <Button variant="outline" className="mt-4" onClick={() => setLimit(limit + 40)}>
+                  Show more
+                </Button>
+              )}
+            </Section>
           </div>
-        </form>
+        </div>
       )}
       {current && (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          {current.unsupported > 0 && (
-            <span className="w-full text-muted-foreground sm:w-auto">
-              {current.unsupported} unsupported skipped
-            </span>
-          )}
-          {current.failed && <span>Refresh failed. Showing saved channels.</span>}
-          {current.remote && (
-            <Button
-              disabled={busy}
-              variant="outline"
-              onClick={() => void run(() => change("POST", `${prefix}refresh`))}
-            >
-              Refresh
-            </Button>
-          )}
-          <Button ref={renameRef} disabled={busy} variant="outline" onClick={() => open("rename")}>
-            Rename
-          </Button>
-          <Button ref={removeRef} disabled={busy} variant="outline" onClick={() => open("remove")}>
-            Remove
-          </Button>
+        <>
+          {" "}
           <RenameDialog
             open={openDialog === "rename"}
             onClose={closeDialog}
             name={current.name}
             busy={busy}
             error={error}
-            onCloseAutoFocus={(event) => returnFocus(event, renameRef.current)}
+            onCloseAutoFocus={(event) => returnFocus(event, menuRef.current)}
             onRename={(name) =>
               // Closed after the page is idle again, when the Rename button can take the focus.
               void run(() => change("PATCH", prefix.slice(0, -1), { name })).then(
@@ -457,133 +677,21 @@ function Library({ engine }: { engine: Engine }) {
             name={current.name}
             busy={busy}
             error={error}
-            onCloseAutoFocus={(event) => returnFocus(event, removeRef.current)}
+            onCloseAutoFocus={(event) => returnFocus(event, menuRef.current)}
             onRemove={() => void run(() => change("DELETE", prefix.slice(0, -1)))}
           />
-        </div>
-      )}
-      {lists.isPending ? (
-        <p>Loading lists…</p>
-      ) : lists.data?.length === 0 ? (
-        <p className="text-muted-foreground">Add a list to browse channels on {engine.name}.</p>
-      ) : null}
-      {!!lists.data?.length && (
-        <>
-          <form
-            className="flex min-w-0 flex-wrap gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              applyText();
-            }}
-          >
-            <div className="relative min-w-0 flex-1 basis-56">
-              <Search
-                aria-hidden
-                className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                type="search"
-                placeholder="Find channels"
-                aria-label="Find channels"
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                className="pl-8"
-              />
-            </div>
-            {groups.some(Boolean) && (
-              <NativeSelect
-                className="w-full sm:w-64"
-                aria-label="Group"
-                value={group === null ? "" : `=${group}`}
-                onChange={(e) => {
-                  setGroup(e.target.value ? e.target.value.slice(1) : null);
-                  setLimit(40);
-                }}
-              >
-                <option value="">All groups</option>
-                {groups.map((g) => (
-                  <option key={g} value={`=${g}`}>
-                    {g || "Ungrouped"}
-                  </option>
-                ))}
-              </NativeSelect>
-            )}
-          </form>
-          <div className="flex flex-wrap items-center gap-2">
-            <p role="status" className="w-full text-sm text-muted-foreground sm:mr-auto sm:w-auto">
-              {result.data &&
-                !stale &&
-                `${result.data.length} ${result.data.length === 1 ? "channel" : "channels"}`}
-            </p>
-            <Button variant="outline" disabled={busy} onClick={() => void run(download)}>
-              <Download />
-              Download M3U
-            </Button>
-            {link && <CopyButton text={link} label="Copy M3U URL" size="default" />}
-          </div>
-          {result.isPending ? (
-            <p>Loading channels…</p>
-          ) : result.data?.length === 0 && !stale ? (
-            <p>No matching channels.</p>
-          ) : null}
-          <div
-            aria-busy={stale}
-            className="divide-y rounded-xl border bg-card transition-opacity empty:hidden aria-busy:opacity-60"
-          >
-            {result.data?.slice(0, limit).map((c, i) => {
-              const target = parseSelector(
-                c.network === "tvbus" ? `tvbus://${c.id}` : `cid:${c.id}`,
-              );
-              return (
-                <div
-                  // biome-ignore lint/suspicious/noArrayIndexKey: individual lists preserve identical duplicate rows without local state.
-                  key={`${c.network}-${c.id}-${i}`}
-                  className="flex items-center justify-between gap-3 p-3"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate font-medium">{c.name}</p>
-                    <p className="truncate text-sm text-muted-foreground">
-                      {[c.group, c.network].filter(Boolean).join(" · ")}
-                    </p>
-                  </div>
-                  <Button
-                    variant="secondary"
-                    disabled={!target.ok}
-                    onClick={() => {
-                      if (target.ok) {
-                        player.play({
-                          engine,
-                          network: target.network,
-                          selector: target.selector,
-                          title: c.name,
-                        });
-                        void navigate({ to: "/watch" });
-                      }
-                    }}
-                  >
-                    <Play />
-                    Watch
-                  </Button>
-                </div>
-              );
-            })}
-          </div>
-          {(result.data?.length ?? 0) > limit && (
-            <Button variant="outline" onClick={() => setLimit(limit + 40)}>
-              Show more
-            </Button>
-          )}
         </>
       )}
-    </div>
+    </Page>
   );
 }
 export function ListsPage() {
   const { engine } = useEngineScope();
-  return (
-    <div className="grid min-w-0 gap-4">
-      <PageHeader section={sectionFor("/lists")} />
-      {engine ? <Library key={engine.id} engine={engine} /> : <p>Select an engine.</p>}
-    </div>
+  return engine ? (
+    <Library key={engine.id} engine={engine} />
+  ) : (
+    <Page path="/lists">
+      <SectionText>Select an engine.</SectionText>
+    </Page>
   );
 }

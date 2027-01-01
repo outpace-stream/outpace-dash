@@ -1,8 +1,9 @@
 import { RefreshCw } from "lucide-react";
 
+import { SectionText } from "@/components/layout/Page";
 import { Button } from "@/components/ui/button";
 import { EngineRequestError, featureState, useEngineSummary } from "@/features/ops/api";
-import { Notice, RelativeTime } from "@/features/ops/components";
+import { RelativeTime } from "@/features/ops/components";
 
 import { type CastTargets, useCastTargets, useRefreshTargets } from "./api";
 
@@ -24,23 +25,23 @@ export function useCastGate(engineId: string) {
 
 export function CastOffNotice() {
   return (
-    <Notice>
+    <SectionText>
       <span data-testid="cast-off">
         Casting is off on this engine. Set OUTPACE_ENABLE_CAST=1 on the engine, with an OUTPACE_BIND
         address renderers on its network can reach.
       </span>
-    </Notice>
+    </SectionText>
   );
 }
 
 export function CastUnsupportedNotice() {
   return (
-    <Notice>
+    <SectionText>
       <span data-testid="cast-off">
         This engine does not offer casting: it is off (OUTPACE_ENABLE_CAST) or the engine predates
         it.
       </span>
-    </Notice>
+    </SectionText>
   );
 }
 
