@@ -192,9 +192,11 @@ export function EngineBroadcasts({ engine }: { engine: Engine }) {
                 <AddressMenu addresses={addresses} size="sm" />
               </div>
             ) : null}
-            {addresses?.selected.kind === "dashboard" && ingestBase ? (
+            {addresses?.selected.kind === "dashboard" ? (
               <p className="text-xs text-muted-foreground">
-                Publishers can't go through the dashboard, so these use the engine's public_url.
+                {ingestBase
+                  ? "Publishers can't go through the dashboard, so these use the engine's public_url."
+                  : "Publishers can't go through the dashboard. Pick an address of the engine, or set public_url in the dashboard config."}
               </p>
             ) : null}
             <IngestUrls name={open.name} engine={{ publicUrl: ingestBase }} info={info.data} />

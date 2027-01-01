@@ -21,14 +21,16 @@ import {
 } from "@/lib/broadcasts";
 import { EngineApiError } from "@/lib/engine-api";
 
-it("quotes an address a shell could act on in the curl command", () => {
-  expect(curlPutCommand("http://192.168.1.10:6878/broadcast/a")).toBe(
-    "curl -T - http://192.168.1.10:6878/broadcast/a",
-  );
-  for (const host of ["a/$(id)", "a/`id`", "a/;id", "a/&id", "[fd00::1]:6878", "<engine-host>"]) {
-    expect(curlPutCommand(`http://${host}/b`)).toBe(`curl -T - 'http://${host}/b'`);
+it("leaves nothing a shell could act on in the curl command", () => {
+  const command = (host: string) => curlPutCommand(`http://${host}/b`);
+  expect(command("192.168.1.10:6878")).toBe("curl -T - http://192.168.1.10:6878/b");
+  expect(command("[fd00::1]:6878")).toBe('curl -T - "http://[fd00::1]:6878/b"');
+  expect(command("<engine-host>")).toBe('curl -T - "http://<engine-host>/b"');
+  expect(command("a/x&calc&y")).toBe("curl -T - http://a/x%26calc%26y/b");
+  expect(command("a/$(id)")).toBe("curl -T - http://a/%24%28id%29/b");
+  for (const char of "$`;&|'\"!()*~^{}\\ \n") {
+    expect(command(`a/${char}`)).toMatch(/^curl -T - http:\/\/a\/%[0-9A-F]{2}\/b$/);
   }
-  expect(curlPutCommand("http://a/';id;'/b")).toBe("curl -T - 'http://a/'\\'';id;'\\''/b'");
 });
 
 const PLACEHOLDER = "0123456789abcdef0123456789abcdef01234567";

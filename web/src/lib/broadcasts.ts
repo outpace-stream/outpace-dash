@@ -344,12 +344,17 @@ export function httpIngestUrl(
 
 /**
  * The command that publishes to `url`. The address can be one somebody else saved in the
- * dashboard, so anything a shell could act on is quoted. Plain URLs stay bare, because Windows'
- * `cmd` does not know single quotes.
+ * dashboard, so every character a shell could act on is percent-encoded, which means the same in
+ * a URL. That holds in any shell, unlike quoting: Windows' `cmd` does not know single quotes.
+ * What is left to quote (IPv6 brackets, the host placeholder) is safe in double quotes.
  */
 export function curlPutCommand(url: string): string {
-  const safe = /^[\w.:/%-]+$/.test(url);
-  return `curl -T - ${safe ? url : `'${url.replaceAll("'", "'\\''")}'`}`;
+  const encoded = url.replace(/[^\w.:/%[\]<>-]/gu, (char) =>
+    /[!'()*~]/.test(char)
+      ? `%${char.charCodeAt(0).toString(16).toUpperCase()}`
+      : encodeURIComponent(char),
+  );
+  return `curl -T - ${/[[\]<>]/.test(encoded) ? `"${encoded}"` : encoded}`;
 }
 
 export interface KeyNameStatus {
