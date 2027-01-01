@@ -59,10 +59,22 @@ fn apply(conn: &mut Connection, changes: &[Change]) -> Result<(), String> {
                  ON CONFLICT DO UPDATE SET name = coalesce(excluded.name, name)",
             )
             .map_err(fail)?;
+        let mut named = tx
+            .prepare_cached(
+                "UPDATE history SET name = ?4
+                 WHERE engine = ?1 AND network = ?2 AND stream = ?3 AND name IS NULL",
+            )
+            .map_err(fail)?;
         for change in changes {
             let (statement, s) = match change {
                 Change::Played(s) => (&mut played, s),
                 Change::Seen(s) => (&mut seen, s),
+                Change::Named(s) => {
+                    named
+                        .execute(params![s.engine, s.network, s.id, s.name])
+                        .map_err(fail)?;
+                    continue;
+                }
             };
             statement
                 .execute(params![s.engine, s.network, s.id, s.name, s.at_ms])
@@ -171,6 +183,30 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(store.list(None, 10).await.unwrap()[0].last_played, 7);
+    }
+
+    #[tokio::test]
+    async fn named_fills_only_rows_without_a_name() {
+        let store = store();
+        store
+            .apply(&mut vec![
+                Change::Played(sighting("a", None, 10)),
+                Change::Played(sighting("b", Some("Title"), 20)),
+                Change::Named(sighting("a", Some("Channel A"), 99)),
+                Change::Named(sighting("b", Some("Channel B"), 99)),
+                Change::Named(sighting("gone", Some("Channel C"), 99)),
+            ])
+            .await
+            .unwrap();
+        let rows = store.list(None, 10).await.unwrap();
+        let rows: Vec<_> = rows
+            .iter()
+            .map(|r| (r.id.as_str(), r.name.as_deref(), r.last_played, r.plays))
+            .collect();
+        assert_eq!(
+            rows,
+            [("b", Some("Title"), 20, 1), ("a", Some("Channel A"), 10, 1)]
+        );
     }
 
     #[tokio::test]
