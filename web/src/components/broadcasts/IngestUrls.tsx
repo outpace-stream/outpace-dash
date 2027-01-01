@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { CopyValue } from "@/components/broadcasts/parts";
 import {
   type BroadcastEngineInfo,
+  curlPutCommand,
   httpIngestUrl,
   ingestEndpoint,
   isLoopbackListen,
@@ -127,7 +128,9 @@ export function IngestUrls({
       <Block title="HTTP PUT">
         <Labelled
           label="curl"
-          value={`curl -T - ${httpIngestUrl(engine.publicUrl, known ? info.listen.http : null, name)}`}
+          value={curlPutCommand(
+            httpIngestUrl(engine.publicUrl, known ? info.listen.http : null, name),
+          )}
           copyLabel="Copy curl command"
         />
         <Note>Pipe MPEG-TS into it, for example from ffmpeg -f mpegts -.</Note>

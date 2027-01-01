@@ -142,9 +142,9 @@ as needed. In a container, mount a volume or a directory at `/data` that's writa
 To reuse an existing SQLite database, set `OUTPACE_DASH_PERSISTENCE=sqlite:<existing-path>`.
 For example, set `OUTPACE_DASH_PERSISTENCE=sqlite:/data/history.sqlite3` to reopen a database
 from an earlier container image. For a native install, point to the existing file under the
-state directory or to the path you configured previously. A newer dashboard upgrades the database
-when it opens it, and an older one then refuses to use it, so back the file up before you go back
-to an older version.
+state directory or to the path you configured previously. A newer dashboard can upgrade the
+database the first time it opens it, and older versions then refuse to use it. Back the file up
+before you update: to go back to an older version, restore that backup.
 
 ### Config file
 

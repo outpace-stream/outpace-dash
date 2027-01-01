@@ -141,11 +141,18 @@ export function listAddresses(
   const options: Address[] = [];
   const add = (address: Address) => {
     const known = options.find((item) => item.base === address.base);
-    if (known) return known;
+    if (known) {
+      // A saved or configured name for one of these does not lift its limits.
+      if (["dashboard", "localhost", "internet"].includes(address.kind)) {
+        known.kind = address.kind;
+        known.note = address.note;
+      }
+      return known;
+    }
     options.push(address);
     return address;
   };
-  const dashboard: Address = {
+  const proxied: Address = {
     base: page.origin + proxyUrl(engine.id, "").slice(0, -1),
     kind: "dashboard",
     label: "Through this dashboard",
@@ -172,7 +179,7 @@ export function listAddresses(
     });
     if (sameNetwork(page.hostname, adapter.address, adapter.prefixLength)) nearby ??= address;
   }
-  add(dashboard);
+  const dashboard = add(proxied);
   if (network?.port && network.loopback) {
     add({
       base: httpBase("127.0.0.1", network.port),
@@ -255,8 +262,9 @@ export function parseSavedAddresses(body: unknown): SavedAddress[] {
   if (!Array.isArray(entries)) return [];
   return entries.map(record).flatMap((entry) => {
     const [engine, name] = [text(entry.engine), text(entry.name)];
-    const url = parseCustomAddress(text(entry.url) ?? "");
-    return engine && name && url ? [{ engine, name, url }] : [];
+    // Kept as the server wrote it, which is how it is removed.
+    const url = text(entry.url);
+    return engine && name && url && parseCustomAddress(url) ? [{ engine, name, url }] : [];
   });
 }
 
@@ -366,11 +374,12 @@ export function useAddresses(engine: Engine | null): Addresses | null {
           `/api/addresses?engine=${encodeURIComponent(id)}&url=${encodeURIComponent(url)}`,
           { method: "DELETE", headers: { Accept: "application/json" } },
         );
-        if (choice === url) choose(null);
+        // Read now: another tab may have picked something else meanwhile.
+        if (read(choiceKey) === url) choose(null);
       },
       baseUrl: network.data?.baseUrl === true,
     };
-  }, [engine, id, network.data, all, choice, choose, client]);
+  }, [engine, id, network.data, all, choice, choiceKey, choose, client]);
 }
 
 /**

@@ -4,6 +4,7 @@ import {
   broadcastNameProblem,
   buildSourceConfig,
   createBroadcast,
+  curlPutCommand,
   describeError,
   fetchBroadcastPeers,
   fetchBroadcasts,
@@ -19,6 +20,16 @@ import {
   srtUrl,
 } from "@/lib/broadcasts";
 import { EngineApiError } from "@/lib/engine-api";
+
+it("quotes an address a shell could act on in the curl command", () => {
+  expect(curlPutCommand("http://192.168.1.10:6878/broadcast/a")).toBe(
+    "curl -T - http://192.168.1.10:6878/broadcast/a",
+  );
+  for (const host of ["a/$(id)", "a/`id`", "a/;id", "a/&id", "[fd00::1]:6878", "<engine-host>"]) {
+    expect(curlPutCommand(`http://${host}/b`)).toBe(`curl -T - 'http://${host}/b'`);
+  }
+  expect(curlPutCommand("http://a/';id;'/b")).toBe("curl -T - 'http://a/'\\'';id;'\\''/b'");
+});
 
 const PLACEHOLDER = "0123456789abcdef0123456789abcdef01234567";
 

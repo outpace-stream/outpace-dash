@@ -315,7 +315,12 @@ function Library({ engine }: { engine: Engine }) {
   const playlist = `${prefix}playlist.m3u?${exported}`;
   const link = publicUrl(base || null, playlist);
   async function download() {
-    const output = await (await request(engine.id, playlist)).text();
+    let output = await (await request(engine.id, playlist)).text();
+    // An engine that ignores `base_url` wrote the address the dashboard reaches it at, which can
+    // be a Docker-only host.
+    if (!addresses?.baseUrl) {
+      output = output.replace(/^http:\/\/[^/\r\n]+\/streams\//gm, () => `${base}/streams/`);
+    }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([output], { type: "audio/x-mpegurl" }));
     a.download = "channels.m3u";

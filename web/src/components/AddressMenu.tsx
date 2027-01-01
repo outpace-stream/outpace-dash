@@ -156,7 +156,7 @@ function SavedDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && close()}>
+    <Dialog open={open} onOpenChange={(next) => !next && !busy && close()}>
       <DialogContent>
         <form
           className="grid min-w-0 gap-4"
@@ -237,7 +237,7 @@ function SavedDialog({
             </p>
           ) : null}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={close}>
+            <Button type="button" variant="outline" disabled={busy} onClick={close}>
               {unavailable ? "Close" : "Cancel"}
             </Button>
             {unavailable ? null : <Button disabled={busy}>Save and use</Button>}

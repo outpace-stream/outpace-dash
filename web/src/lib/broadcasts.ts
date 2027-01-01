@@ -342,6 +342,16 @@ export function httpIngestUrl(
   return `${base}/broadcast/${name}`;
 }
 
+/**
+ * The command that publishes to `url`. The address can be one somebody else saved in the
+ * dashboard, so anything a shell could act on is quoted. Plain URLs stay bare, because Windows'
+ * `cmd` does not know single quotes.
+ */
+export function curlPutCommand(url: string): string {
+  const safe = /^[\w.:/%-]+$/.test(url);
+  return `curl -T - ${safe ? url : `'${url.replaceAll("'", "'\\''")}'`}`;
+}
+
 export interface KeyNameStatus {
   name: string;
   keyName: string;

@@ -77,6 +77,21 @@ describe("listAddresses", () => {
     expect(automatic.label).toBe("Tailscale");
   });
 
+  it("keeps the limits of a built-in address that was given a name", () => {
+    const saved = [
+      { name: "Mine", url: "http://127.0.0.1:8080/e/home" },
+      { name: "Here", url: "http://127.0.0.1:6878" },
+    ];
+    const { options } = listAddresses(ENGINE, parseEngineNetwork(SUMMARY), saved, at("127.0.0.1"));
+    expect(options.slice(0, 2).map(({ label, kind }) => [label, kind])).toEqual([
+      ["Mine", "dashboard"],
+      ["Here", "localhost"],
+    ]);
+    const labels = rendererAddresses(options, "127.0.0.1").map((option) => option.label);
+    expect(labels).not.toContain("Mine");
+    expect(labels).not.toContain("Here");
+  });
+
   it("hides the public IP behind a proxy and for a loopback engine", () => {
     const proxied = {
       ...SUMMARY,
@@ -109,6 +124,9 @@ it("skips malformed saved addresses", () => {
     good,
   ]);
   expect(parseSavedAddresses(null)).toEqual([]);
+  // The server removes by exact URL, so its spelling is kept.
+  const spelled = { ...good, url: "http://EXAMPLE.com:80" };
+  expect(parseSavedAddresses({ addresses: [spelled] })).toEqual([spelled]);
 });
 
 describe("parseEngineNetwork", () => {

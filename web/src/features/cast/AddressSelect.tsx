@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId } from "react";
 
 import { NativeSelect } from "@/components/ui/native-select";
 import { rendererAddresses, useAddresses } from "@/lib/addresses";
@@ -23,8 +23,14 @@ export function AddressSelect({
   const selectId = useId();
   const engine = useEngines().data?.engines.find((item) => item.id === engineId) ?? null;
   const addresses = useAddresses(engine);
+  const options = rendererAddresses(addresses?.options ?? []);
+  // Removed meanwhile, for example in another browser: what is sent must be what is shown.
+  const gone =
+    value !== null && addresses !== null && !options.some((option) => option.base === value);
+  useEffect(() => {
+    if (gone) onChange(null);
+  }, [gone, onChange]);
   if (!addresses?.baseUrl) return null;
-  const options = rendererAddresses(addresses.options);
   return (
     <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
       <label htmlFor={selectId} className="flex min-w-0 flex-col gap-1">
