@@ -674,6 +674,58 @@ function Probe() {
 }
 
 describe("useEventFeed", () => {
+  it("keeps a sole subscriber's leadership and link state while stream changes settle", () => {
+    vi.useFakeTimers();
+    try {
+      const bus = new FakeBus();
+      const { feed, sources } = setup({ channel: bus.open });
+      const wrapper = ({ children }: { children: React.ReactNode }) => (
+        <EventFeedContext.Provider value={feed}>{children}</EventFeedContext.Provider>
+      );
+      const home = `home:ace:${HEX}`;
+      const lab = `lab:ace:${HEX}`;
+      const { result, rerender, unmount } = renderHook(
+        (stream: string) => useEventFeed({ streams: [stream] }),
+        { wrapper, initialProps: home },
+      );
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      const source = sources[0] as FakeSource;
+      const post = vi.spyOn(bus.opened[0] as FakeChannel, "postMessage");
+      act(() => {
+        source.open();
+        source.emit("engine_status", { engine: "home", data: { state: "connected", mode: "sse" } });
+      });
+
+      rerender(lab);
+      expect(source.closed).toBe(false);
+      expect(result.current.engines.home?.state).toBe("connected");
+      rerender(home);
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(sources).toHaveLength(1);
+      expect(source.closed).toBe(false);
+
+      // A settled change needs one new URL, without leaving the channel.
+      rerender(lab);
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      expect(sources).toHaveLength(2);
+      expect(live(sources).map((s) => s.url)).toEqual([`/api/events${streamsQuery([lab])}`]);
+      expect(result.current.engines.home?.state).toBe("connected");
+      expect(bus.opened).toHaveLength(1);
+      expect(post).not.toHaveBeenCalledWith(expect.objectContaining({ t: "bye" }));
+      unmount();
+      expect(post).toHaveBeenCalledWith(expect.objectContaining({ t: "bye" }));
+      expect(live(sources)).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("exposes the link state and retains the feed while mounted", () => {
     const { feed, sources } = setup();
     const view = render(

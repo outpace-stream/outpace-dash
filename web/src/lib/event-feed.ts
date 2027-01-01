@@ -320,8 +320,7 @@ export class EventFeed {
 
   private source: EventSourceLike | null = null;
   private query = "";
-  private holders = new Map<number, readonly string[]>();
-  private nextHolder = 0;
+  private holders = new Map<symbol, readonly string[]>();
   /** Debounced reopen, or the wait before retrying a refused connection. */
   private timer: ReturnType<typeof setTimeout> | null = null;
   private retrying = false;
@@ -372,15 +371,25 @@ export class EventFeed {
 
   /** Keeps the feed open with detail for `streams`; returns the release function. */
   retain(streams: readonly string[]): () => void {
-    const valid = streams.filter(isValidStreamKey);
-    warnDropped(streams.filter((key) => !isValidStreamKey(key)));
-    const holder = this.nextHolder++;
-    this.holders.set(holder, valid);
-    this.watchVisibility();
-    this.reconcile();
-    return () => {
-      this.holders.delete(holder);
-      this.reconcile();
+    const holder = this.createHolder();
+    holder.update(streams);
+    return holder.release;
+  }
+
+  /** Updating a holder preserves its priority and never briefly leaves the tab without users. */
+  createHolder() {
+    const id = Symbol();
+    return {
+      update: (streams: readonly string[]) => {
+        warnDropped(streams.filter((key) => !isValidStreamKey(key)));
+        this.holders.set(id, streams.filter(isValidStreamKey));
+        this.watchVisibility();
+        this.reconcile();
+      },
+      release: () => {
+        this.holders.delete(id);
+        this.reconcile();
+      },
     };
   }
 
@@ -885,9 +894,26 @@ export interface EventFeedHandle extends FeedState {
  * consumer that judges freshness by snapshots should read that rather than time its listener.
  */
 export function useEventFeed(options: { streams?: readonly string[] } = {}): EventFeedHandle {
-  const feed = useContext(EventFeedContext) ?? sharedEventFeed();
-  const key = JSON.stringify([...new Set(options.streams ?? [])]);
-  useEffect(() => feed.retain(JSON.parse(key) as string[]), [feed, key]);
+  useEventFeedStreams(options.streams);
+  return useEventFeedState();
+}
+
+function useFeed() {
+  return useContext(EventFeedContext) ?? sharedEventFeed();
+}
+
+/** Retain once per mount, even when the requested details change. */
+export function useEventFeedStreams(streams: readonly string[] = []) {
+  const feed = useFeed();
+  const holder = useMemo(() => feed.createHolder(), [feed]);
+  const key = JSON.stringify([...new Set(streams)]);
+  useEffect(() => holder.release, [holder]);
+  useEffect(() => holder.update(JSON.parse(key) as string[]), [holder, key]);
+}
+
+/** Read the feed before computing which streams to retain with useEventFeedStreams. */
+export function useEventFeedState(): EventFeedHandle {
+  const feed = useFeed();
   const state = useSyncExternalStore(feed.watch, feed.getState, feed.getState);
   const on = useCallback((type: string, listener: Listener) => feed.on(type, listener), [feed]);
   return useMemo(() => ({ ...state, on, lastSnapshotAt: feed.lastSnapshotAt }), [state, on, feed]);
