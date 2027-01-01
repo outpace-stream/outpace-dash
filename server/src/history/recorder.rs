@@ -8,6 +8,9 @@
 //! - Later snapshots only fill in a name once the descriptor title is known. A known name is
 //!   never replaced with nothing.
 //!
+//! Some streams never get a title. After the first snapshot and after each play without a known
+//! name, [`super::names`] looks for one in the engine's channel lists.
+//!
 //! The supervisor follows config reloads: engines added get a task, removed ones lose it, and a
 //! new URL or token restarts it. Reconnects back off like the browser feed's engine tasks.
 //!
@@ -22,9 +25,11 @@ use std::time::Duration;
 use hyper_util::client::legacy::Client;
 use hyper_util::rt::TokioExecutor;
 use serde::Deserialize;
+use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
+use super::names;
 use super::{Change, History, Sighting, now_ms, valid_stream_part};
 use crate::config::Engine;
 use crate::config::store::{ConfigHandle, Snapshot};
@@ -101,7 +106,14 @@ fn reconcile(
         {
             continue;
         }
-        let handle = tokio::spawn(run(client.clone(), engine.clone(), history.clone()));
+        let (client, history, followed) = (client.clone(), history.clone(), engine.clone());
+        let handle = tokio::spawn(async move {
+            let unnamed = Notify::new();
+            tokio::join!(
+                run(&client, &followed, &history, &unnamed),
+                names::run(&client, &followed, &history, &unnamed),
+            );
+        });
         tasks.insert(
             engine.id.clone(),
             Task {
@@ -113,7 +125,8 @@ fn reconcile(
 }
 
 /// Follows one engine's feed forever, reconnecting with backoff.
-async fn run(client: HttpClient, engine: Arc<Engine>, history: Arc<History>) {
+/// Signals `unnamed` when there may be rows to name from the engine's channel lists.
+async fn run(client: &HttpClient, engine: &Engine, history: &History, unnamed: &Notify) {
     let salt = engine
         .id
         .bytes()
@@ -123,8 +136,8 @@ async fn run(client: HttpClient, engine: Arc<Engine>, history: Arc<History>) {
     let mut reported_unsupported = false;
     loop {
         let retry_after = match open_feed(
-            &client,
-            &engine,
+            client,
+            engine,
             "/events",
             HEADER_TIMEOUT,
             MAX_EVENT_BYTES,
@@ -139,8 +152,14 @@ async fn run(client: HttpClient, engine: Arc<Engine>, history: Arc<History>) {
                     if event.kind == "lagged" {
                         break;
                     }
+                    let first = !tracker.seen_snapshot;
+                    let mut look_up = false;
                     for change in tracker.on_event(&event.kind, &event.data, now_ms()) {
+                        look_up |= matches!(&change, Change::Played(s) if s.name.is_none());
                         history.record(change);
+                    }
+                    if look_up || (first && tracker.seen_snapshot) {
+                        unnamed.notify_one();
                     }
                 }
                 if opened.elapsed() >= STABLE_AFTER {
@@ -299,7 +318,7 @@ fn recordable(network: &str, id: &str) -> bool {
 }
 
 /// `text` cut to at most [`MAX_NAME_BYTES`] on a character boundary.
-fn clamp(text: &str) -> String {
+pub(super) fn clamp(text: &str) -> String {
     let mut end = text.len().min(MAX_NAME_BYTES);
     while !text.is_char_boundary(end) {
         end -= 1;
@@ -333,6 +352,7 @@ mod tests {
             .map(|c| match c {
                 Change::Played(s) => ("played", s.name.as_deref()),
                 Change::Seen(s) => ("seen", s.name.as_deref()),
+                Change::Named(s) => ("named", s.name.as_deref()),
             })
             .collect()
     }
@@ -448,6 +468,72 @@ mod feed_tests {
 
     const ID: &str = "cid:0123456789abcdef0123456789abcdef01234567";
 
+    /// An untitled stream that starts now, and one played before the dashboard knew its name,
+    /// both get their names from the engine's channel lists.
+    #[tokio::test]
+    async fn names_untitled_streams_from_the_channel_lists() {
+        let started = "event: hello\ndata: {}\n\n\
+             event: snapshot\ndata: {\"streams\":[]}\n\n\
+             event: stream_started\ndata: {\"network\":\"tvbus\",\"id\":\"NewId\"}\n\n";
+        let channels = r#"[{"network":"tvbus","id":"NewId","name":"New channel","group":"A"},
+            {"network":"tvbus","id":"OldId","name":"Old channel","group":"A"}]"#;
+        let router = Router::new()
+            .route(
+                "/events",
+                get(
+                    move || async move { ([(header::CONTENT_TYPE, "text/event-stream")], started) },
+                ),
+            )
+            .route("/channels", get(move || async move { channels }));
+        let addr = crate::testutil::serve(router).await;
+        let config = ConfigHandle::fixed(Config {
+            source: Source::File,
+            listen: None,
+            engines: vec![engine(addr)],
+        });
+        let history = History::new(Arc::new(Sqlite::open_in_memory().unwrap()));
+        history.record(Change::Played(Sighting {
+            engine: "home".to_owned(),
+            network: "tvbus".to_owned(),
+            id: "OldId".to_owned(),
+            name: None,
+            at_ms: 1,
+        }));
+        let task = spawn(config, &upstream::default_tls(), history.clone());
+        let mut entries = Vec::new();
+        for _ in 0..400 {
+            entries = history.list(None, 10).await.unwrap();
+            if entries.len() == 2 && entries.iter().all(|e| e.name.is_some()) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        task.abort();
+        let named: Vec<_> = entries
+            .iter()
+            .map(|e| (e.id.as_str(), e.name.as_deref()))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                ("NewId", Some("New channel")),
+                ("OldId", Some("Old channel"))
+            ]
+        );
+        assert_eq!(entries[1].last_played, 1);
+    }
+
+    fn engine(addr: std::net::SocketAddr) -> Arc<Engine> {
+        Arc::new(Engine {
+            id: "home".to_owned(),
+            name: "Home".to_owned(),
+            url: EngineUrl::parse(&format!("http://{addr}")).unwrap(),
+            public_url: None,
+            token: None,
+            direct_video: false,
+        })
+    }
+
     #[tokio::test]
     async fn records_a_start_from_a_real_feed() {
         let body = format!(
@@ -464,18 +550,10 @@ mod feed_tests {
             }),
         );
         let addr = crate::testutil::serve(router).await;
-        let engine = Arc::new(Engine {
-            id: "home".to_owned(),
-            name: "Home".to_owned(),
-            url: EngineUrl::parse(&format!("http://{addr}")).unwrap(),
-            public_url: None,
-            token: None,
-            direct_video: false,
-        });
         let config = ConfigHandle::fixed(Config {
             source: Source::File,
             listen: None,
-            engines: vec![engine],
+            engines: vec![engine(addr)],
         });
         let history = History::new(Arc::new(Sqlite::open_in_memory().unwrap()));
         let task = spawn(config, &upstream::default_tls(), history.clone());
