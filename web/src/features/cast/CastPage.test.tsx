@@ -171,7 +171,7 @@ describe("Cast devices", () => {
       target: { value: `TVBus://${TVBUS}` },
     });
     expect(within(form).queryByRole("checkbox")).toBeNull();
-    expect(within(form).getByText("TVBus channel (experimental)")).toBeInTheDocument();
+    expect(within(form).getByText("TVBus channel")).toBeInTheDocument();
     fireEvent.click(within(form).getByRole("button", { name: "Cast" }));
     expect(await within(form).findByRole("status")).toHaveTextContent(`Casting tvbus/${TVBUS} to`);
     expect(calls).toContainEqual({

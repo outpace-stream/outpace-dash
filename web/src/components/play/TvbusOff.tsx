@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 export function TvbusOff({ engine }: { engine: { id: string; name: string } }) {
   return (
     <span data-testid="tvbus-off">
-      TVBus is off on {engine.name}. It is experimental: turn on{" "}
+      TVBus is off on {engine.name}. Turn on{" "}
       <Link
         to="/settings"
         search={{ engine: engine.id, group: "tvbus" }}

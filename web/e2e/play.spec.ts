@@ -71,7 +71,7 @@ for (const viewport of viewports) {
       }
       await page.goto("/play?engine=home");
       await streamInput(page).fill(`TVBus://${TVBUS}`);
-      await expect(page.getByText(`TVBus channel (experimental): tvbus/${TVBUS}`)).toBeVisible();
+      await expect(page.getByText(`TVBus channel: tvbus/${TVBUS}`)).toBeVisible();
       await expectNoHorizontalOverflow(page);
       const manifest = page.waitForRequest((request) =>
         request.url().endsWith(`/e/home/streams/tvbus/${TVBUS}.m3u8`),

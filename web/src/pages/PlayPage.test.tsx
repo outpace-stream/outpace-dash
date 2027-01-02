@@ -477,9 +477,7 @@ describe("Play page", () => {
       const fetchMock = stubApi();
       renderApp("/play?engine=home");
       await enterStream(`TVBUS://${TVBUS}`);
-      expect(
-        within(form()).getByText(`TVBus channel (experimental): tvbus/${TVBUS}`),
-      ).toBeInTheDocument();
+      expect(within(form()).getByText(`TVBus channel: tvbus/${TVBUS}`)).toBeInTheDocument();
       expect(within(form()).queryByRole("checkbox")).toBeNull();
       expect(within(form()).getByRole("link", { name: "Open in VLC" })).toHaveAttribute(
         "href",

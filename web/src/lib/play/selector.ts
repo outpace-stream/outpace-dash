@@ -11,7 +11,7 @@
 
 /** The built-in provider network. */
 export const DEFAULT_NETWORK = "ace";
-/** The experimental TVBus network, which an engine serves only with `tvbus.enabled` on. */
+/** The TVBus network, which an engine serves only with `tvbus.enabled` on. */
 export const TVBUS_NETWORK = "tvbus";
 
 export type SelectorKind = "content-id" | "infohash" | "key" | "tvbus";
@@ -199,6 +199,6 @@ export function describeKind(kind: SelectorKind): string {
     case "key":
       return "Key name";
     case "tvbus":
-      return "TVBus channel (experimental)";
+      return "TVBus channel";
   }
 }
