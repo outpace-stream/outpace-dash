@@ -1,5 +1,5 @@
 /**
- * Synthetic engine responses for the Support sources, Origin HLS, Network and Engine pages,
+ * Synthetic engine responses for the Support sources and Engine pages,
  * served under `/e/{engine}/…` by the mock plugin (`OUTPACE_DASH_MOCK=1`). Never bundled.
  *
  * - `home` (and any other id): a current engine with every operations feature on,

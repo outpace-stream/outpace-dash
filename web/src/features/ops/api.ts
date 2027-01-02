@@ -1,7 +1,7 @@
 import { type Query, useQuery } from "@tanstack/react-query";
 
 /**
- * Engine routes used by the Support sources, Origin HLS, Network and Engine pages. Every request
+ * Engine routes used by the Support sources and Engine pages. Every request
  * goes through the dashboard's proxy (`/e/{engine}/<native route>`), and every body is parsed
  * tolerantly here: unknown fields are ignored and missing ones become `null`, so older and newer
  * engines both render.

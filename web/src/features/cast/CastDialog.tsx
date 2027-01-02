@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Cast } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-
+import { Notice } from "@/components/layout/Notice";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,7 +10,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Notice } from "@/features/ops/components";
 
 import { AddressSelect } from "./AddressSelect";
 import { playFailure, useCastPlay } from "./api";

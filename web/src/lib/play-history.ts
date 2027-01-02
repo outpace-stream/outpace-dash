@@ -72,7 +72,9 @@ export async function fetchHistory(
 }
 
 export const HISTORY_KEY = ["play-history"] as const;
-/** Rows the server keeps at most, so a list of one engine with this limit is all of it. */
+/** The list a search runs on: every entry, not only the recent ones. */
+export const FULL_HISTORY_KEY = [...HISTORY_KEY, "all"] as const;
+/** Rows the server keeps at most, so a list with this limit is all of it. */
 export const HISTORY_MAX_ROWS = 1000;
 
 /** What to remove: one stream of an engine, or (without `target`) all of its entries. */
@@ -104,6 +106,31 @@ export function withoutRemoved(
       entry.engine !== engine ||
       (target !== undefined && (entry.network !== target.network || entry.id !== target.id)),
   );
+}
+
+const plain = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+
+/** Shorter words are not looked up in ids: a "2" or "ab" is in nearly every one. */
+const MIN_ID_WORD = 4;
+
+/**
+ * The entries with every word of `query` in their name, network, engine or id, whatever the case
+ * and accents. `engineName` gives the name the list shows for an engine id.
+ */
+export function searchHistory(
+  entries: readonly HistoryEntry[],
+  query: string,
+  engineName: (id: string) => string,
+): HistoryEntry[] {
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return entries.slice();
+  return entries.filter((entry) => {
+    const text = plain(`${entry.name ?? ""} ${entry.network} ${engineName(entry.engine)}`);
+    const id = plain(`${entry.network}/${entry.id}`);
+    return words.every(
+      (word) => text.includes(word) || (word.length >= MIN_ID_WORD && id.includes(word)),
+    );
+  });
 }
 
 /**
@@ -138,10 +165,14 @@ export function useRemoveHistory() {
     mutationFn: deleteHistory,
     onSuccess: async (_outcome, removal) => {
       // A refetch in flight may have read the row before the server removed it.
-      await client.cancelQueries({ queryKey: HISTORY_KEY, exact: true });
-      client.setQueryData<HistoryEntry[]>(
-        HISTORY_KEY,
-        (current) => current && withoutRemoved(current, removal),
+      await Promise.all(
+        [HISTORY_KEY, FULL_HISTORY_KEY].map(async (queryKey) => {
+          await client.cancelQueries({ queryKey, exact: true });
+          client.setQueryData<HistoryEntry[]>(
+            queryKey,
+            (current) => current && withoutRemoved(current, removal),
+          );
+        }),
       );
     },
     onSettled: (outcome) => {
@@ -174,11 +205,17 @@ export function withoutPending(
   );
 }
 
-/** The history, refreshed while the list is on screen. */
-export function useHistory() {
+/**
+ * The history, refreshed while the list is on screen: the server's recent entries, or with `all`
+ * every one it keeps. The recent ones stand in until the full list arrives.
+ */
+export function useHistory(all = false) {
+  const client = useQueryClient();
   return useQuery({
-    queryKey: HISTORY_KEY,
-    queryFn: ({ signal }) => fetchHistory(signal),
+    queryKey: all ? FULL_HISTORY_KEY : HISTORY_KEY,
+    queryFn: ({ signal }) =>
+      fetchHistory(signal, all ? `/api/history?limit=${HISTORY_MAX_ROWS}` : undefined),
+    placeholderData: all ? client.getQueryData<HistoryEntry[]>(HISTORY_KEY) : undefined,
     refetchInterval: HISTORY_REFRESH_MS,
     refetchIntervalInBackground: false,
     retry: false,

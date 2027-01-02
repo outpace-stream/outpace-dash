@@ -1,7 +1,7 @@
 import { Cast, ExternalLink, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { AddressMenu } from "@/components/AddressMenu";
-import { CopyButton } from "@/components/player/CopyButton";
+import { CopyButton } from "@/components/CopyButton";
 import { Button } from "@/components/ui/button";
 import { CastDialog } from "@/features/cast/CastDialog";
 import { useAddresses } from "@/lib/addresses";
@@ -102,9 +102,7 @@ export function PlaybackFallback({
           className="w-full min-w-0 rounded-md border bg-background px-3 py-2 font-mono text-xs"
         />
       ) : (
-        <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
-          {noUrl}
-        </p>
+        <p className="text-sm text-muted-foreground">{noUrl}</p>
       )}
       <div className="flex flex-wrap gap-2">
         <CopyButton text={url} disabledReason={noUrl} />

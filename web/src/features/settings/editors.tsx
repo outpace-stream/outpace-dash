@@ -287,10 +287,7 @@ function Errors({ id, messages }: { id: string; messages: string[] }) {
 
 function ChangedMark() {
   return (
-    <span
-      className="rounded-full border border-primary/30 bg-primary/10 px-1.5 text-[11px] leading-4 text-primary"
-      data-testid="draft-marker"
-    >
+    <span className="text-xs font-medium text-primary" data-testid="draft-marker">
       changed
     </span>
   );

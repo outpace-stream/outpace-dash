@@ -1,5 +1,6 @@
 import { type ComponentType, lazy, type ReactNode, Suspense } from "react";
 
+import { Pill } from "@/components/Pill";
 import { formatLag, rowBadge, StatePill, StreamActions } from "@/components/streams/parts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -85,6 +86,7 @@ function Overview({ row }: { row: StreamRow }) {
       {failure ? (
         <div
           data-testid="stream-failure"
+          data-notice="bad"
           className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
         >
           <p className="font-medium text-destructive">
@@ -314,7 +316,7 @@ function Viewers({ row }: { row: StreamRow }) {
   }
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <ul aria-label="Viewers" className="flex min-w-0 flex-col divide-y rounded-lg border">
+      <ul aria-label="Viewers" className="flex min-w-0 flex-col divide-y">
         {viewers.map((viewer, index) => {
           const time = since(viewer, now);
           return (
@@ -322,20 +324,21 @@ function Viewers({ row }: { row: StreamRow }) {
               // The engine lists subscriptions oldest first; address and time can repeat.
               // biome-ignore lint/suspicious/noArrayIndexKey: entries have no identity of their own
               key={index}
-              className="flex min-w-0 items-center justify-between gap-3 px-3 py-2 text-sm"
+              className="flex min-w-0 items-center justify-between gap-3 py-2 text-sm"
             >
               <span className="flex min-w-0 items-center gap-2">
                 <span className="min-w-0 truncate font-mono">
                   {viewer.address ?? "unknown address"}
                 </span>
                 {own !== null && viewer.address === own ? (
-                  <span
+                  <Pill
                     data-own-viewer
-                    className="shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary"
+                    tone="accent"
+                    className="shrink-0"
                     title="Playing through this dashboard (the engine sees the dashboard server's address)"
                   >
                     this dashboard
-                  </span>
+                  </Pill>
                 ) : null}
               </span>
               <span className="shrink-0 text-xs text-muted-foreground" title={time.absolute}>

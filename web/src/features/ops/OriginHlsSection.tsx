@@ -1,28 +1,18 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useId, useState } from "react";
 
+import { Fact } from "@/components/layout/Facts";
+import { Notice } from "@/components/layout/Notice";
+import { Section, SectionText } from "@/components/layout/Page";
 import { Button } from "@/components/ui/button";
-
 import {
   EngineRequestError,
   engineRequest,
-  featureState,
   opsKeys,
   parseOriginToken,
-  useEngineSummary,
   useOriginHlsStatus,
 } from "./api";
-import {
-  EngineGroups,
-  Field,
-  Fields,
-  Notice,
-  RequestError,
-  SectionCard,
-  StatusPill,
-  useConfirmFocus,
-} from "./components";
-import { OpsPage } from "./OpsPage";
+import { RequestError, useConfirmFocus } from "./components";
 
 type StopOutcome = { kind: "stopped" } | { kind: "missing" } | { kind: "failed"; message: string };
 
@@ -151,58 +141,44 @@ function StopViewerForm({ engineId }: { engineId: string }) {
   );
 }
 
-function EngineOriginHls({ engineId }: { engineId: string }) {
-  const summary = useEngineSummary(engineId);
-  const status = useOriginHlsStatus(engineId);
-  const feature = featureState(summary.data, "managed_hls");
-  const enabled = status.data?.enabled ?? feature;
+/**
+ * The managed origin HLS relay, for engines where it is on. An engine that does not report the
+ * feature (`feature` is null) is asked through the relay's own status route, and the section
+ * stays hidden unless that says the relay is on.
+ */
+export function OriginHlsSection({
+  engineId,
+  feature,
+}: {
+  engineId: string;
+  feature: boolean | null;
+}) {
+  return feature === false ? null : <Relay engineId={engineId} known={feature === true} />;
+}
 
+function Relay({ engineId, known }: { engineId: string; known: boolean }) {
+  const status = useOriginHlsStatus(engineId);
+  if (status.data ? !status.data.enabled : !known) return null;
   return (
-    <SectionCard
-      testId="origin-hls-card"
-      title="Managed origin HLS relay"
-      action={
-        enabled === null ? null : (
-          <StatusPill tone={enabled ? "ok" : "neutral"}>{enabled ? "enabled" : "off"}</StatusPill>
-        )
-      }
-    >
+    <Section testId="origin-hls-section" title="Origin HLS relay">
       {status.isPending ? (
-        <Notice>Loading relay status…</Notice>
-      ) : status.isError ? (
-        <RequestError error={status.error} />
-      ) : !status.data.enabled ? (
-        <Notice>
-          The managed relay is off on this engine (set OUTPACE_MANAGED_HLS=1 to enable it). Origin
-          HLS descriptors are handed to players directly.
-        </Notice>
-      ) : (
+        <SectionText>Loading relay status…</SectionText>
+      ) : status.data ? (
         <>
-          <Fields>
-            <Field label="Active relay viewers">
-              <span className="text-base font-semibold">{status.data.activeSessions ?? "–"}</span>
-            </Field>
-          </Fields>
-          <p className="text-xs text-muted-foreground">
-            Relay viewers do not appear in Streams. The engine never lists their tokens or origin
+          <dl className="-mt-px">
+            <Fact label="Active relay viewers">{status.data.activeSessions ?? "–"}</Fact>
+          </dl>
+          <p className="pb-3 text-xs text-muted-foreground">
+            Relay viewers do not appear in Overview. The engine never lists their tokens or origin
             URLs.
           </p>
           <StopViewerForm engineId={engineId} />
         </>
+      ) : (
+        <div className="pt-3">
+          <RequestError error={status.error} />
+        </div>
       )}
-    </SectionCard>
-  );
-}
-
-export function OriginHlsView() {
-  return <EngineGroups>{(engineId) => <EngineOriginHls engineId={engineId} />}</EngineGroups>;
-}
-
-/** The /origin-hls route's page; loaded on demand by the router. */
-export function OriginHlsPage() {
-  return (
-    <OpsPage path="/origin-hls">
-      <OriginHlsView />
-    </OpsPage>
+    </Section>
   );
 }

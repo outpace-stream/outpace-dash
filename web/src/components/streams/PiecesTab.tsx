@@ -121,7 +121,7 @@ function Strip({ window }: { window: PieceWindow }) {
         ref={strip}
         aria-describedby={summaryId}
         data-testid="piece-strip"
-        className="flex min-w-0 flex-wrap gap-0.5 rounded-lg border p-2 sm:gap-[3px]"
+        className="flex min-w-0 flex-wrap gap-0.5 sm:gap-[3px]"
         onKeyDown={(event) => {
           const step = STEP[event.key];
           if (step !== undefined) select(current + step);

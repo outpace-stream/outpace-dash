@@ -1,10 +1,16 @@
 import type Hls from "hls.js";
 import type { BufferCodecsData, ErrorData, HlsConfig } from "hls.js";
-import { CircleStop, LoaderCircle, PictureInPicture2, RotateCcw, Router } from "lucide-react";
+import {
+  CircleStop,
+  ExternalLink,
+  LoaderCircle,
+  PictureInPicture2,
+  RotateCcw,
+  Router,
+} from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-
+import { CopyButton } from "@/components/CopyButton";
 import { TvbusOff } from "@/components/play/TvbusOff";
-import { CopyButton } from "@/components/player/CopyButton";
 import { PlaybackFallback } from "@/components/player/PlaybackFallback";
 import { Button } from "@/components/ui/button";
 import type { Engine } from "@/lib/engines";
@@ -201,6 +207,10 @@ export interface PlayerProps {
   variant?: "inline" | "popup";
   /** Shows a Pop out control in the inline header. */
   onPopOut?: () => void;
+  /** The player's own address: shows a link that opens it in a new browser tab. */
+  newTabHref?: string;
+  /** Called when that link is followed, so the tab takes over from this player. */
+  onNewTab?: () => void;
   /** Receives the media element, for controls outside the player (mute, fullscreen). */
   onVideo?: (video: HTMLVideoElement | null) => void;
   /** Receives the heading shown for the stream (its status title once known). */
@@ -226,6 +236,8 @@ export function Player({
   phoneFullscreen: phoneFullscreenProp = true,
   variant = "inline",
   onPopOut,
+  newTabHref,
+  onNewTab,
   onVideo,
   onHeading,
   footer,
@@ -596,6 +608,19 @@ export function Player({
               onClick={onPopOut}
             >
               <PictureInPicture2 aria-hidden />
+            </Button>
+          ) : null}
+          {newTabHref ? (
+            <Button asChild size="icon" variant="ghost" title="Move to a new browser tab">
+              <a
+                href={newTabHref}
+                target="_blank"
+                rel="noopener"
+                aria-label="Open in new tab"
+                onClick={onNewTab}
+              >
+                <ExternalLink aria-hidden />
+              </a>
             </Button>
           ) : null}
           {onClose ? (

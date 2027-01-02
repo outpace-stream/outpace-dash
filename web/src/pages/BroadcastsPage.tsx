@@ -1,5 +1,5 @@
-import { EngineBroadcasts, Notice } from "@/components/broadcasts/EngineBroadcasts";
-import { PageHeader } from "@/components/layout/Page";
+import { EngineBroadcasts } from "@/components/broadcasts/EngineBroadcasts";
+import { MessageSection, Page } from "@/components/layout/Page";
 import { useEngines } from "@/lib/engines";
 import { useEngineScope } from "@/lib/scope";
 
@@ -14,17 +14,18 @@ export function BroadcastsPage() {
   } else if (engines.isPending) {
     body = <p className="text-sm text-muted-foreground">Loading engines…</p>;
   } else if (engines.error) {
-    body = <Notice title="The engine list is unavailable">{engines.error.message}</Notice>;
+    body = (
+      <MessageSection title="The engine list is unavailable">
+        {engines.error.message}
+      </MessageSection>
+    );
   } else if (engineId === null) {
     body = (
-      <Notice title="No engines configured">Add engines to the dashboard's config file.</Notice>
+      <MessageSection title="No engines configured">
+        Add engines to the dashboard's config file.
+      </MessageSection>
     );
   }
 
-  return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <PageHeader path="/broadcasts" />
-      <div className="flex min-w-0 flex-col gap-6">{body}</div>
-    </div>
-  );
+  return <Page path="/broadcasts">{body}</Page>;
 }

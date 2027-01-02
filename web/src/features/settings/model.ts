@@ -384,6 +384,26 @@ export function sourceLabel(
   }
 }
 
+/** Where a value comes from, as it reads on a row. */
+export function sourcePhrase(source: PropertySource): string {
+  switch (source.layer) {
+    case "default":
+      return "Default";
+    case "image":
+      return "From image defaults";
+    case "file":
+      return "From config file";
+    case "env":
+      return "From environment";
+    case "cli":
+      return "From command line";
+    case "api":
+      return "From API";
+    default:
+      return `From ${source.raw}`;
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Rows
 

@@ -30,7 +30,7 @@
 <p align="center">
   <img alt="Overview page with traffic totals, a table of played streams and broadcasts, and the details of the selected stream" src="docs/assets/screenshot-overview.png" width="640">
   &nbsp;&nbsp;
-  <img alt="The same page on a phone, with streams as cards and a bottom tab bar" src="docs/assets/screenshot-overview-phone.png" width="185">
+  <img alt="The same page on a phone, with streams as rows and a bottom tab bar" src="docs/assets/screenshot-overview-phone.png" width="185">
 </p>
 
 <p align="center"><sub>Demo data, not real streams.</sub></p>
@@ -585,8 +585,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
 ## Using the dashboard
 
 - **Sections:** grouped as **System** (Overview, Engine, Settings), **Watch** (Play, Search,
-  Lists, Cast devices, Origin HLS) and **Broadcast & seed** (Broadcasts, Support sources), in that
-  order. Opening the dashboard (`/`) lands on Overview. On a phone, Overview, Play, Search and
+  Lists, Cast devices) and **Broadcast & seed** (Broadcasts, Support sources), in that order. Opening the dashboard (`/`) lands on Overview. On a phone, Overview, Play, Search and
   Broadcast are in the bottom tab bar and the rest are under More, in the same groups.
 - **Collapsible sidebar:** on tablets and desktops, the **Collapse** button at the bottom of the
   sidebar shrinks it to an icon rail and **Expand sidebar** brings it back. In the rail, labels
@@ -596,12 +595,12 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   While a stream plays in the browser, a **Now playing** entry with its name (truncated; the full
   name and id on hover) sits at the bottom of the sidebar, above the server status, and at the
   top of the More sheet on a phone. It opens the stream's own page, `/watch`, and goes away when
-  the player closes.
+  the player closes. With several streams open, each has its entry, which docks that one.
   An entry is disabled, with the setting that turns it on, when the selected engine's
   `GET /engine` summary reports its feature off: Search (`search_sources`, or `search` before engine v1.9.0,
   `OUTPACE_COMPAT_ACESTREAM_SERVICES=1`), Broadcasts (`broadcasts`), Support sources
-  (`support_sources`, set `OUTPACE_SUPPORT_SOURCES`), Cast devices (`cast`,
-  `OUTPACE_ENABLE_CAST=1`) and Origin HLS (`managed_hls`, `OUTPACE_MANAGED_HLS=1`). Engines that
+  (`support_sources`, set `OUTPACE_SUPPORT_SOURCES`) and Cast devices (`cast`,
+  `OUTPACE_ENABLE_CAST=1`). Engines that
   don't report a flag keep the entry, and its page explains what it finds. The navigation
   rechecks the flags every minute.
 - **Overview** (`/overview`, also where `/` lands): traffic KPIs, then one activity table of
@@ -622,7 +621,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   which scrolls its rows under a fixed header, and the selected row's detail fills the space
   below it. Click a column header to sort by it (numbers largest first, text A to Z; click
   again to reverse; unknown or blank values last). The sort is remembered in this browser and
-  also orders the cards on a phone and tablet, where the cards open the detail in a bottom
+  also orders the rows on a phone and tablet, where a row opens the detail in a bottom
   sheet. A broadcast's detail has an Overview tab (producer and its uptime, ingest and upload
   rates and totals, pull source state, catalog registration and key name, content id) and a
   Served peers tab (the peers the engine serves it to, as in Broadcasts), with a link to
@@ -643,8 +642,8 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   upload rates (bytes per second), bytes downloaded and uploaded, and how long it has been
   connected. On a desktop the peers are a table sorted by download rate (click a column header to
   sort); when the window is too narrow for every column, the piece window, hops, uploaded and
-  connected columns drop out in that order (the cards and the wider table keep them). On a
-  phone and tablet the peers are stacked cards with a sort menu. Delivery time and timeouts need
+  connected columns drop out in that order (the stacked rows and the wider table keep them). On a
+  phone and tablet the peers are stacked rows with a sort menu. Delivery time and timeouts need
   engine v1.7.0; with an older one, and before a peer has delivered a piece, the time is a dash. In private peer mode the engine
   hides peer addresses and the tab shows them as hidden. An engine older than the peers route
   shows a "not supported by this engine" notice; a stream that stops while the tab is open shows
@@ -671,7 +670,8 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   browser tab is visible, and back off (up to 30 seconds) while the engine fails to answer. An
   engine older than either route shows "Not available on this engine version". Kill force-stops a stream on its engine after a confirmation. Play
   opens the Now playing page with the player on that stream and engine (a link,
-  `/watch?engine=<id>&network=<network>&id=<stream id>`). Cast opens a picker with the renderers
+  `/watch?engine=<id>&network=<network>&id=<stream id>`, so a middle click opens it in a new
+  tab), or asks where it opens when another stream is playing (see Several streams). Cast opens a picker with the renderers
   of the stream's engine (see Cast devices); it is left out for engines that report casting off.
   The Charts tab draws the selected stream's last 10 minutes: download and upload (bits per
   second), peers connected and served, the server-side buffer, and how far it is behind live, one
@@ -687,7 +687,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   stream every 2, only while the tab is visible. An engine that does not answer gets a banner and
   is retried every 15 seconds; its streams stay dimmed after one failed check and disappear after
   two; so do its active broadcasts, which never count toward the KPIs while dimmed. The download
-  and upload tiles draw the last three minutes of totals (60 samples, one every 3 seconds).
+  and upload totals draw the last three minutes of totals (60 samples, one every 3 seconds).
   In the table and in the summed fallback, a stream's download rate is the engine's measured
   rate and its upload rate is the engine's own `upload_bps` on engines that report it; on older
   engines it is computed from the change in each stream's uploaded bytes between refreshes, so
@@ -697,21 +697,21 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   is visible (every 15 seconds while the engine's last request failed). Sections for a feature an engine reports as off (in its
   `GET /engine` summary) show a notice instead; engines older than that summary show what their
   other routes report and mark the rest "not reported by this engine version".
-  - **Support sources:** state, reason, attempts, emitted bytes and retry delay per declaration;
-    Start (or Restart after an error) and Stop, with a confirmation step for Stop.
-  - **Origin HLS:** whether the managed relay is on and its active viewer count. The engine never
-    lists relay tokens, so stopping a viewer takes its token or `stop_url`, pasted in, with a
-    confirmation step.
-  - **Engine** (`/engine`): one page for the engine and its network. A row of tiles shows
+  - **Support sources:** one row per declaration with its state, attempts, emitted bytes, retry
+    delay and reason; Start (or Restart after an error) and Stop, with a confirmation step for Stop.
+  - **Engine** (`/engine`): one page for the engine and its network. The line at the top shows
     health, uptime, sessions against the admission limit, viewers, inbound peers accepted since
-    start and cached DHT nodes. Below, cards of equal height per row show the engine (version,
-    platform, build, running streams, networks), listen addresses (with copy buttons), DHT
-    health, network policy (peer mode, allowlist size, outbound proxy mode and path, provider
-    networks), inbound reachability, port mapping state, memory counters and, for engines with
-    direct video, its CORS state, with relative times such as "3 min ago". An on/off list of the
-    engine's features closes the grid. Cards that only say a feature is off or not reported
-    stack together, and an unreachable engine shows its error once. Its configuration is under
-    Settings.
+    start and cached DHT nodes. Below, panels in even rows (two across on a
+    desktop, three on a wide screen) show the engine (version, platform, build, running streams,
+    networks), listen addresses (with copy buttons), memory counters, DHT health, inbound
+    reachability, port mapping state, network policy (peer mode, allowlist size, outbound proxy
+    mode and path, provider networks) and, for engines with direct video, its CORS state, with
+    relative times such as "3 min ago". An on/off list of the
+    engine's features closes the page. An unreachable engine shows its error once. Its
+    configuration is under Settings.
+    While the managed origin HLS relay is on (`OUTPACE_MANAGED_HLS=1`), an **Origin HLS relay**
+    section shows its active viewer count. The engine never lists relay tokens, so stopping a
+    viewer takes its token or `stop_url`, pasted in, with a confirmation step.
   - **Cast devices:** the DLNA/UPnP renderers each engine found on its own network
     (`GET /cast/targets`, needs `OUTPACE_ENABLE_CAST=1` on the engine), with their transport
     state and the stream each one is casting. Each renderer's status refreshes every 5 seconds;
@@ -734,14 +734,15 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   phones (`?group=<scope>` links straight to one). The filter matches the property path, its
   `OUTPACE_*` variable and its description; **Changed only** hides properties still at their
   built-in default. Each row shows the value formatted by type and unit (byte sizes, durations,
-  on/off; secrets only as Set or Not set), where it comes from (`default`, `image` for the image
-  defaults file, `file`, `env`, `cli` or `api`) and what a change does on this engine version,
-  from `meta.applies` (outpace-stream/outpace-engine#778): **now** (it applies when Apply
-  returns) or **restart** (it stays pending until the next start). Expanding a row shows its
+  on/off; secrets only as Set or Not set) and, under the name, where it comes from (the built-in
+  default, the image defaults file, the config file, the environment, the command line or the API)
+  and what a change does on this engine version, from `meta.applies`
+  (outpace-stream/outpace-engine#778): **applies now** (when Apply returns) or **applies on
+  restart** (it stays pending until the next start). Expanding a row shows its
   description, default, variable, type, how a change applies, the registry's **planned** class
   (`live`, `reload` or `restart`, how later engine versions will apply it), and the value each
-  layer sets, with the one in effect highlighted. Engines that predate `meta.applies` get no now
-  or restart tag, only a notice and the planned class in the expanded row. The config file path and revision are
+  layer sets when there is more than one, with the one in use marked. Engines that predate `meta.applies` say nothing
+  about that on the row, only in a notice and the planned class in the expanded row. The config file path and revision are
   shown above the list. Engines without `/properties` (404, older releases) show their
   `GET /engine` configuration summary in the same rows instead, read-only.
 
@@ -776,7 +777,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   their state, active producer and how long it has been attached, pull source status, catalog
   registration, ingest (down) and upload rates with totals since the broadcast loaded, served
   peer count, and the content id, catalog content id and key name in full, each with a copy
-  button. On a desktop each row has a **Delete** button (on a phone, Delete is in the card's
+  button. On a desktop each row has a **Delete** button (in a narrower window, Delete is in the row's
   menu), which asks you to type the name. Engines older than these fields show dashes. Click the Name, Status (ingesting first) or Peers header to sort, and
   again to reverse; on a phone a **Sort by** picker does the same. The choice is remembered in
   this browser. The peer count (or **Peers** in a broadcast's menu) opens the peers
@@ -815,7 +816,9 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   from its arrow (VLC registers the handler on iOS and Android, desktop installs usually do not).
   Below the Play form is the **History**: every stream the dashboard's engines played (see
   [Play history](#play-history)), newest first, with its name, engine, when it was last played and
-  how often, refreshed every 10 seconds (40 rows at first, more with **Show more**). A row of an
+  how often, refreshed every 10 seconds (40 rows at first, more with **Show more**).
+  **Search history** finds entries by name, id or engine, in any case and without minding accents,
+  among all the entries the server keeps and not only the recent ones on screen. A row of an
   engine no longer configured keeps its place but has no actions. Each row has a remove button
   (its accessible name is "Remove <stream> from history"), and **Clear history** beside the list header (shown whenever an engine is selected)
   clears that engine's entries after a confirmation that names the engine and how many entries
@@ -823,7 +826,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   updates at once and refetches afterwards; a removal the server refuses comes back with the
   reason shown above the list.
 - **Now playing** (`/watch`): the stream playing in the browser. One line names the stream and
-  its engine and holds **Pop out** and **Stop**; the video under it takes the rest of the page at
+  its engine and holds **Pop out**, **Open in new tab** and **Stop**; the video under it takes the rest of the page at
   its own aspect ratio (full screen on a phone). Under the video a strip shows live stats for this
   stream: state, peers, download and upload rate, how far it trails the live edge, the piece it
   plays against the live head, the engine's buffer, upstream reconnects and viewers. On engines
@@ -833,12 +836,15 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   and the browser player manages its own buffer. The stats come
   from the event feed when the dashboard server follows the engine, else from the stream's status
   every 2 seconds, and stop while the browser tab is hidden or the player is popped out. Every
-  Watch in browser (Play, its history, Search, the Overview's Play) opens the page. Leaving it
+  Watch in browser (Play, its history, Search, Lists, the Overview's Play) opens the page while
+  nothing else is playing. Leaving it
   moves the player into the pop-up; coming back (the Now playing entry, or **Expand**) docks it
   again. **Stop** stops playing in this browser only (the engine keeps the stream for its other
-  viewers) and goes back to Play with focus on its stream input. A `/watch?id=...` link opens that stream; one whose engine is not configured, or whose
-  network is invalid, is not opened: the page says why and drops the stream from the URL. With
-  nothing playing, the page says so and links to Play. Old `/play?tab=...` and `/play?id=...`
+  viewers) and goes back to Play with focus on its stream input. When every stream is in a
+  pop-up, the page lists them, each with **Show it here**. A `/watch?id=...` link opens that stream; one whose engine is not configured, or whose
+  network is invalid, is not opened: the page says why and drops the stream from the URL. Reloading
+  the page plays its stream again (other pop-ups are not restored). With nothing playing, the page
+  says so and links to Play. Old `/play?tab=...` and `/play?id=...`
   links are not redirected.
 - **Lists** (`/lists`, under More on phones) uses the selected engine’s
   [channel list API](https://github.com/outpace-stream/outpace-engine/pull/925).
@@ -847,9 +853,9 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   (1 MiB including the JSON wrapper). The engine stores subscription URLs, including any
   query tokens. Anyone with dashboard access can manage them. Pick a list beside the channels
   (from a menu above them on narrower screens); the menu next to its name refreshes, renames or
-  removes it. Filter channels by name as you type and by group, then choose Watch. **Export M3U**
-  holds both exports: Download M3U saves the filtered selection, and Copy M3U URL gives IPTV
-  clients the live export. Both use the [address](#link-addresses) picked from the copy button's
+  removes it. Filter channels by name as you type and by group, then choose Watch. On a wide
+  screen the channels flow into two or three columns. **Download M3U** saves the filtered
+  selection, and **Copy M3U URL** gives IPTV clients the live export. Both use the [address](#link-addresses) picked from the copy button's
   arrow, for the export itself and for every link in it (the engine's `base_url` parameter). Pick
   one those clients can reach.
 - **Search** (`/search`): finds streams by name through the selected engine, in one or more
@@ -866,23 +872,29 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   the Now playing page (on the same engine), **Start headless** follows the start on the Search
   page, and **Open in VLC**. The results appear with the first search
   and, like the Play history, flow with the page.
-- **Pop-up player:** playback belongs to the dashboard, not to a page, and one stream plays
-  at a time. Leaving the Now playing page while a stream plays (sidebar, phone tab bar, More sheet, or
-  **Pop out** in the player's header, the way out of the full-screen player on a phone) moves the
-  player into a floating pop-up that keeps playing without reloading. Drag it by its title bar
-  (or focus the title bar and use the arrow keys): it stays inside the window, never covers the
-  phone tab bar, snaps to the nearest corner and remembers that corner for the browser tab
-  session. Resize it with the grip at its header's far end, on the side away from its corner
-  (drag it, or focus it and use the arrow keys, Shift for bigger steps): the video keeps its own
-  aspect ratio (16:9 until the stream reports its size) with the header on top, the pop-up is at
-  least 240 px wide (less only on a narrower window) and at most what fits the window, and a
-  smaller window shrinks it to fit until there is room again. The size is remembered in this
-  browser. Coming back to the Now playing page (its navigation entry, **Expand**, a Play link from
-  the Overview or a new Watch in browser) docks it again. On touch screens its buttons sit on
-  one row below the title, 44 px tall, sharing the row's width. Its buttons: **Expand** (back to the Now playing page, docked), mute, fullscreen, **Stop
-  stream** (asks first, then force-stops the stream on its engine like the Overview's Kill action)
-  and **Close** (stops playing here only; the engine keeps the stream). Escape moves focus from
-  the pop-up back to the page.
+- **Several streams:** watching another stream while one is open asks where it goes: **Open
+  another pop-up**, **Open in a new tab** (the stream's own `/watch` address, a full dashboard
+  where it can be popped out, sent to full screen and so on), or **Replace** one of the open
+  streams, in that stream's place. There is no limit on how many play at once. Each one is a
+  separate viewer of its engine, with its own sound. Watching a stream that is open already shows
+  that player instead of starting a second one.
+- **Pop-up player:** playback belongs to the dashboard, not to a page. Leaving the Now playing
+  page while a stream plays (sidebar, phone tab bar, More sheet, or **Pop out** in the player's
+  header, the way out of the full-screen player on a phone) moves the player into a floating
+  pop-up that keeps playing without reloading. Drag it by its title bar (or focus the title bar
+  and use the arrow keys) to anywhere inside the window; it never covers the phone tab bar. Using
+  a pop-up brings it in front of the others. Resize it from any edge or corner, with Shift and the
+  arrow keys on the title bar, or with the last header button on a touch screen: the video keeps
+  its own aspect ratio (16:9 until the stream reports its size), the pop-up is at least 280 px
+  wide (less only on a narrower window) and at most what fits the window, and a smaller window
+  shrinks it to fit until there is room again. The size is remembered in this browser and the
+  place for the browser tab session. A new pop-up opens there, or in free space beside the others
+  while there is any. On touch screens the buttons sit on one row below the title, 44 px tall,
+  sharing the row's width. The buttons: **Expand** (docks it on the Now playing page; a player
+  docked there goes to its pop-up), **Open in new tab** (moves the stream to a tab of its own),
+  mute, fullscreen, **Stop stream** (asks first, then force-stops the stream on its engine like
+  the Overview's Kill action) and **Close** (stops playing here only; the engine keeps the
+  stream). Escape moves focus from the pop-up back to the page.
 - **Browser playback limits:** the engine's HLS keeps the source codecs, and most browsers cannot
   play AC-3, E-AC-3 or MPEG Layer II audio, or HEVC video. When the player detects that (from the
   codecs in the stream and the browser's answers, or a decode error), or the stream is an
@@ -981,7 +993,7 @@ OUTPACE_MEDIA_CORS_ORIGINS=https://dash.example.com
 ```
 
 - This needs an engine with media CORS (`OUTPACE_MEDIA_CORS_ORIGINS`). The Engine page shows a
-  Direct video card for these engines and warns when the engine reports no allowed origin, or
+  Direct video section for these engines and warns when the engine reports no allowed origin, or
   does not report the setting at all.
 - The viewer's browser must reach `public_url` itself, so the engine cannot stay on a private
   Docker network for these viewers. A public host name also needs `OUTPACE_ALLOWED_HOSTS` on the
@@ -1004,7 +1016,7 @@ OUTPACE_MEDIA_CORS_ORIGINS=https://dash.example.com
   playback fallback with the same **Play through the dashboard instead** action.
 - A dashboard on `https://` cannot load video from an `http://` engine (browsers block mixed
   content), so the player uses the proxy automatically and says why, and the Engine page's Direct
-  video card says so too. Put the engine behind `https://` to use direct video there. Loopback
+  video section says so too. Put the engine behind `https://` to use direct video there. Loopback
   engines (`http://localhost`, `127.0.0.0/8`, `[::1]`) are exempt, as browsers allow them.
 - The engine then sees each viewer's own address instead of the dashboard's.
 

@@ -8,7 +8,7 @@ import {
   retainSearchParams,
 } from "@tanstack/react-router";
 import { AppShell } from "@/components/shell/AppShell";
-import { validateWatchSearch } from "@/lib/play/search";
+import { validateWatchSearch, type WatchedStream } from "@/lib/play/search";
 import { type ScopeSearch, validateScopeSearch } from "@/lib/scope";
 import { validateSettingsSearch } from "@/lib/settings-search";
 import { NotFoundPage } from "@/pages/SectionPage";
@@ -81,12 +81,6 @@ const castRoute = createRoute({
   component: lazyRouteComponent(() => import("@/features/cast/CastPage"), "CastPage"),
 });
 
-const originHlsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/origin-hls",
-  component: lazyRouteComponent(() => import("@/features/ops/OriginHlsPage"), "OriginHlsPage"),
-});
-
 const engineRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/engine",
@@ -110,7 +104,6 @@ const routeTree = rootRoute.addChildren([
   broadcastsRoute,
   supportRoute,
   castRoute,
-  originHlsRoute,
   engineRoute,
   settingsRoute,
 ]);
@@ -143,5 +136,7 @@ declare module "@tanstack/react-router" {
   interface HistoryState {
     /** Set when closing the player on `/watch` goes back to Play: focus its stream input. */
     focusPlayInput?: boolean;
+    /** The stream `/watch` shows, so that reloading the page plays it again. */
+    watching?: WatchedStream;
   }
 }

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { Pill, type PillTone } from "@/components/Pill";
 import { Message, Unsupported } from "@/components/streams/detail-parts";
 import { LIST_INTERVAL_MS, SELECTED_INTERVAL_MS, type StreamRow } from "@/lib/monitor";
 import {
@@ -65,17 +66,7 @@ export async function fetchLog(
   return { state: "log", log: mergeLog(prev, parseLogPage(answer.body), since) };
 }
 
-type Tone = "ok" | "warn" | "bad" | "accent" | "muted";
-
-const TONES: Record<Tone, string> = {
-  ok: "bg-success/15 text-success",
-  warn: "bg-warning/15 text-warning",
-  bad: "bg-destructive/15 text-destructive",
-  accent: "bg-primary/15 text-primary",
-  muted: "bg-muted text-muted-foreground",
-};
-
-function look(entry: LogEntry): { icon: LucideIcon; tone: Tone } {
+function look(entry: LogEntry): { icon: LucideIcon; tone: PillTone } {
   switch (entry.type) {
     case "stream_started":
       return { icon: CirclePlay, tone: "ok" };
@@ -115,17 +106,12 @@ function EntryRow({ entry, now }: { entry: LogEntry; now: number }) {
       data-seq={entry.seq}
       data-type={entry.type}
       // Phone: type and time on one line, the summary below at full width. Wider: one line.
-      className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-1 px-3 py-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center"
+      className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-1 py-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center"
     >
-      <span
-        className={cn(
-          "inline-flex w-fit shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium",
-          TONES[tone],
-        )}
-      >
+      <Pill tone={tone} className="inline-flex w-fit shrink-0 items-center gap-1">
         <Icon aria-hidden className="size-3" />
         {logTypeLabel(entry.type)}
-      </span>
+      </Pill>
       <span
         className={cn(
           "order-last col-span-2 min-w-0 break-words sm:order-none sm:col-span-1",
@@ -303,10 +289,7 @@ export function LogTab({ row }: { row: StreamRow }) {
           {entries.length === 0 ? (
             <Message>No events of the selected types.</Message>
           ) : (
-            <ol
-              aria-label="Stream log"
-              className="flex min-w-0 flex-col divide-y rounded-lg border"
-            >
+            <ol aria-label="Stream log" className="flex min-w-0 flex-col divide-y">
               {entries.flatMap((entry) => {
                 const row = <EntryRow key={entry.seq} entry={entry} now={now} />;
                 if (!gaps.has(entry.seq)) return [row];
@@ -315,7 +298,7 @@ export function LogTab({ row }: { row: StreamRow }) {
                   <li
                     key={`gap-${entry.seq}`}
                     data-gap
-                    className="px-3 py-1.5 text-center text-xs text-muted-foreground"
+                    className="py-1.5 text-center text-xs text-muted-foreground"
                   >
                     Some earlier events (mostly peer events) were dropped by the engine's log cap
                   </li>,

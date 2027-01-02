@@ -11,6 +11,14 @@ export interface WatchSearch extends ScopeSearch {
   network?: string;
 }
 
+/** A stream in the history entry of `/watch`, by its engine's id. */
+export interface WatchedStream {
+  engine: string;
+  network: string;
+  selector: string;
+  title?: string;
+}
+
 /** The Play form's stream input. Fixed, so closing the player on `/watch` can focus it. */
 export const PLAY_INPUT_ID = "play-stream-input";
 
@@ -36,3 +44,6 @@ export function validateWatchSearch(search: Record<string, unknown>): WatchSearc
   }
   return result;
 }
+
+/** The Now playing page, where a player docks. */
+export const WATCH_PATH = "/watch";

@@ -8,10 +8,6 @@ async function pick(list: string, action: string) {
   fireEvent.click(await screen.findByRole("menuitem", { name: action }));
 }
 
-async function openExport() {
-  fireEvent.click(await screen.findByRole("button", { name: "Export M3U" }));
-}
-
 beforeEach(() => {
   window.localStorage.clear();
   vi.stubGlobal("matchMedia", () => ({
@@ -194,7 +190,6 @@ it("exports what the search box shows, even before the filter applies", async ()
   );
   renderApp("/lists?engine=home");
   fireEvent.change(await screen.findByLabelText("Find channels"), { target: { value: " abc " } });
-  await openExport();
   const download = await screen.findByRole("button", { name: "Download M3U" });
   fireEvent.click(download);
   expect(
@@ -250,7 +245,6 @@ it("copies the M3U URL on plain HTTP, where the Clipboard API is missing", async
   });
   try {
     renderApp("/lists?engine=home");
-    await openExport();
     fireEvent.click(await screen.findByRole("button", { name: "Copy M3U URL" }));
     expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
     expect(copied).toBe(

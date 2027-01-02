@@ -3,6 +3,7 @@ import { LoaderCircle, Search } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
 import { rowClass, Section, SectionText } from "@/components/layout/Page";
+import { Pill } from "@/components/Pill";
 import { SourcePicker } from "@/components/play/SourcePicker";
 import { type StreamAction, StreamActions } from "@/components/play/StreamActions";
 import { Button } from "@/components/ui/button";
@@ -198,9 +199,9 @@ export function SearchPanel({
                       <p className="truncate text-sm font-medium" title={name}>
                         {name}
                         {item.disabled ? (
-                          <span className="ml-2 rounded-full border px-2 py-0.5 text-xs font-normal text-muted-foreground">
+                          <Pill tone="muted" className="ml-2">
                             disabled
-                          </span>
+                          </Pill>
                         ) : null}
                       </p>
                       <p className="truncate font-mono text-xs text-muted-foreground" title={id}>
@@ -208,13 +209,14 @@ export function SearchPanel({
                       </p>
                     </div>
                     <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground sm:w-64">
-                      <span
+                      <Pill
+                        tone="muted"
                         data-testid="result-source"
                         title={`Found in ${sourceName(item.source)}`}
-                        className="max-w-32 shrink-0 truncate rounded-full border px-2 py-0.5"
+                        className="max-w-32 shrink-0"
                       >
                         {sourceName(item.source)}
-                      </span>
+                      </Pill>
                       <span className="truncate">{facts.join(" · ")}</span>
                     </div>
                     <StreamActions

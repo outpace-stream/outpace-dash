@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, TriangleAlert } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { CountryFlag, CountryProvider, GeoAttribution } from "@/components/CountryFlag";
+import { Pill } from "@/components/Pill";
+import { Message } from "@/components/streams/detail-parts";
 import { NativeSelect } from "@/components/ui/native-select";
 import { formatBytes, formatCount, formatMs, formatRate, NONE } from "@/lib/format";
 import { LIST_INTERVAL_MS, peersKey, SELECTED_INTERVAL_MS, type StreamRow } from "@/lib/monitor";
@@ -87,19 +89,29 @@ export function Flags({ peer, words = false }: { peer: Peer; words?: boolean }) 
       className={cn("inline-flex flex-wrap gap-1", !words && "font-mono")}
       title={flags.map((flag) => flag.label).join(", ")}
     >
-      {flags.map((flag) => (
-        <span
-          key={flag.code}
-          data-flag={flag.code}
-          className={cn(
-            words && "rounded-full bg-muted px-1.5 py-0.5 text-[11px]",
-            flag.tone === "ok" && "text-success",
-            flag.tone === "muted" && "text-muted-foreground",
-          )}
-        >
-          {words ? flag.label : flag.code}
-        </span>
-      ))}
+      {flags.map((flag) =>
+        words ? (
+          <Pill
+            key={flag.code}
+            data-flag={flag.code}
+            tone={flag.tone ?? "muted"}
+            className="px-1.5"
+          >
+            {flag.label}
+          </Pill>
+        ) : (
+          <span
+            key={flag.code}
+            data-flag={flag.code}
+            className={cn(
+              flag.tone === "ok" && "text-success",
+              flag.tone === "muted" && "text-muted-foreground",
+            )}
+          >
+            {flag.code}
+          </span>
+        ),
+      )}
     </span>
   );
 }
@@ -187,18 +199,18 @@ function PeersTable({
     // with a title. Sideways scrolling is a last resort and never scrolls the page. Vertically the
     // wrapper scrolls inside the detail's tab panel with the header kept in view (its rule is a
     // shadow, because a sticky header's own border scrolls away with border-collapse).
-    <div className="@container max-h-full min-h-0 overflow-auto rounded-lg border">
+    <div className="@container max-h-full min-h-0 overflow-auto">
       <table aria-label="Peers" className="w-full border-collapse text-xs">
         <thead className="sticky top-0 z-10 bg-card shadow-[inset_0_-1px_0_var(--color-border)]">
           <tr>
             {COLUMNS.slice(0, 2).map((column) => (
-              <SortHeader key={column.key} column={column} sort={sort} onSort={onSort} />
+              <PeerSortHeader key={column.key} column={column} sort={sort} onSort={onSort} />
             ))}
             <th scope="col" className={cn(th, "text-left")} title="Choke and interest flags">
               Flags
             </th>
             {COLUMNS.slice(2).map((column) => (
-              <SortHeader key={column.key} column={column} sort={sort} onSort={onSort} />
+              <PeerSortHeader key={column.key} column={column} sort={sort} onSort={onSort} />
             ))}
           </tr>
         </thead>
@@ -252,12 +264,13 @@ function PeersTable({
   );
 }
 
-function SortHeader({
+/** A peer table's sortable column header. */
+export function PeerSortHeader({
   column,
   sort,
   onSort,
 }: {
-  column: Column;
+  column: { key: SortKey; label: string; numeric?: boolean; show?: string; title?: string };
   sort: PeerSort;
   onSort: (key: SortKey) => void;
 }) {
@@ -286,7 +299,8 @@ function SortHeader({
   );
 }
 
-function CardField({ label, value }: { label: string; value: ReactNode }) {
+/** A label and its value in a peer's card. */
+export function CardField({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="flex min-w-0 justify-between gap-2">
       <dt className="shrink-0 text-muted-foreground">{label}</dt>
@@ -297,9 +311,9 @@ function CardField({ label, value }: { label: string; value: ReactNode }) {
 
 function PeerCards({ peers }: { peers: Peer[] }) {
   return (
-    <ul aria-label="Peers" className="flex min-w-0 flex-col divide-y rounded-lg border">
+    <ul aria-label="Peers" className="flex min-w-0 flex-col divide-y">
       {peers.map((peer, index) => (
-        <li key={peer.address ?? index} className="flex min-w-0 flex-col gap-1.5 px-3 py-2">
+        <li key={peer.address ?? index} className="flex min-w-0 flex-col gap-1.5 py-2">
           <div className="flex min-w-0 items-center justify-between gap-2 text-sm">
             <span className="min-w-0 truncate">
               <AddressText peer={peer} />
@@ -374,10 +388,6 @@ function SortSelect({ sort, onChange }: { sort: PeerSort; onChange: (sort: PeerS
   );
 }
 
-function Message({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-muted-foreground">{children}</p>;
-}
-
 /**
  * The Peers tab: mounted only while selected (Radix unmounts inactive tabs), so it polls only
  * then, at the selected stream's cadence, and not while the browser tab is hidden. While the
@@ -405,7 +415,7 @@ export function PeersTab({ row }: { row: StreamRow }) {
   if (ended || query.data?.state === "ended") return <Message>This stream has ended.</Message>;
   if (query.data?.state === "unsupported") {
     return (
-      <div data-testid="peers-unsupported" className="rounded-lg border px-3 py-2 text-sm">
+      <div data-testid="peers-unsupported" className="text-sm">
         <p className="font-medium">Peers are not supported by this engine</p>
         <p className="text-muted-foreground">
           The per-peer list (<code className="font-mono">/streams/…/peers</code>) needs a newer

@@ -1,7 +1,7 @@
-import { ArrowDown, ArrowUp, ChevronsUpDown, MoreHorizontalIcon, Trash2Icon } from "lucide-react";
-import type { ReactNode } from "react";
+import { ArrowDown, ArrowUp, MoreHorizontalIcon, Trash2Icon } from "lucide-react";
 
 import { BroadcastPills, CopyValue, SourceNote } from "@/components/broadcasts/parts";
+import { SortHeader } from "@/components/SortHeader";
 import { SortPicker } from "@/components/SortPicker";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,7 +18,6 @@ import {
 } from "@/lib/broadcast-sort";
 import type { Broadcast } from "@/lib/broadcasts";
 import { formatBytes, formatMs, formatRate, NONE } from "@/lib/format";
-import { cn } from "@/lib/utils";
 
 export type BroadcastAction =
   | "ingest"
@@ -196,55 +195,7 @@ interface ListProps {
   sort: BroadcastSort;
 }
 
-function SortHeader({
-  column,
-  sort,
-  onSort,
-  align = "left",
-  className,
-  title,
-  children,
-}: {
-  column: BroadcastSortColumn;
-  sort: BroadcastSort;
-  onSort: (column: BroadcastSortColumn) => void;
-  align?: "left" | "right";
-  className?: string;
-  title?: string;
-  children: ReactNode;
-}) {
-  const active = sort.column === column;
-  const Icon = !active ? ChevronsUpDown : sort.direction === "asc" ? ArrowUp : ArrowDown;
-  return (
-    <th
-      scope="col"
-      aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : undefined}
-      className={cn("p-0 font-medium", className)}
-      title={title}
-    >
-      <button
-        type="button"
-        onClick={() => onSort(column)}
-        className={cn(
-          "group flex w-full min-w-0 items-center gap-1 px-3 py-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-          align === "right" && "flex-row-reverse text-right",
-          active && "text-foreground",
-        )}
-      >
-        <span className="min-w-0">{children}</span>
-        <Icon
-          aria-hidden
-          className={cn(
-            "size-3 shrink-0",
-            !active && "opacity-0 group-hover:opacity-60 group-focus-visible:opacity-60",
-          )}
-        />
-      </button>
-    </th>
-  );
-}
-
-/** Desktop table; hidden below the `md` breakpoint, where cards take over. */
+/** The table; hidden while its `@container` is too narrow, where stacked rows take over. */
 export function BroadcastTable({
   broadcasts,
   onAction,
@@ -252,15 +203,22 @@ export function BroadcastTable({
   onSort,
 }: ListProps & { onSort: (column: BroadcastSortColumn) => void }) {
   return (
-    <div className="hidden overflow-hidden rounded-lg border md:block">
+    <div className="-mx-3 hidden @4xl:block">
       <table className="w-full table-fixed text-sm">
         <caption className="sr-only">Broadcasts</caption>
-        <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+        <thead className="text-left text-xs text-muted-foreground">
           <tr>
-            <SortHeader column="name" sort={sort} onSort={onSort} className="w-[15%]">
+            <SortHeader
+              buttonClassName="px-3"
+              column="name"
+              sort={sort}
+              onSort={onSort}
+              className="w-[15%]"
+            >
               Name
             </SortHeader>
             <SortHeader
+              buttonClassName="px-3"
               column="status"
               sort={sort}
               onSort={onSort}
@@ -276,6 +234,7 @@ export function BroadcastTable({
               Traffic
             </th>
             <SortHeader
+              buttonClassName="px-3"
               column="peers"
               sort={sort}
               onSort={onSort}
@@ -285,7 +244,7 @@ export function BroadcastTable({
             >
               Peers
             </SortHeader>
-            <th scope="col" className="w-[36%] px-3 py-2 font-medium">
+            <th scope="col" className="w-[30%] px-3 py-2 font-medium @5xl:w-[22.5rem]">
               Content id
             </th>
             <th scope="col" className="w-32 px-3 py-2">
@@ -356,7 +315,7 @@ export function BroadcastTable({
   );
 }
 
-/** Phone cards; hidden from the `md` breakpoint up. */
+/** Stacked rows, for a phone or tablet; hidden where the table fits. */
 export function BroadcastCards({
   broadcasts,
   onAction,
@@ -364,18 +323,18 @@ export function BroadcastCards({
   onSortChange,
 }: ListProps & { onSortChange: (sort: BroadcastSort) => void }) {
   return (
-    <div className="flex flex-col gap-3 md:hidden">
+    <div className="flex flex-col pt-3 @4xl:hidden">
       <SortPicker
         options={[...BROADCAST_SORT_OPTIONS]}
         sort={{ key: sort.column, direction: sort.direction }}
         onChange={(next) => onSortChange({ column: next.key, direction: next.direction })}
       />
-      <ul className="flex flex-col gap-3" aria-label="Broadcasts">
+      <ul className="flex flex-col divide-y" aria-label="Broadcasts">
         {broadcasts.map((broadcast) => (
           <li
             key={broadcast.name}
             data-broadcast={broadcast.name}
-            className="flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3"
+            className="flex min-w-0 flex-col gap-2 py-3"
           >
             <div className="flex min-w-0 items-start justify-between gap-2">
               <h3 className="min-w-0 truncate pt-1 font-medium" title={broadcast.name}>

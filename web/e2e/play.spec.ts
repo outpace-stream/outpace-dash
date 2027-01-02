@@ -265,6 +265,19 @@ for (const viewport of viewports) {
       await expect(rows).toHaveCount(3);
       await expectNoHorizontalOverflow(page);
 
+      // Search narrows the list, by name, id or engine.
+      const search = history.getByRole("searchbox", { name: "Search history" });
+      await search.fill("channel 2");
+      await expect(rows).toHaveCount(1);
+      await expectNoHorizontalOverflow(page);
+      if (process.env.SCREENSHOTS) {
+        await page.screenshot({
+          path: `test-results/screenshots/history-search-${viewport.name}.png`,
+        });
+      }
+      await search.fill("");
+      await expect(rows).toHaveCount(3);
+
       await history.getByRole("button", { name: `Remove ih:${ID} from history` }).click();
       await expect(rows).toHaveCount(2);
       await page.reload();

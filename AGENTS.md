@@ -75,11 +75,15 @@ Performance and resource efficiency are core goals, as in the engine.
 
 - Phone-first. No horizontal page scroll at any width (check 360px wide; `pnpm e2e` asserts
   it). Wide tables become cards or stacked rows on a phone.
-- The page is the surface: content sits directly on it, structured by one `PageHeader`, headed
-  `Section`s, spacing and hairlines (`web/src/components/layout/`). Only controls, floating layers
-  (dialogs, sheets, popovers, the pop-up player), warnings and errors, and video get a border or a
-  fill; rows get one while hovered or selected. Never a box in a box. `pnpm e2e` asserts it on the
+- Headed sections are panels: every `Section`, and the headline `StatStrip`, is one bordered panel
+  (`web/src/components/layout/`). The `PageHeader`, search and filter bars, forms and side lists
+  sit directly on the page. Inside a panel, hairlines and spacing separate rows; nothing gets a box
+  of its own except controls, warnings, errors and video, and a panel never holds a panel. Rows
+  get a fill only while hovered or selected. `pnpm e2e` asserts it on the
   routes in `surfaceRoutes` (`web/e2e/layout.spec.ts`); add a route there when it is converted.
+- Reuse the shared parts before writing a new one: `Pill`, `SortHeader` and `CopyButton` /
+  `CopyIconButton` in `web/src/components/`, and `Section`, `MessageSection` (a panel that only
+  says something) and `Notice` (a warning or error inside a page) in `web/src/components/layout/`.
 - At most one primary (orange) button in a page header or form. In rows, the main action is
   outlined and last, the others are `ghost`.
 - Client routes never reuse the server's prefixes (`/api`, `/e`, `/events`, `/healthz`) and
