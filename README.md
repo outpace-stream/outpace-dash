@@ -171,7 +171,7 @@ public_url = "http://192.168.1.10:6878"  # optional, for Copy URL and Open in VL
   the binary; the image has no CA bundle). Self-signed certificates are refused.
 - `token` is never returned by the API or written to the logs, and the proxy does not send it
   yet: it is reserved for when engines support authentication.
-- `addresses` (at most 16, each with a `name` and a `url`) adds entries to the address menu. See
+- `addresses` (at most 16, each with a `name` and a `url`) adds entries to the address setting. See
   [Link addresses](#link-addresses).
 - `direct_video` (default `false`) makes the browser load this engine's video from `public_url`
   instead of through the dashboard; it is an error without `public_url`. See
@@ -813,7 +813,7 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   [Direct video](#direct-video)) on the Now playing page; **Start headless** warms the stream up
   with no viewer (`POST /streams/<network>/<id>`, kept about a minute by the engine) and follows its
   phase; **Open in VLC** is a `vlc://` link to the engine at the [address](#link-addresses) picked
-  from its arrow (VLC registers the handler on iOS and Android, desktop installs usually do not).
+  in the engine switcher (VLC registers the handler on iOS and Android, desktop installs usually do not).
   Below the Play form is the **History**: every stream the dashboard's engines played (see
   [Play history](#play-history)), newest first, with its name, engine, when it was last played and
   how often, refreshed every 10 seconds (40 rows at first, more with **Show more**).
@@ -855,8 +855,8 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   (from a menu above them on narrower screens); the menu next to its name refreshes, renames or
   removes it. Filter channels by name as you type and by group, then choose Watch. On a wide
   screen the channels flow into two or three columns. **Download M3U** saves the filtered
-  selection, and **Copy M3U URL** gives IPTV clients the live export. Both use the [address](#link-addresses) picked from the copy button's
-  arrow, for the export itself and for every link in it (the engine's `base_url` parameter). Pick
+  selection, and **Copy M3U URL** gives IPTV clients the live export. Both use the [address](#link-addresses) picked in the engine
+  switcher, for the export itself and for every link in it (the engine's `base_url` parameter). Pick
   one those clients can reach.
 - **Search** (`/search`): finds streams by name through the selected engine, in one or more
   **search sources**. AceStream is the only source engines have today. Tick the sources to search
@@ -901,8 +901,8 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
   external HLS origin the dashboard does not relay, it shows the engine's own URL with Copy URL
   and Open in VLC (a `vlc://` link, which needs a registered handler: VLC registers one on iOS
   and Android, desktop installs usually do not, so copy the URL there) instead. These use the
-  [address](#link-addresses) picked from the arrow. The dashboard doesn't relay external origins,
-  so for those pick an address of the engine itself. Cast opens the renderer picker for
+  [address](#link-addresses) picked in the engine switcher. The dashboard doesn't relay external origins,
+  so for those pick an address of the engine itself (**Change address** opens the setting). Cast opens the renderer picker for
   the stream's engine. Audio normalization on the engine,
   or managed HLS for origins (`OUTPACE_MANAGED_HLS=1`), makes those streams play in the browser.
 
@@ -928,7 +928,9 @@ position shows as a dash. No search source finds TVBus channels yet.
 
 An engine often has several addresses, and which one works depends on where the player is: at
 home, on a VPN such as Tailscale, or behind NAT. **Open in VLC**, **Copy URL**, **Download M3U** and
-**Copy M3U URL** use one of them, and the arrow next to the button picks it:
+**Copy M3U URL** use one of them. Pick it in one place for all of them: open the engine switcher
+(at the bottom of the sidebar, or in the top bar on a phone) and choose **Address in links**.
+Hover over a button to see the address it uses.
 
 | Entry | Address |
 | --- | --- |
@@ -944,15 +946,16 @@ For example, with the dashboard open at `http://192.168.100.29:8080` and an engi
 `192.168.1.19/24` and `192.168.100.25/24`, Automatic uses `http://192.168.100.25:6878`. The match
 is for IPv4 addresses, not for a dashboard opened by name.
 
-To add an address, open the menu, choose **Add or remove addresses**, and enter a name and an
-`http://` or `https://` URL. The menu then shows both. Saved addresses are kept on the dashboard, so
+To add an address, open **Address in links**, choose **Add or remove addresses**, and enter a name and an
+`http://` or `https://` URL. The list then shows both. Saved addresses are kept on the dashboard, so
 every browser and device that uses it sees them, up to 16 per engine. Save the same URL again to
 rename it. A saved name also replaces the built-in one when the engine already has that address.
 Saving needs [persistence](#persistence); without it, use `addresses` in the config file.
 
-- The choice applies to all of the engine's links. It is remembered in this browser, separately
+- The choice applies to all of the engine's links, including the ones inside a downloaded M3U, and
+  to the broadcast ingest URLs. Each engine has its own. It is remembered in this browser, separately
   for each address you open the dashboard at.
-- The menu asks each address for an answer from this browser and shows **Responds** or **No
+- The setting asks each address for an answer from this browser and shows **Responds** or **No
   answer**. That says nothing about other devices. A dashboard on `https://` cannot check `http://`
   addresses, so those show nothing.
 - **Cast** has its own choice, **Address for the TV**. Keep it on Automatic unless casting fails: the
@@ -1025,7 +1028,7 @@ OUTPACE_MEDIA_CORS_ORIGINS=https://dash.example.com
 There is no authentication yet. Anyone who can reach the dashboard can control every
 configured engine through the proxy: stop streams, start broadcasts, cast, and see viewer
 addresses. They can also remove the dashboard's play history and change the saved
-[link addresses](#link-addresses), which others then see in their menus. They cannot add engines or change
+[link addresses](#link-addresses), which others then see in their address setting. They cannot add engines or change
 where the dashboard connects. Keep it on loopback or a trusted network.
 
 The dashboard protects itself against other web pages open in the same browser:

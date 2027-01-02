@@ -1,6 +1,6 @@
 import { Cast, ExternalLink, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { AddressMenu } from "@/components/AddressMenu";
+import { ChangeAddressButton } from "@/components/AddressDialog";
 import { CopyButton } from "@/components/CopyButton";
 import { Button } from "@/components/ui/button";
 import { CastDialog } from "@/features/cast/CastDialog";
@@ -106,23 +106,20 @@ export function PlaybackFallback({
       )}
       <div className="flex flex-wrap gap-2">
         <CopyButton text={url} disabledReason={noUrl} />
-        {addresses ? (
-          <AddressMenu addresses={addresses} size="sm">
-            {url ? (
-              <Button asChild size="sm" variant="outline">
-                <a href={vlcLink(url)}>
-                  <ExternalLink aria-hidden />
-                  Open in VLC
-                </a>
-              </Button>
-            ) : (
-              <Button size="sm" variant="outline" disabled title={noUrl}>
-                <ExternalLink aria-hidden />
-                Open in VLC
-              </Button>
-            )}
-          </AddressMenu>
-        ) : null}
+        {url ? (
+          <Button asChild size="sm" variant="outline">
+            <a href={vlcLink(url)} title={url}>
+              <ExternalLink aria-hidden />
+              Open in VLC
+            </a>
+          </Button>
+        ) : (
+          <Button size="sm" variant="outline" disabled title={noUrl}>
+            <ExternalLink aria-hidden />
+            Open in VLC
+          </Button>
+        )}
+        {relayed ? <ChangeAddressButton engine={engine} /> : null}
         {castOff ? (
           <Button size="sm" variant="outline" disabled title="Casting is off on this engine">
             <Cast aria-hidden />

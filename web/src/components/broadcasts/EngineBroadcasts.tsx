@@ -1,6 +1,6 @@
 import { PlusIcon, RadioIcon } from "lucide-react";
 import { useState } from "react";
-import { AddressMenu } from "@/components/AddressMenu";
+import { ChangeAddressButton } from "@/components/AddressDialog";
 import {
   type BroadcastAction,
   BroadcastCards,
@@ -191,7 +191,7 @@ export function EngineBroadcasts({ engine }: { engine: Engine }) {
                 <span className="min-w-0 break-all">
                   Address: <span className="font-mono text-xs">{ingestBase ?? "not set"}</span>
                 </span>
-                <AddressMenu addresses={addresses} size="sm" />
+                <ChangeAddressButton engine={engine} />
               </div>
             ) : null}
             {addresses?.selected.kind === "dashboard" ? (
