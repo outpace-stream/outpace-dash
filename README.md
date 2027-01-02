@@ -45,8 +45,11 @@
 - **Shows what your engine is doing.** Traffic totals and one table of played streams and
   broadcasts, updated live. Each stream has its viewers, peers, charts, pieces and log.
 - **Plays in the browser.** Paste a content id, `acestream://` link or `tvbus://` link, search by
-  name, or pick from the history. The player can pop out and follow you around the dashboard.
+  name, or pick from the history. Players can pop out and follow you around the dashboard, several
+  at once.
   For codecs a browser can't play, it offers Copy URL, Open in VLC and Cast instead.
+- **Browses your channel lists** and exports them as one M3U playlist, with the address each player
+  needs in its links.
 - **Casts to TVs** on the engine's network, over DLNA/UPnP.
 - **Manages the engine.** Stop streams, run broadcasts, support sources and managed HLS origins,
   and change engine settings.
@@ -59,7 +62,9 @@
 An Outpace engine that the dashboard can reach over HTTP. **Engine v1.6.0 or newer is
 recommended**: earlier ones lack the event feed, stream logs, play history and settings, so the
 dashboard falls back to polling and hides or disables what is missing. [TVBus](#tvbus) needs
-engine v1.8.0 or newer. Dashboard versions are independent of engine versions.
+engine v1.8.0 or newer. Lists, choosing search sources, the engine's network addresses in the address
+menu, and the peers and pieces of TVBus streams need v1.9.0 or newer. Dashboard versions are
+independent of engine versions.
 
 This is an early release (0.x): settings and routes can still change between versions, so read the
 [release notes](https://github.com/outpace-stream/outpace-dash/releases) before upgrading.
@@ -78,8 +83,8 @@ Open <http://127.0.0.1:8080>. By default the example follows the newest releases
 set `OUTPACE_DASH_IMAGE` and `OUTPACE_IMAGE`, for example in a `.env` file:
 
 ```dotenv
-OUTPACE_DASH_IMAGE=ghcr.io/outpace-stream/outpace-dash:0.1.0
-OUTPACE_IMAGE=ghcr.io/outpace-stream/outpace-engine:1.8.0
+OUTPACE_DASH_IMAGE=ghcr.io/outpace-stream/outpace-dash:0.2.0
+OUTPACE_IMAGE=ghcr.io/outpace-stream/outpace-engine:1.9.0
 ```
 
 The dashboard is published on loopback by default; set
@@ -94,7 +99,7 @@ config file (below) and uncomment the `./config:/config:ro` volume.
 ## Run the image alone
 
 ```sh
-docker run -d --name outpace-dash -p 127.0.0.1:8080:8080 ghcr.io/outpace-stream/outpace-dash:0.1.0
+docker run -d --name outpace-dash -p 127.0.0.1:8080:8080 ghcr.io/outpace-stream/outpace-dash:0.2.0
 ```
 
 Image tags:
@@ -909,8 +914,8 @@ first data exactly, like an engine where nothing changes (the end-to-end tests u
 ### TVBus
 
 [TVBus](https://github.com/outpace-stream/outpace-engine/wiki/TVBus) is a second peer-to-peer
-network, **experimental** in the engine and off by default. Turn on `tvbus.enabled` in Settings (or
-set `OUTPACE_ENABLE_TVBUS=1` on the engine) and restart the engine. It needs
+network, off by default in the engine. Turn on `tvbus.enabled` in Settings (or set
+`OUTPACE_ENABLE_TVBUS=1` on the engine) and restart the engine. It needs
 engine v1.8.0 or newer.
 
 Paste `tvbus://<id>` into Play or Cast devices. The id is case-sensitive; the scheme is not. When
@@ -959,7 +964,7 @@ Saving needs [persistence](#persistence); without it, use `addresses` in the con
   engine then uses its address towards the TV. The TV itself fetches the video, so an address only
   your phone can reach (a VPN) does not work there.
 - Engine network entries, the cast choice and correct links in an M3U that goes through the
-  dashboard or HTTPS need an engine with `http_addresses` in `GET /engine` (newer than v1.8.0).
+  dashboard or HTTPS need an engine with `http_addresses` in `GET /engine` (v1.9.0 or newer).
 
 `GET /api/addresses` answers `{"addresses": [{"engine", "name", "url"}]}`. `POST /api/addresses`
 with one such JSON object saves or renames an address, and
