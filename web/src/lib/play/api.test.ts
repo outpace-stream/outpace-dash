@@ -4,7 +4,6 @@ import {
   parseEngineFeatures,
   parseErrorBody,
   parsePlayStatus,
-  parseSearchPage,
   parseStartResponse,
   proxyUrl,
   publicUrl,
@@ -121,48 +120,5 @@ describe("parseEngineFeatures", () => {
       audioNormalization: false,
     });
     expect(parseEngineFeatures({ features: { search: false } }).search).toBe(false);
-  });
-});
-
-describe("parseSearchPage", () => {
-  it("keeps groups with valid items and drops the rest", () => {
-    const page = parseSearchPage({
-      result: {
-        total: 2,
-        results: [
-          {
-            name: "Synthetic group",
-            items: [
-              {
-                infohash: ID.toUpperCase(),
-                name: "Synthetic Demo 1",
-                categories: ["sports", 3],
-                bitrate: 2_450_000,
-                status: 2,
-                availability: 0.9,
-                disabled: false,
-              },
-              { infohash: "short", name: "bad" },
-            ],
-          },
-          { name: "Empty group", items: [{ infohash: 5 }] },
-          "junk",
-        ],
-      },
-      error: null,
-    });
-    expect(page.total).toBe(2);
-    expect(page.groups).toHaveLength(1);
-    expect(page.groups[0]?.items).toEqual([
-      {
-        infohash: ID,
-        name: "Synthetic Demo 1",
-        categories: ["sports"],
-        bitrate: 2_450_000,
-        status: 2,
-        availability: 0.9,
-        disabled: false,
-      },
-    ]);
   });
 });

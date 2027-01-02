@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import { Page } from "@/components/layout/Page";
@@ -6,10 +7,10 @@ import { StartPanel } from "@/components/play/StartPanel";
 import type { StreamAction } from "@/components/play/StreamActions";
 import { usePlayer } from "@/components/player/PlayerProvider";
 import type { Engine } from "@/lib/engines";
-import { useEngineFeatures } from "@/lib/play/api";
 import { PLAY_INPUT_ID } from "@/lib/play/search";
 import { DEFAULT_NETWORK } from "@/lib/play/selector";
 import { type StreamTarget, useHeadlessStart } from "@/lib/play/start";
+import { fetchSearchSources } from "@/lib/play/stream-search";
 import { useEngineScope } from "@/lib/scope";
 
 function SearchSection({
@@ -18,35 +19,44 @@ function SearchSection({
   startPending,
 }: {
   engine: Engine;
-  onPick: (selector: string, action: StreamAction, title: string) => void;
+  onPick: (target: StreamTarget, action: StreamAction) => void;
   startPending: boolean;
 }) {
-  const features = useEngineFeatures(engine.id);
-  if (features.isPending) return null;
-  if (features.isError) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        {engine.name} does not report its features (GET /engine), so search is hidden.
-      </p>
-    );
-  }
-  if (features.data.search === null) {
+  const sources = useQuery({
+    queryKey: ["play", "search-sources", engine.id],
+    queryFn: ({ signal }) => fetchSearchSources(engine.id, signal),
+    staleTime: 60_000,
+    retry: false,
+  });
+  if (sources.isPending) return null;
+  if (sources.isError) {
     return (
       <p data-testid="search-off" className="text-sm text-muted-foreground">
         {engine.name} does not report whether search is available, so search is hidden.
       </p>
     );
   }
-  if (!features.data.search) {
+  const all = sources.data.sources;
+  if (!all.some((source) => source.enabled)) {
+    const switches = all.flatMap((source) =>
+      source.env ? [`${source.env}=1 (${source.name})`] : [],
+    );
     return (
       <p data-testid="search-off" className="text-sm text-muted-foreground">
-        Search is off on {engine.name}. It needs OUTPACE_COMPAT_ACESTREAM_SERVICES=1 on the engine
-        and is unavailable in private mode.
+        {switches.length
+          ? `Search is off on ${engine.name}. Turn on a source in its configuration: ${switches.join(", ")}. AceStream search is unavailable in private mode.`
+          : `${engine.name} has nothing to search. AceStream search is unavailable in private mode.`}
       </p>
     );
   }
   return (
-    <SearchPanel key={engine.id} engine={engine} onPick={onPick} startPending={startPending} />
+    <SearchPanel
+      key={engine.id}
+      engine={engine}
+      available={sources.data}
+      onPick={onPick}
+      startPending={startPending}
+    />
   );
 }
 
@@ -99,13 +109,7 @@ export function SearchPage() {
           onStartAgain={() => void start(started)}
         />
       ) : null}
-      {engine ? (
-        <SearchSection
-          engine={engine}
-          startPending={pending}
-          onPick={(selector, action, title) => act({ engine, selector, title }, action)}
-        />
-      ) : null}
+      {engine ? <SearchSection engine={engine} startPending={pending} onPick={act} /> : null}
     </Page>
   );
 }

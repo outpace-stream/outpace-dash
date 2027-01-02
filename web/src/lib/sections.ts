@@ -35,6 +35,8 @@ export const sectionGroups: { id: SectionGroup; label: string }[] = [
 /** A `GET /engine` feature flag that turns a section off, and how to turn it on. */
 export interface SectionFeature {
   key: string;
+  /** A flag that lists what is on. It decides instead of `key` on engines that report it. */
+  listKey?: string;
   /** Shown on the disabled entry, after "Off on this engine". */
   hint: string;
 }
@@ -83,7 +85,11 @@ export const sections: Section[] = [
   {
     path: "/search",
     group: "watch",
-    feature: { key: "search", hint: "set OUTPACE_COMPAT_ACESTREAM_SERVICES=1" },
+    feature: {
+      key: "search",
+      listKey: "search_sources",
+      hint: "set OUTPACE_COMPAT_ACESTREAM_SERVICES=1",
+    },
     label: "Search",
     icon: Search,
     phoneTab: true,

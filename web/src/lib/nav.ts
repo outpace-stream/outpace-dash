@@ -21,7 +21,10 @@ export function useSectionAvailability(): (section: Section) => SectionAvailabil
   const summary = useNavEngineSummary(engineId);
   return (section) => {
     if (!section.feature) return AVAILABLE;
-    if (featureState(summary.data, section.feature.key) !== false) return AVAILABLE;
+    const { key, listKey } = section.feature;
+    const list = listKey ? summary.data?.features?.[listKey] : undefined;
+    const on = Array.isArray(list) ? list.length > 0 : featureState(summary.data, key);
+    if (on !== false) return AVAILABLE;
     const name = engine?.name ?? "this engine";
     return { disabled: true, reason: `Off on ${name}: ${section.feature.hint}` };
   };
