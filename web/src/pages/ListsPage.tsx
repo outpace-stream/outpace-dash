@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, MoreHorizontal, Play, Plus, RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AddressMenu } from "@/components/AddressMenu";
 import { CopyButton } from "@/components/CopyButton";
 import { Page, rowClass, Section, SectionText } from "@/components/layout/Page";
 import { SideList } from "@/components/layout/SideList";
@@ -559,6 +558,7 @@ function Library({ engine }: { engine: Engine }) {
                     size="sm"
                     variant="ghost"
                     aria-label="Download M3U"
+                    title={base ? `Links use ${base}` : undefined}
                     disabled={busy}
                     onClick={() => void run(download)}
                   >
@@ -567,11 +567,7 @@ function Library({ engine }: { engine: Engine }) {
                       Download<span className="max-sm:hidden"> M3U</span>
                     </span>
                   </Button>
-                  {link && addresses && (
-                    <AddressMenu addresses={addresses} size="sm">
-                      <CopyButton text={link} label="Copy M3U URL" />
-                    </AddressMenu>
-                  )}
+                  {link && <CopyButton text={link} label="Copy M3U URL" />}
                   {current && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>

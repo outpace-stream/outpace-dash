@@ -170,9 +170,12 @@ for (const viewport of viewports) {
       await expect(fallback.getByText(/does not relay external sources/)).toBeVisible();
       await expect(fallback.getByRole("button", { name: "Copy URL" })).toBeDisabled();
       await expectNoHorizontalOverflow(page);
+      await fallback.getByRole("button", { name: "Change address" }).click();
+      await expect(page.getByRole("dialog", { name: "Address in links" })).toBeVisible();
+      await expectNoHorizontalOverflow(page);
     });
 
-    test("the address menu changes the links and fits the screen", async ({
+    test("the address setting changes the links and fits the screen", async ({
       page,
       context,
       baseURL,
@@ -182,28 +185,34 @@ for (const viewport of viewports) {
       ]);
       await page.goto("/play?engine=home");
       await streamInput(page).fill(ID);
-      const choose = formButton(page, "Choose address");
-      await choose.click();
-      await expect(page.getByRole("menuitemradio", { name: /^Localhost/ })).toBeVisible();
+      const openSetting = async () => {
+        await page.getByRole("button", { name: /Change engine$/ }).click();
+        await page.getByRole("menuitem", { name: /^Address in links/ }).click();
+      };
+      const done = page.getByRole("button", { name: "Done" });
+      await openSetting();
+      await expect(page.getByRole("radio", { name: /^Localhost/ })).toBeVisible();
       await expectNoHorizontalOverflow(page);
-      await page.getByRole("menuitemradio", { name: /priv0/ }).click();
+      await page.getByRole("radio", { name: /priv0/ }).click();
+      await done.click();
       const vlc = page.getByRole("link", { name: "Open in VLC" }).first();
       await expect(vlc).toHaveAttribute("href", /^vlc:\/\/http:\/\/192\.168\.100\.10:6878\//);
-      await choose.click();
-      await page.getByRole("menuitem", { name: /Add or remove addresses/ }).click();
+      await openSetting();
+      await page.getByRole("button", { name: /Add or remove addresses/ }).click();
       const dialog = page.getByRole("dialog", { name: "Saved addresses" });
       await dialog.getByLabel("Name").fill("Reverse proxy at the office with a long name");
       await dialog.getByLabel("Address", { exact: true }).fill("https://tv.example.com/outpace/");
       await expectNoHorizontalOverflow(page);
       await dialog.getByRole("button", { name: "Save and use" }).click();
       await expect(dialog).toBeHidden();
+      await done.click();
       await expect(vlc).toHaveAttribute("href", /^vlc:\/\/https:\/\/tv\.example\.com\/outpace\//);
       await page.reload();
       await streamInput(page).fill(ID);
       await expect(vlc).toHaveAttribute("href", /tv\.example\.com/);
-      await choose.click();
-      await expect(page.getByRole("menuitemradio", { name: /^Reverse proxy/ })).toContainText(
-        "https://tv.example.com/outpace",
+      await openSetting();
+      await expect(page.getByRole("radio", { name: /^Reverse proxy/ })).toHaveAccessibleName(
+        /https:\/\/tv\.example\.com\/outpace/,
       );
       await expectNoHorizontalOverflow(page);
     });

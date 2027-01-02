@@ -1,7 +1,6 @@
 import { ExternalLink, MonitorPlay, Power } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { AddressMenu } from "@/components/AddressMenu";
 import { Button } from "@/components/ui/button";
 import { useAddresses } from "@/lib/addresses";
 import type { Engine } from "@/lib/engines";
@@ -14,7 +13,7 @@ export type StreamAction = "watch" | "start";
  * The three ways to open a stream, shared by the Play form, the history and search results:
  * **Start headless** (warm it up on the engine with no viewer), **Watch in browser** (the shared
  * player, in the stream's own tab) and **Open in VLC** (a `vlc://` link to the engine at the
- * address picked from its arrow, which also starts it on the engine).
+ * address picked in the engine switcher, which also starts it on the engine).
  */
 export function StreamActions({
   engine,
@@ -88,20 +87,13 @@ export function StreamActions({
         <Power aria-hidden />
         {compact ? "Start" : "Start headless"}
       </Button>
-      {url && addresses && !off ? (
-        <AddressMenu
-          addresses={addresses}
-          size={size}
-          variant={quiet}
-          label={compact ? label : undefined}
-        >
-          <Button asChild size={size} variant={quiet}>
-            <a href={vlcLink(url)} aria-label={named("Open in VLC")}>
-              <ExternalLink aria-hidden />
-              {compact ? "VLC" : "Open in VLC"}
-            </a>
-          </Button>
-        </AddressMenu>
+      {url && !off ? (
+        <Button asChild size={size} variant={quiet}>
+          <a href={vlcLink(url)} title={url} aria-label={named("Open in VLC")}>
+            <ExternalLink aria-hidden />
+            {compact ? "VLC" : "Open in VLC"}
+          </a>
+        </Button>
       ) : (
         <Button
           type="button"

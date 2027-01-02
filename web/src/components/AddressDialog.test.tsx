@@ -12,19 +12,17 @@ function type(field: HTMLElement, value: string) {
 async function openDialog(api?: FakeApi) {
   const fetchMock = stubApi(api);
   renderApp("/lists?engine=home");
-  const openMenu = async () =>
-    fireEvent.keyDown(await screen.findByRole("button", { name: /^Choose address/ }), {
-      key: "Enter",
-    });
-  await openMenu();
-  fireEvent.click(await screen.findByRole("menuitem", { name: /Add or remove addresses/ }));
+  const [switcher] = await screen.findAllByRole("button", { name: /Change engine$/ });
+  fireEvent.keyDown(switcher as HTMLElement, { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: /^Address in links/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /Add or remove addresses/ }));
   const dialog = await screen.findByRole("dialog", { name: "Saved addresses" });
-  return { openMenu, dialog, fetchMock };
+  return { dialog, fetchMock };
 }
 
 describe("saved addresses", () => {
   it("saves a named address on the dashboard and lists its name and URL", async () => {
-    const { openMenu, dialog, fetchMock } = await openDialog();
+    const { dialog, fetchMock } = await openDialog();
     type(within(dialog).getByLabelText("Name"), "Tailscale");
     type(within(dialog).getByLabelText("Address"), `${URL}/`);
     fireEvent.click(within(dialog).getByRole("button", { name: "Save and use" }));
@@ -37,19 +35,26 @@ describe("saved addresses", () => {
       url: URL,
     });
 
-    await openMenu();
-    const item = await screen.findByRole("menuitemradio", { name: /^Tailscale/ });
-    expect(item).toHaveTextContent(URL);
+    const item = await screen.findByRole("radio", { name: /^Tailscale/ });
+    expect(item).toHaveAccessibleName(new RegExp(URL));
     expect(item).toBeChecked();
+    // Every button of the page follows the one setting.
+    expect(screen.getByRole("button", { name: "Download M3U", hidden: true })).toHaveAttribute(
+      "title",
+      `Links use ${URL}`,
+    );
+    expect(screen.getByRole("button", { name: "Copy M3U URL", hidden: true })).toHaveAttribute(
+      "title",
+      expect.stringContaining(`${URL}/playlist.m3u`),
+    );
 
-    fireEvent.click(screen.getByRole("menuitem", { name: /Add or remove addresses/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Add or remove addresses/ }));
     fireEvent.click(await screen.findByRole("button", { name: `Remove Tailscale: ${URL}` }));
     await waitFor(() =>
       expect(screen.queryByRole("list", { name: "Saved addresses" })).not.toBeInTheDocument(),
     );
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    await openMenu();
-    expect(await screen.findByRole("menuitemradio", { name: /^Automatic/ })).toBeChecked();
+    expect(await screen.findByRole("radio", { name: /^Automatic/ })).toBeChecked();
   });
 
   it("needs a name and a valid address, and shows why the server refused", async () => {

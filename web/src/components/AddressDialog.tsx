@@ -1,33 +1,24 @@
-import { ChevronDown, Trash2 } from "lucide-react";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { Trash2 } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import type { Address, Addresses } from "@/lib/addresses";
+import { type Address, type Addresses, useAddresses } from "@/lib/addresses";
+import type { Engine } from "@/lib/engines";
 import { probeReachable } from "@/lib/play/direct";
 import { isMixedContent } from "@/lib/play/mixed";
 import { cn } from "@/lib/utils";
 
 const PROBE_TIMEOUT_MS = 3_000;
-const AUTOMATIC = "automatic";
 
 type Reach = "checking" | "yes" | "no";
 
@@ -43,7 +34,7 @@ function canProbe(address: Address): boolean {
   );
 }
 
-/** Asks every address once, when the menu opens. */
+/** Asks every address once, when the dialog opens. */
 function useReach(options: Address[]): Record<string, Reach> {
   const [reach, setReach] = useState<Record<string, Reach>>({});
   const key = options
@@ -95,30 +86,60 @@ function Option({ address, reach, label }: { address: Address; reach?: Reach; la
   );
 }
 
-function MenuBody({ addresses, onEdit }: { addresses: Addresses; onEdit: () => void }) {
+function Choice({
+  group,
+  checked,
+  onChoose,
+  address,
+  reach,
+  label,
+}: {
+  group: string;
+  checked: boolean;
+  onChoose: () => void;
+  address: Address;
+  reach?: Reach;
+  label?: string;
+}) {
+  return (
+    <label className="flex min-w-0 cursor-pointer items-start gap-3 rounded-md px-2 py-2 text-sm hover:bg-accent has-checked:bg-accent has-focus-visible:ring-[3px] has-focus-visible:ring-ring">
+      <input
+        type="radio"
+        name={group}
+        checked={checked}
+        onChange={onChoose}
+        className="mt-0.5 size-4 shrink-0 accent-primary outline-none"
+      />
+      <Option address={address} reach={reach} label={label} />
+    </label>
+  );
+}
+
+function Choices({ addresses }: { addresses: Addresses }) {
+  const group = useId();
   const reach = useReach(addresses.options);
   const { options, automatic, selected, isAutomatic, choose } = addresses;
   return (
-    <>
-      <DropdownMenuLabel>Address in links</DropdownMenuLabel>
-      <DropdownMenuRadioGroup
-        value={isAutomatic ? AUTOMATIC : selected.base}
-        onValueChange={(value) => choose(value === AUTOMATIC ? null : value)}
-      >
-        <DropdownMenuRadioItem value={AUTOMATIC}>
-          <Option address={{ ...automatic, note: undefined }} label="Automatic" />
-        </DropdownMenuRadioItem>
-        {options.map((option) => (
-          <DropdownMenuRadioItem key={option.base} value={option.base}>
-            <Option address={option} reach={reach[option.base]} />
-          </DropdownMenuRadioItem>
-        ))}
-      </DropdownMenuRadioGroup>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem inset onSelect={onEdit}>
-        Add or remove addresses…
-      </DropdownMenuItem>
-    </>
+    <fieldset className="-mx-2 flex min-w-0 flex-col gap-0.5">
+      <legend className="sr-only">Address in links</legend>
+      <Choice
+        group={group}
+        checked={isAutomatic}
+        onChoose={() => choose(null)}
+        address={{ ...automatic, note: undefined }}
+        label="Automatic"
+      />
+      {options.map((option) => (
+        <Choice
+          key={option.base}
+          group={group}
+          checked={!isAutomatic && selected.base === option.base}
+          onChoose={() => choose(option.base)}
+          address={option}
+          reach={reach[option.base]}
+        />
+      ))}
+    </fieldset>
   );
 }
 
@@ -248,52 +269,65 @@ function SavedDialog({
   );
 }
 
-/**
- * The arrow of a split button: picks the address its links use. `children` are the buttons it is
- * joined to; the choice applies to every link of the engine.
- */
-export function AddressMenu({
-  addresses,
-  size = "default",
-  variant = "outline",
-  label,
-  disabled = false,
-  children,
-}: {
-  addresses: Addresses;
-  size?: "sm" | "default";
-  /** Same as the buttons it is joined to. */
-  variant?: "outline" | "ghost";
-  /** Names what the button belongs to, in lists with several. */
-  label?: string;
-  disabled?: boolean;
-  children?: ReactNode;
-}) {
+function AddressDialogBody({ engine }: { engine: Engine }) {
+  const addresses = useAddresses(engine);
   const [editing, setEditing] = useState(false);
-  const name = `Choose address${label ? `: ${label}` : ""}`;
+  if (!addresses) return null;
   return (
-    <span className="inline-flex min-w-0 [&>[data-slot=button]:not(:first-child)]:rounded-l-none [&>[data-slot=button]:not(:first-child)]:border-l-0 [&>[data-slot=button]:not(:last-child)]:rounded-r-none">
-      {children}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            data-slot="button"
-            type="button"
-            size={size}
-            variant={variant}
-            className="px-2"
-            disabled={disabled}
-            aria-label={name}
-            title={`Address: ${addresses.selected.base}`}
-          >
-            <ChevronDown aria-hidden />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-80 max-w-[calc(100vw-1rem)]">
-          <MenuBody addresses={addresses} onEdit={() => setEditing(true)} />
-        </DropdownMenuContent>
-      </DropdownMenu>
+    <>
+      <Choices addresses={addresses} />
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={() => setEditing(true)}>
+          Add or remove addresses…
+        </Button>
+        <DialogClose asChild>
+          <Button type="button">Done</Button>
+        </DialogClose>
+      </DialogFooter>
       <SavedDialog addresses={addresses} open={editing} onClose={() => setEditing(false)} />
-    </span>
+    </>
+  );
+}
+
+/**
+ * The one place to pick the address an engine's links use. A choice applies at once, to every
+ * link of the engine. Opened from the engine switcher, and by `ChangeAddressButton` where the
+ * chosen address does not work.
+ */
+export function AddressDialog({
+  engine,
+  open,
+  onClose,
+}: {
+  engine: Engine;
+  open: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Address in links</DialogTitle>
+          <DialogDescription>
+            Where players reach {engine.name}. Used by Open in VLC, Copy URL and the M3U, and
+            remembered in this browser.
+          </DialogDescription>
+        </DialogHeader>
+        <AddressDialogBody engine={engine} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Opens the engine's address setting from a place where the chosen address matters. */
+export function ChangeAddressButton({ engine }: { engine: Engine }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}>
+        Change address
+      </Button>
+      <AddressDialog engine={engine} open={open} onClose={() => setOpen(false)} />
+    </>
   );
 }
